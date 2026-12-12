@@ -20,7 +20,7 @@
   let _apiReady = false;
   let _isSleeping = false;
   let _status = {
-    version: "2.4.1",
+    version: "2.4.2",
     githubRepo: "kurucaberk/aurora",
     isFrozen: false,
     alwaysOnTop: false,
@@ -1739,22 +1739,15 @@
       <div class="desktop-update-panel" id="desktopUpdatePanel">
         <div class="desktop-update-head">
           <div class="desktop-toggle-info">
-            <strong>Uygulama Güncellemeleri (GitHub)</strong>
-            <small>GitHub Releases üzerinden yeni sürümü kontrol edip tek tıkla uygular.</small>
+            <strong>Uygulama Güncellemeleri</strong>
+            <small>Yeni sürüm varsa SHA-256 doğrulamasıyla tek tıkla indirip günceller.</small>
           </div>
-          <span class="desktop-ver-badge" id="desktopAppVersionBadge">v2.4.1</span>
-        </div>
-        <div class="desktop-update-row">
-          <input
-            type="text"
-            id="desktopGithubRepoInput"
-            class="field-input"
-            placeholder="kullaniciadi/repo-adi (örn: berk/aurora)"
-            aria-label="GitHub Repo Adresi"
-          />
-          <button type="button" class="btn-primary" id="desktopCheckUpdateBtn" style="white-space:nowrap;padding:8px 14px;font-size:12.5px;">
-            🔄 Güncellemeleri Denetle
-          </button>
+          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+            <span class="desktop-ver-badge" id="desktopAppVersionBadge">v2.4.2</span>
+            <button type="button" class="btn-primary" id="desktopCheckUpdateBtn" style="white-space:nowrap;padding:7px 13px;font-size:12px;">
+              🔄 Güncellemeleri Denetle
+            </button>
+          </div>
         </div>
         <div id="desktopUpdateStatusBox" class="desktop-update-status is-hidden"></div>
       </div>
@@ -1825,49 +1818,26 @@
       getApi()?.send_notification("Aurora Bildirim Testi", "Masaüstü bildirimleri sorunsuz çalışıyor ✨");
     });
 
-    const repoInput = document.getElementById("desktopGithubRepoInput");
     const checkBtn = document.getElementById("desktopCheckUpdateBtn");
     const statusBox = document.getElementById("desktopUpdateStatusBox");
-
-    const saveRepoValue = async () => {
-      const api = getApi();
-      if (!api || !repoInput) return;
-      const res = await api.set_desktop_pref("githubRepo", repoInput.value.trim());
-      if (res && res.ok) {
-        _status.githubRepo = res.value || "";
-        repoInput.value = _status.githubRepo;
-      } else if (res && res.error) {
-        showToast(res.error);
-      }
-    };
-
-    repoInput?.addEventListener("change", saveRepoValue);
-    repoInput?.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        checkBtn?.click();
-      }
-    });
 
     checkBtn?.addEventListener("click", async () => {
       const api = getApi();
       if (!api || !api.check_for_updates || !statusBox) return;
-      const repoVal = (repoInput?.value || "").trim();
       const origHtml = checkBtn.innerHTML;
       checkBtn.disabled = true;
       checkBtn.innerHTML = `<span class="inline-spinner"></span>Denetleniyor...`;
       statusBox.classList.remove("is-hidden", "is-ok", "is-avail", "is-err");
-      statusBox.innerHTML = `<span>GitHub sürümü kontrol ediliyor...</span>`;
+      statusBox.innerHTML = `<span>Yeni sürüm kontrol ediliyor...</span>`;
 
       try {
-        const info = await api.check_for_updates(repoVal);
+        const info = await api.check_for_updates("");
         if (!info || !info.ok) {
           statusBox.classList.add("is-err");
           statusBox.innerHTML = `<strong>Kontrol edilemedi:</strong> ${esc((info && info.error) || "Bilinmeyen hata")}`;
           return;
         }
-        if (repoInput && info.repo) {
-          repoInput.value = info.repo;
+        if (info.repo) {
           _status.githubRepo = info.repo;
         }
         if (!info.hasUpdate) {
@@ -1954,11 +1924,6 @@
     const verBadge = document.getElementById("desktopAppVersionBadge");
     if (verBadge && _status.version) {
       verBadge.textContent = `v${String(_status.version).replace(/^v/i, "")}`;
-    }
-
-    const repoEl = document.getElementById("desktopGithubRepoInput");
-    if (repoEl && document.activeElement !== repoEl && typeof _status.githubRepo === "string") {
-      repoEl.value = _status.githubRepo;
     }
 
     const slider = document.getElementById("tbOpacitySlider");

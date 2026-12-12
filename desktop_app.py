@@ -53,7 +53,7 @@ else:
 
 import server
 
-APP_VERSION = "2.4.1"
+APP_VERSION = "2.4.2"
 # GitHub deposu varsayılanı: yeni sürüm yayınlandığında tüm kurulumlar buradan güncellenir.
 DEFAULT_GITHUB_REPO = "kurucaberk/aurora"
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -1170,7 +1170,7 @@ class AuroraDesktopApp:
 
     def check_for_updates(self, repo_override: str = "") -> dict:
         """GitHub Releases API üzerinden en son sürümü kontrol eder."""
-        raw_repo = str(repo_override or "").strip() or str(self.config.get("githubRepo") or "").strip() or DEFAULT_GITHUB_REPO
+        raw_repo = str(repo_override or "").strip() or DEFAULT_GITHUB_REPO or str(self.config.get("githubRepo") or "").strip()
         repo = normalize_github_repo(raw_repo)
         if not repo:
             return {

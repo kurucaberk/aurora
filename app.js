@@ -571,9 +571,12 @@ class DataStoreClass {
   }
 
   init() {
+    this._preloaded = false;
     this.state = this._load();
     this._save();
-    this.syncFromServer();
+    if (!this._preloaded) {
+      this.syncFromServer();
+    }
     return this.state;
   }
 
@@ -610,6 +613,17 @@ class DataStoreClass {
 
   _load() {
     try {
+      if (window.__AURORA_PRELOAD__ && typeof window.__AURORA_PRELOAD__ === "object") {
+        const pre = window.__AURORA_PRELOAD__;
+        this._preloaded = true;
+        return {
+          ...structuredClone(DEFAULT_STATE),
+          userSettings: { ...DEFAULT_STATE.userSettings, ...(pre.userSettings || {}) },
+          items: Array.isArray(pre.items) ? pre.items.map((x) => this._normalize(x)).filter(Boolean) : [],
+          habitProfile: pre.habitProfile && typeof pre.habitProfile === "object" ? pre.habitProfile : {},
+          dailyAiCache: pre.dailyAiCache ?? null,
+        };
+      }
       const raw = localStorage.getItem(this.key);
       if (!raw) return structuredClone(DEFAULT_STATE);
       const p = JSON.parse(raw);
@@ -790,22 +804,67 @@ const Toast = {
 };
 
 const ThemeManager = {
+  _mediaBound: false,
+
+  resolve(theme) {
+    if (theme === "system") {
+      return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light";
+    }
+    return theme === "dark" ? "dark" : "light";
+  },
+
+  ensureSystemOption() {
+    const container = $("themeSelector");
+    if (!container || container.querySelector('[data-theme-choice="system"]')) return;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "theme-option";
+    btn.dataset.themeChoice = "system";
+    btn.setAttribute("role", "radio");
+    btn.setAttribute("aria-checked", "false");
+    btn.innerHTML = `
+      <span class="theme-preview theme-preview-system" aria-hidden="true"></span>
+      <span>Sistem</span>
+    `;
+    container.appendChild(btn);
+  },
+
+  initSystemListener() {
+    if (this._mediaBound || !window.matchMedia) return;
+    this._mediaBound = true;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => {
+      if (DataStore.getUserSettings().theme === "system") {
+        this.apply("system");
+      }
+    };
+    if (typeof mq.addEventListener === "function") mq.addEventListener("change", onChange);
+    else if (typeof mq.addListener === "function") mq.addListener(onChange);
+  },
+
   apply(theme) {
-    if (theme === "dark") document.documentElement.setAttribute("data-theme", "dark");
+    const choice = theme === "dark" || theme === "system" ? theme : "light";
+    const effective = this.resolve(choice);
+    if (effective === "dark") document.documentElement.setAttribute("data-theme", "dark");
     else document.documentElement.removeAttribute("data-theme");
     document.querySelectorAll("#themeSelector .theme-option").forEach((btn) => {
-      const sel = btn.dataset.themeChoice === theme;
+      const sel = btn.dataset.themeChoice === choice;
       btn.classList.toggle("is-selected", sel);
       btn.setAttribute("aria-checked", String(sel));
     });
   },
+
   set(theme) {
-    if (theme !== "light" && theme !== "dark") return;
+    if (theme !== "light" && theme !== "dark" && theme !== "system") return;
     DataStore.updateUserSettings({ theme });
     this.apply(theme);
   },
+
   toggle() {
-    this.set(DataStore.getUserSettings().theme === "dark" ? "light" : "dark");
+    const effective = this.resolve(DataStore.getUserSettings().theme);
+    this.set(effective === "dark" ? "light" : "dark");
   },
 };
 
@@ -3556,7 +3615,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
   safeInit("PerfManager", () => PerfManager.init());
   safeInit("DataStore", () => DataStore.init());
-  safeInit("ThemeManager", () => ThemeManager.apply(DataStore.getUserSettings().theme));
+  safeInit("ThemeManager", () => {
+    ThemeManager.ensureSystemOption();
+    ThemeManager.initSystemListener();
+    ThemeManager.apply(DataStore.getUserSettings().theme);
+  });
+  safeInit("SidebarCleanup", () => {
+    ["sidebarBrandBtn", "cmdPaletteBtn", "themeToggleBtn"].forEach((id) => $(id)?.remove());
+    document.querySelectorAll(".sidebar-brand, .sidebar-footer").forEach((el) => el.remove());
+  });
   safeInit("Router", () => Router.init());
   safeInit("HomeView", () => HomeView.init());
   safeInit("NotesView", () => NotesView.init());

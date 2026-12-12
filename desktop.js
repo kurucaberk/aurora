@@ -20,8 +20,8 @@
   let _apiReady = false;
   let _isSleeping = false;
   let _status = {
-    version: "2.4.0",
-    githubRepo: "",
+    version: "2.4.1",
+    githubRepo: "kurucaberk/aurora",
     isFrozen: false,
     alwaysOnTop: false,
     miniMode: false,
@@ -120,6 +120,41 @@
     if (sel) sel.value = mode;
   }
 
+  /* --- 0.5 Tek Eklenti Yöneticisi (Üst Üste Açılmayı Engeller) --- */
+  let _opacityOpen = false;
+
+  function closeOpacityPopover() {
+    _opacityOpen = false;
+    document.getElementById("tbOpacityPopover")?.classList.add("is-hidden");
+    document.getElementById("tbOpacityBtn")?.classList.remove("is-popover-open");
+  }
+
+  const PluginManager = {
+    closeAll(except = "") {
+      if (except !== "drawer" && typeof WorkspaceDrawer !== "undefined" && WorkspaceDrawer.isOpen) {
+        WorkspaceDrawer.close();
+      }
+      if (except !== "pomodoro" && typeof FocusStudio !== "undefined" && FocusStudio.isOpen) {
+        FocusStudio.closePopover();
+      }
+      if (except !== "zen" && typeof FocusStudio !== "undefined" && FocusStudio.zenOpen) {
+        FocusStudio.closeZen();
+      }
+      if (except !== "opacity" && _opacityOpen) {
+        closeOpacityPopover();
+      }
+      if (except !== "cmd" && typeof CommandPalette !== "undefined" && CommandPalette.isOpen) {
+        CommandPalette.close();
+      }
+      if (except !== "chat") {
+        const chatPanel = document.getElementById("auroraChatPanel");
+        if (chatPanel && !chatPanel.classList.contains("is-hidden")) {
+          document.getElementById("auroraChatCloseBtn")?.click();
+        }
+      }
+    },
+  };
+
   /* --- 1. İleri / Geri Sekme Geçmişi --- */
   const ViewHistory = {
     stack: [],
@@ -166,6 +201,7 @@
       Router.__desktopHooked = true;
       const origNav = Router.navigate.bind(Router);
       Router.navigate = (view, opts) => {
+        PluginManager.closeAll();
         const res = origNav(view, opts);
         this.push(Router.currentView || view);
         return res;
@@ -408,7 +444,15 @@
 
     btn?.addEventListener("click", (e) => {
       e.stopPropagation();
-      pop.classList.toggle("is-hidden");
+      const willOpen = pop.classList.contains("is-hidden");
+      if (willOpen) {
+        PluginManager.closeAll("opacity");
+        _opacityOpen = true;
+        pop.classList.remove("is-hidden");
+        btn.classList.add("is-popover-open");
+      } else {
+        closeOpacityPopover();
+      }
     });
 
     slider?.addEventListener("input", async () => {
@@ -420,7 +464,7 @@
 
     document.addEventListener("click", (e) => {
       if (!pop.classList.contains("is-hidden") && !pop.contains(e.target) && !e.target.closest("#tbOpacityBtn")) {
-        pop.classList.add("is-hidden");
+        closeOpacityPopover();
       }
     });
   }
@@ -438,7 +482,6 @@
           <span>📁 AuroraKasa</span>
         </button>
         <button type="button" class="sb-item" id="sbTodayBtn" title="Ana Sayfaya git">Bugün: 0/0</button>
-        <button type="button" class="sb-item sb-hide-narrow" id="sbFocusBtn" title="Bugünkü tamamlanan odak süresi">⏱ Odak: 0 dk</button>
       </div>
 
       <div class="sb-group">
@@ -454,7 +497,6 @@
     document.getElementById("sbTodayBtn")?.addEventListener("click", () => {
       if (typeof Router !== "undefined") Router.navigate("home");
     });
-    document.getElementById("sbFocusBtn")?.addEventListener("click", () => FocusStudio.togglePopover());
 
     document.getElementById("sbClipBtn")?.addEventListener("click", async () => {
       const api = getApi();
@@ -484,12 +526,6 @@
       const done = todayItems.filter((i) => i.completed).length;
       const todayBtn = document.getElementById("sbTodayBtn");
       if (todayBtn) todayBtn.textContent = `Bugün: ${done}/${todayItems.length}`;
-    }
-
-    const focusBtn = document.getElementById("sbFocusBtn");
-    if (focusBtn) {
-      const mins = (_status.focusStats && _status.focusStats.minutes) || 0;
-      focusBtn.textContent = `⏱ Odak: ${mins} dk`;
     }
 
     const clipBtn = document.getElementById("sbClipBtn");
@@ -803,7 +839,7 @@
       });
 
       document.addEventListener("click", (e) => {
-        if (this.isOpen && !pop.contains(e.target) && !e.target.closest("#tbPomoBtn") && !e.target.closest("#sbFocusBtn")) {
+        if (this.isOpen && !pop.contains(e.target) && !e.target.closest("#tbPomoBtn")) {
           this.closePopover();
         }
       });
@@ -815,17 +851,25 @@
     togglePopover() {
       const pop = document.getElementById("tbPomoPopover");
       if (!pop) return;
-      this.isOpen = !this.isOpen;
-      if (this.isOpen) this.refreshTaskOptions();
-      pop.classList.toggle("is-hidden", !this.isOpen);
+      if (this.isOpen) {
+        this.closePopover();
+        return;
+      }
+      PluginManager.closeAll("pomodoro");
+      this.isOpen = true;
+      this.refreshTaskOptions();
+      pop.classList.remove("is-hidden");
+      document.getElementById("tbPomoBtn")?.classList.add("is-active");
     },
 
     closePopover() {
       this.isOpen = false;
       document.getElementById("tbPomoPopover")?.classList.add("is-hidden");
+      document.getElementById("tbPomoBtn")?.classList.remove("is-active");
     },
 
     openZen() {
+      PluginManager.closeAll("zen");
       this.zenOpen = true;
       document.getElementById("auroraZenOverlay")?.classList.remove("is-hidden");
       this.render();
@@ -1488,6 +1532,7 @@
     },
 
     open() {
+      PluginManager.closeAll("drawer");
       this.isOpen = true;
       document.getElementById("auroraWorkspaceDrawer")?.classList.remove("is-hidden");
       document.getElementById("tbDrawerBtn")?.classList.add("is-active");
@@ -1697,7 +1742,7 @@
             <strong>Uygulama Güncellemeleri (GitHub)</strong>
             <small>GitHub Releases üzerinden yeni sürümü kontrol edip tek tıkla uygular.</small>
           </div>
-          <span class="desktop-ver-badge" id="desktopAppVersionBadge">v2.4.0</span>
+          <span class="desktop-ver-badge" id="desktopAppVersionBadge">v2.4.1</span>
         </div>
         <div class="desktop-update-row">
           <input
@@ -2044,6 +2089,18 @@
     setSleepState,
   };
 
+  function revealWindowPainted() {
+    requestAnimationFrame(() => {
+      document.documentElement.classList.remove("aurora-booting");
+      requestAnimationFrame(() => {
+        const api = getApi();
+        if (api && typeof api.notify_app_ready === "function") {
+          api.notify_app_ready();
+        }
+      });
+    });
+  }
+
   async function syncInitialStatus() {
     const api = getApi();
     if (!api || _apiReady) return;
@@ -2053,7 +2110,10 @@
       applyStatusToUi(st);
       await WorkspaceDrawer.loadScratchpad();
       observeThemeForDwm();
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      revealWindowPainted();
+    }
   }
 
   function safeStep(name, fn) {
@@ -2084,6 +2144,44 @@
     safeStep("ViewHistory", () => ViewHistory.hookRouter());
     safeStep("NextEventPill", updateNextEventPill);
     safeStep("StatusUpdate", updateStatusBar);
+
+    // Sol bara tıklayınca (aynı sekme dahil) açık olan tüm eklentileri kapat
+    document.querySelector(".sidebar")?.addEventListener(
+      "click",
+      () => {
+        PluginManager.closeAll();
+      },
+      true
+    );
+
+    // Maskot AI sohbeti açılırken diğer eklentileri kapat
+    document.addEventListener(
+      "click",
+      (e) => {
+        if (e.target.closest("#auroraMascotBtn")) {
+          const panel = document.getElementById("auroraChatPanel");
+          if (panel && panel.classList.contains("is-hidden")) {
+            PluginManager.closeAll("chat");
+          }
+        }
+      },
+      true
+    );
+
+    // Komut Paleti (Ctrl+K) açılırken diğer eklentileri kapat
+    if (typeof CommandPalette !== "undefined" && !CommandPalette.__desktopHooked) {
+      CommandPalette.__desktopHooked = true;
+      const origCmdOpen = CommandPalette.open.bind(CommandPalette);
+      CommandPalette.open = () => {
+        PluginManager.closeAll("cmd");
+        origCmdOpen();
+      };
+    }
+
+    // PyWebView hazır olmasa bile 300ms içinde görünürlüğü serbest bırak (web/dev güvenlik ağı)
+    setTimeout(() => {
+      document.documentElement.classList.remove("aurora-booting");
+    }, 300);
 
     if (typeof DataStore !== "undefined" && typeof DataStore.subscribe === "function") {
       DataStore.subscribe((_, type) => {

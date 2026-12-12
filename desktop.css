@@ -1480,3 +1480,23 @@ html.desktop-mini .sb-hide-narrow {
     align-items: stretch;
   }
 }
+
+/* --- v2.4.1 Açılış Koruması & Aktif Eklenti Kutucuğu --- */
+html.aurora-booting body {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+
+.tb-tool-btn.is-active,
+.tb-tool-btn.is-popover-open {
+  background-color: var(--accent-soft);
+  color: var(--accent);
+  border-color: rgba(142, 132, 216, 0.52);
+  box-shadow: 0 0 0 1px rgba(142, 132, 216, 0.25);
+}
+
+.tb-tool-btn.is-running.is-active {
+  background-color: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
+}

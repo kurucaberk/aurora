@@ -12,8 +12,14 @@ jobs:
   build-release:
     runs-on: windows-latest
     steps:
-      - name: Depoyu indir
-        uses: actions/checkout@v4
+      - name: Depoyu indir (SHA-256 uyumlu)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          Get-ChildItem -Force | Remove-Item -Recurse -Force
+          gh auth setup-git
+          git clone --depth 1 --branch "${{ github.ref_name }}" "https://github.com/${{ github.repository }}.git" .
 
       - name: APP_VERSION oku ve Release kontrolü yap
         id: ver
@@ -33,7 +39,7 @@ jobs:
           echo "tag=$tag" >> $env:GITHUB_OUTPUT
 
           $ErrorActionPreference = "Continue"
-          gh release view $tag 2>$null | Out-Null
+          gh release view $tag -R "${{ github.repository }}" 2>$null | Out-Null
           $exists = ($LASTEXITCODE -eq 0)
           if ($exists -and "${{ github.event_name }}" -ne "workflow_dispatch") {
             echo "should_build=false" >> $env:GITHUB_OUTPUT
@@ -66,7 +72,12 @@ jobs:
             "seasonal.css", "seasonal.js", "desktop.css", "desktop.js",
             "aurora-logo.png", "aurora-logo.ico"
           )
-          $argsList = @("--noconfirm", "--clean", "--onefile", "--windowed", "--name", "Aurora")
+          $argsList = @(
+            "--noconfirm", "--clean", "--onefile", "--windowed",
+            "--name", "Aurora",
+            "--collect-all", "webview",
+            "--hidden-import", "pystray._win32"
+          )
           if (Test-Path "aurora-logo.ico") {
             $argsList += @("--icon", "aurora-logo.ico")
           }
@@ -90,11 +101,12 @@ jobs:
         run: |
           $tag = "${{ steps.ver.outputs.tag }}"
           $ErrorActionPreference = "Continue"
-          gh release view $tag 2>$null | Out-Null
+          gh release view $tag -R "${{ github.repository }}" 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag dist/Aurora.exe dist/SHA256SUMS.txt --clobber
+            gh release upload $tag dist/Aurora.exe dist/SHA256SUMS.txt -R "${{ github.repository }}" --clobber
           } else {
             gh release create $tag dist/Aurora.exe dist/SHA256SUMS.txt `
+              -R "${{ github.repository }}" `
               --title "Aurora $tag" `
               --generate-notes
           }

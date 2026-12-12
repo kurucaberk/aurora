@@ -53,10 +53,9 @@ else:
 
 import server
 
-APP_VERSION = "2.4.0"
-# GitHub deponu açtığında "kullaniciadi/repo-adi" şeklinde buraya yazıp build_exe.bat alırsan
-# uygulamayı indiren herkes otomatik olarak senin repondan güncelleme alır.
-DEFAULT_GITHUB_REPO = ""
+APP_VERSION = "2.4.1"
+# GitHub deposu varsayılanı: yeni sürüm yayınlandığında tüm kurulumlar buradan güncellenir.
+DEFAULT_GITHUB_REPO = "kurucaberk/aurora"
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_REG_NAME = "AuroraPlanner"
 LEGACY_CONFIG_FILE = server.DATA_DIR / "desktop_config.json"
@@ -144,6 +143,30 @@ def get_autostart_enabled() -> bool:
             return bool(val)
     except OSError:
         return False
+
+
+
+
+def get_windows_system_is_dark() -> bool:
+    """Windows sistem tema tercihini (AppsUseLightTheme) okur; koyu ise True döndürür."""
+    if not winreg:
+        return False
+    try:
+        key_path = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_READ) as key:
+            val, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+            return int(val) == 0
+    except OSError:
+        return False
+
+
+def resolve_theme_is_dark(theme: str | None) -> bool:
+    t = str(theme or "").strip().lower()
+    if t == "dark":
+        return True
+    if t == "system":
+        return get_windows_system_is_dark()
+    return False
 
 
 def set_autostart_enabled(enabled: bool) -> bool:
@@ -737,6 +760,8 @@ class AuroraDesktopApp:
         self.quitting = False
         self._cleaned_up = False
         self._quit_lock = threading.Lock()
+        self._window_revealed = False
+        self._reveal_lock = threading.Lock()
         self._stop_event = threading.Event()
         self._saved_normal_rect: tuple[int, int, int, int] | None = None
         self._saved_normal_bounds = (
@@ -947,6 +972,8 @@ class AuroraDesktopApp:
         if not self.window:
             return
         try:
+            with self._reveal_lock:
+                self._window_revealed = True
             self.window.show()
             try:
                 self.window.restore()
@@ -958,6 +985,28 @@ class AuroraDesktopApp:
             self.eval_js_safe("window.AuroraDesktop && window.AuroraDesktop.setSleepState(false);")
         except Exception:
             pass
+
+    def reveal_window_ready(self) -> bool:
+        """İlk açılışta HTML/tema/DB tamamen hazır olunca pencereyi tek hamlede gösterir."""
+        if not self.window or self.quitting:
+            return False
+        with self._reveal_lock:
+            if self._window_revealed:
+                return True
+            self._window_revealed = True
+        try:
+            self._sync_theme_dwm()
+            apply_window_icon("Aurora")
+            saved_opacity = int(self.config.get("opacity", 100))
+            if saved_opacity < 100:
+                hwnd = _find_window_hwnd("Aurora")
+                if hwnd:
+                    _set_window_opacity_win32(hwnd, saved_opacity)
+            self.window.show()
+            self._bring_to_front()
+        except Exception:
+            pass
+        return True
 
     def hide_to_tray(self) -> None:
         if not self.window:
@@ -1018,7 +1067,7 @@ class AuroraDesktopApp:
                 theme = settings.get("theme", "light")
             except Exception:
                 theme = "dark"
-        apply_win11_dwm_style(is_dark=(theme == "dark"), title_hint="Aurora")
+        apply_win11_dwm_style(is_dark=resolve_theme_is_dark(theme), title_hint="Aurora")
 
     def notify(self, title: str, message: str, play_sound: bool = True) -> None:
         if not self.config.get("notifyEnabled", True):
@@ -2082,14 +2131,14 @@ class AuroraDesktopApp:
                 app._sync_theme_dwm(theme)
                 return True
 
+            def notify_app_ready(self):
+                return app.reveal_window_ready()
+
         return DesktopApi()
 
     def run(self) -> None:
         if try_wakeup_existing_instance():
             return
-
-        if self.config.get("autoBackup", True):
-            run_daily_auto_backup_if_needed()
 
         self.desktop_token = secrets.token_hex(12)
         self.http_server, self.port = server.start_embedded_server(
@@ -2100,11 +2149,14 @@ class AuroraDesktopApp:
         )
         write_port_lock(self.port)
 
-        # Açılışta SQLite <-> AuroraKasa (.md) dosyalarını sessizce eşitle
+        # Ağır disk I/O işlerini (yedekleme + kasa eşitleme) pencere açılışını bekletmeden arka planda çalıştır
+        if self.config.get("autoBackup", True):
+            threading.Thread(target=run_daily_auto_backup_if_needed, name="AuroraAutoBackup", daemon=True).start()
         threading.Thread(target=server.sync_vault_with_db, name="AuroraVaultSync", daemon=True).start()
 
         user_settings = server.get_user_settings_from_db()
-        is_dark = user_settings.get("theme", "light") == "dark"
+        saved_theme = user_settings.get("theme", "light")
+        is_dark = resolve_theme_is_dark(saved_theme)
         bg_hex = "#1A1B22" if is_dark else "#FAF8F5"
 
         start_mini = bool(self.config.get("miniMode", False))
@@ -2120,6 +2172,7 @@ class AuroraDesktopApp:
             min_size=(380, 560),
             resizable=True,
             frameless=True,
+            hidden=True,
             easy_drag=False,
             on_top=bool(self.config.get("alwaysOnTop", False)),
             background_color=bg_hex,
@@ -2135,7 +2188,7 @@ class AuroraDesktopApp:
         self.window.events.closing += on_closing
 
         def on_loaded():
-            self._sync_theme_dwm("dark" if is_dark else "light")
+            self._sync_theme_dwm(saved_theme)
             apply_window_icon("Aurora")
             saved_opacity = int(self.config.get("opacity", 100))
             if saved_opacity < 100:
@@ -2144,6 +2197,8 @@ class AuroraDesktopApp:
                     _set_window_opacity_win32(hwnd, saved_opacity)
             if start_mini:
                 self.eval_js_safe("window.AuroraDesktop && window.AuroraDesktop.syncMiniState(true);")
+            # JS hazır sinyali gelmezse bile pencere en geç 1.4 sn içinde mutlaka görünür olur
+            threading.Timer(1.4, self.reveal_window_ready).start()
 
         self.window.events.loaded += on_loaded
 

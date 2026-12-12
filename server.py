@@ -1680,6 +1680,46 @@ def get_user_settings_from_db(conn: sqlite3.Connection | None = None) -> dict:
         return _load(c)
 
 
+def get_full_state_dict() -> dict:
+    with get_conn() as conn:
+        user_settings = get_user_settings_from_db(conn)
+        if not user_settings.get("nvidiaApiKey"):
+            user_settings["nvidiaApiKey"] = os.environ.get("NVIDIA_API_KEY", "")
+
+        item_rows = conn.execute(
+            "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label "
+            "FROM items ORDER BY updated_at DESC"
+        ).fetchall()
+        items = [row_to_item(r) for r in item_rows]
+
+        habit_rows = conn.execute("SELECT key, value FROM habit_profile").fetchall()
+        habit_profile = {}
+        for r in habit_rows:
+            try:
+                habit_profile[r["key"]] = json.loads(r["value"])
+            except (TypeError, json.JSONDecodeError):
+                habit_profile[r["key"]] = r["value"]
+
+        today_str = datetime.now().strftime("%Y-%m-%d")
+        cache_row = conn.execute(
+            "SELECT payload FROM ai_cache WHERE cache_date = ?",
+            (today_str,),
+        ).fetchone()
+        daily_ai_cache = None
+        if cache_row and cache_row["payload"]:
+            try:
+                daily_ai_cache = json.loads(cache_row["payload"])
+            except json.JSONDecodeError:
+                daily_ai_cache = cache_row["payload"]
+
+    return {
+        "userSettings": user_settings,
+        "items": items,
+        "habitProfile": habit_profile,
+        "dailyAiCache": daily_ai_cache,
+    }
+
+
 def get_nvidia_credentials(user_settings: dict, body: dict | None = None) -> tuple[str, str]:
     body_key = (body.get("nvidiaApiKey") or "").strip() if isinstance(body, dict) else ""
     body_model = (body.get("nvidiaModel") or "").strip() if isinstance(body, dict) else ""
@@ -2145,9 +2185,8 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
         if any(p.startswith(".") for p in path_parts) or Path(path).suffix.lower() in BLOCKED_EXTENSIONS:
             return self._send_json(403, {"error": "Bu dosyaya doğrudan erişim yasaktır"})
         if path in ("/", "/index.html"):
-            if DESKTOP_MODE and self._is_desktop_client(parsed):
-                return self._serve_desktop_index()
-            self.path = "/index.html"
+            is_desktop = bool(DESKTOP_MODE and self._is_desktop_client(parsed))
+            return self._serve_index_html(is_desktop=is_desktop)
 
         super().do_GET()
 
@@ -2165,35 +2204,88 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 return True
         return False
 
-    def _serve_desktop_index(self) -> None:
+    def _serve_index_html(self, is_desktop: bool = False) -> None:
         index_path = BASE_DIR / "index.html"
         if not index_path.exists():
             return self._send_json(404, {"error": "index.html bulunamadı"})
         try:
             html_text = index_path.read_text(encoding="utf-8")
-            if "desktop.css" not in html_text:
-                html_text = html_text.replace(
-                    "</head>",
-                    '  <link rel="stylesheet" href="desktop.css" />\n</head>',
-                    1,
-                )
-            if "desktop.js" not in html_text:
-                html_text = html_text.replace(
-                    "</body>",
-                    '  <script src="desktop.js" defer></script>\n</body>',
-                    1,
-                )
-            html_text = re.sub(
-                r"<html([^>]*)>",
-                lambda m: m.group(0) if "desktop-app" in m.group(1) else f'<html{m.group(1)} class="desktop-app">',
-                html_text,
-                count=1,
+            state = get_full_state_dict()
+            saved_theme = str(state.get("userSettings", {}).get("theme") or "light").strip().lower()
+            if saved_theme not in ("light", "dark", "system"):
+                saved_theme = "light"
+
+            safe_state_json = (
+                json.dumps(state, ensure_ascii=False)
+                .replace("&", "\\u0026")
+                .replace("<", "\\u003c")
+                .replace(">", "\\u003e")
+                .replace("\u2028", "\\u2028")
+                .replace("\u2029", "\\u2029")
             )
+
+            boot_head = (
+                "<script>"
+                "(function(){"
+                f"var t={json.dumps(saved_theme)};"
+                "var dark=(t==='dark')||(t==='system'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);"
+                "if(dark)document.documentElement.setAttribute('data-theme','dark');"
+                "else document.documentElement.removeAttribute('data-theme');"
+                f"window.__AURORA_PRELOAD__={safe_state_json};"
+                "})();"
+                "</script>"
+                "<style id=\"auroraBootPatchStyle\">"
+                "html,body{background-color:#FAF8F5;}"
+                "html[data-theme='dark'],html[data-theme='dark'] body{background-color:#1A1B22;}"
+                "html.aurora-booting body{opacity:0!important;visibility:hidden!important;pointer-events:none!important;}"
+                "#sidebarBrandBtn,.sidebar-brand,#cmdPaletteBtn,#themeToggleBtn,.sidebar-footer{display:none!important;}"
+                "@media (min-width:769px){.sidebar{padding-top:14px!important;}}"
+                "#themeSelector{grid-template-columns:repeat(3,minmax(0,1fr))!important;}"
+                ".theme-preview-system{background:linear-gradient(135deg,#FAF8F5 0%,#FAF8F5 49%,#1A1B22 51%,#1A1B22 100%)!important;border:1px solid var(--border)!important;}"
+                "@media (max-width:520px){#themeSelector{grid-template-columns:1fr!important;}}"
+                "</style>"
+            )
+
+            if "<head>" in html_text:
+                html_text = html_text.replace("<head>", "<head>\n  " + boot_head, 1)
+            else:
+                html_text = boot_head + html_text
+
+            def _patch_html_tag(m):
+                attrs = m.group(1)
+                classes = []
+                if is_desktop:
+                    classes.extend(["desktop-app", "aurora-booting"])
+                if saved_theme == "dark" and "data-theme=" not in attrs:
+                    attrs += ' data-theme="dark"'
+                if classes:
+                    if 'class="' in attrs:
+                        attrs = re.sub(r'class="([^"]*)"', lambda cm: f'class="{cm.group(1)} {" ".join(classes)}"', attrs, count=1)
+                    else:
+                        attrs += f' class="{" ".join(classes)}"'
+                return f"<html{attrs}>"
+
+            html_text = re.sub(r"<html([^>]*)>", _patch_html_tag, html_text, count=1)
+
+            if is_desktop:
+                if "desktop.css" not in html_text:
+                    html_text = html_text.replace(
+                        "</head>",
+                        '  <link rel="stylesheet" href="desktop.css" />\n</head>',
+                        1,
+                    )
+                if "desktop.js" not in html_text:
+                    html_text = html_text.replace(
+                        "</body>",
+                        '  <script src="desktop.js" defer></script>\n</body>',
+                        1,
+                    )
+
             body = html_text.encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
-            if DESKTOP_TOKEN:
+            if is_desktop and DESKTOP_TOKEN:
                 self.send_header("Set-Cookie", f"aurora_desktop={DESKTOP_TOKEN}; Path=/; SameSite=Lax")
             self.end_headers()
             self.wfile.write(body)
@@ -2326,46 +2418,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             self._send_json(500, {"error": f"Kasa eşitleme hatası: {e}"})
 
     def _handle_get_state(self) -> None:
-        with get_conn() as conn:
-            user_settings = get_user_settings_from_db(conn)
-            if not user_settings.get("nvidiaApiKey"):
-                user_settings["nvidiaApiKey"] = os.environ.get("NVIDIA_API_KEY", "")
-
-            item_rows = conn.execute(
-                "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label "
-                "FROM items ORDER BY updated_at DESC"
-            ).fetchall()
-            items = [row_to_item(r) for r in item_rows]
-
-            habit_rows = conn.execute("SELECT key, value FROM habit_profile").fetchall()
-            habit_profile = {}
-            for r in habit_rows:
-                try:
-                    habit_profile[r["key"]] = json.loads(r["value"])
-                except (TypeError, json.JSONDecodeError):
-                    habit_profile[r["key"]] = r["value"]
-
-            today_str = datetime.now().strftime("%Y-%m-%d")
-            cache_row = conn.execute(
-                "SELECT payload FROM ai_cache WHERE cache_date = ?",
-                (today_str,),
-            ).fetchone()
-            daily_ai_cache = None
-            if cache_row and cache_row["payload"]:
-                try:
-                    daily_ai_cache = json.loads(cache_row["payload"])
-                except json.JSONDecodeError:
-                    daily_ai_cache = cache_row["payload"]
-
-        self._send_json(
-            200,
-            {
-                "userSettings": user_settings,
-                "items": items,
-                "habitProfile": habit_profile,
-                "dailyAiCache": daily_ai_cache,
-            },
-        )
+        self._send_json(200, get_full_state_dict())
 
     def _handle_export_json(self) -> None:
         params = parse_qs(urlparse(self.path).query)
@@ -2412,7 +2465,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                         continue
                     if k == "role" and v not in ("student", "employee", "freelancer"):
                         continue
-                    if k == "theme" and v not in ("light", "dark"):
+                    if k == "theme" and v not in ("light", "dark", "system"):
                         continue
                     val_str = json.dumps(v if isinstance(v, dict) else {}, ensure_ascii=False) if k == "roleConfig" else str(v)
                     conn.execute(

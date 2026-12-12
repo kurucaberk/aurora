@@ -5,7 +5,7 @@
 <h1 align="center">Aurora</h1>
 
 <p align="center">
-  <strong>Yapay zekâ destekli, yerel öncelikli (local-first) ve Obsidian uyumlu kişisel planlama uygulaması.</strong>
+  <strong>An AI-powered, local-first, Obsidian-compatible personal planner for Windows and Web.</strong>
 </p>
 
 <p align="center">
@@ -16,28 +16,28 @@
 
 ---
 
-## ✨ Öne Çıkan Özellikler
+## ✨ Key Features
 
-* **Yerel & Obsidian Uyumlu Kasa (`AuroraKasa/`):** Tüm etkinlikler, notlar, çekmece kayıtları ve karalamalar açık Markdown (`.md`) formatında saklanır; klasörü doğrudan Obsidian ile açıp iki yönlü eşitleyebilirsin.
-* **Akıllı Çekmece (`Link` • `Görsel` • `Metin`):** `Ctrl+V`, sürükle-bırak veya Windows Pano Geçmişi (`Win+V`) ile yapıştırdığın içerikleri otomatik sınıflandırır, tarihe göre gruplar ve Türkçe karakter duyarsız anahtar kelime araması sunar.
-* **Yapay Zekâ & Görsel AI:** Doğal Türkçe tarih/saat ayrıştırma, günlük öneriler, sohbet asistanı ve bilet/ders programı görsellerinden otomatik plan çıkarma *(NVIDIA API anahtarı olmadan da yerel yedek modda çalışır)*.
-* **Odak Stüdyosu:** Görev bağlanabilen Pomodoro sayacı, çevrimdışı 4 WebAudio ortam sesi *(Yağmur, Rüzgar, Kafe, Nabız)* ve tam ekran **Zen Odak Perdesi**.
-* **Gerçek Windows Masaüstü Deneyimi:** Çerçevesiz pencere, 8 yönlü kenar boyutlandırma, tam ekrandan aşağı sürükleyerek küçültme, **Aero Snap**, şeffaflık *(Ghost Mode)*, Mini Mod, sistem tepsisi ve arka planda otomatik bellek/uyku optimizasyonu.
-* **Güvenli Otomatik Güncelleme:** GitHub Releases üzerinden yeni sürümleri denetler ve **SHA-256** bütünlük doğrulamasıyla tek tıkla günceller.
+* **Local & Obsidian-Compatible Vault (`AuroraKasa/`):** Events, notes, drawer archives, and scratchpad notes are stored as plain Markdown (`.md`) files—open the folder directly in Obsidian with two-way sync.
+* **Smart Drawer (`Link` • `Image` • `Text`):** Paste via `Ctrl+V`, drag-and-drop, or Windows Clipboard History (`Win+V`). Content is automatically categorized, grouped by date, and searchable by keywords or `#tags`.
+* **AI & Vision Assistant:** Natural-language date/time parsing, daily suggestions, chat assistant, and Vision AI to turn tickets or schedules into calendar events *(works offline in fallback mode without an API key)*.
+* **Focus Studio:** Task-linked Pomodoro timer, 4 offline procedural WebAudio ambient sounds *(Rain, Wind, Cafe, Pulse)*, and a fullscreen **Zen Focus** overlay.
+* **Native Windows Experience:** Frameless window with 8-way edge resize, drag-down unmaximize, **Aero Snap**, window opacity *(Ghost Mode)*, Mini Mode, system tray, and automatic background sleep/memory optimization.
+* **Secure Auto-Updater:** Checks GitHub Releases for new versions and verifies downloads with **SHA-256** integrity checks before updating.
 
 ---
 
-## 🚀 Kurulum ve Kullanım
+## 🚀 Installation & Usage
 
-### 1. Hazır `.exe` ile (Önerilen — Python Gerektirmez)
-1. Sağ taraftaki **[Releases](https://github.com/kurucaberk/aurora/releases)** sayfasından son sürüm **`Aurora.exe`** dosyasını indir.
-2. Boş bir klasörün içine (ör. `Aurora\`) koyup çift tıkla.
-3. İlk açılışta `AuroraKasa/` klasörü otomatik olarak oluşturulur.
+### 1. Standalone Windows `.exe` (Recommended — No Python Required)
+1. Download the latest **`Aurora.exe`** from the **[Releases](https://github.com/kurucaberk/aurora/releases)** page.
+2. Place it inside an empty folder (e.g., `Aurora\`) and double-click to launch.
+3. Your `AuroraKasa/` vault is created automatically on first run.
 
-### 2. Kaynak Koddan Çalıştırma (Web veya Masaüstü)
+### 2. Run from Source (Web or Build `.exe`)
 ```bash
-# Web sürümü (tarayıcıda http://localhost:8000)
+# Web mode (opens at http://localhost:8000)
 python server.py
 
-# Tek dosya Windows .exe derleme (tüm bağımlılıklar otomatik iner)
+# Build standalone Windows .exe (installs dependencies automatically)
 build_exe.bat

@@ -1,0 +1,2115 @@
+/**
+ * Aurora Masaüstü Köprüsü (v2.3 Native Pro + Akıllı Çekmece + Obsidian Kasa)
+ * - DOMContentLoaded + safeStep ile izole, sıfır çökme garantili başlatma
+ * - Akıllı Çekmece: Link / Görsel / Metin (otomatik sınıflandırma, tarih gruplama, anahtar kelime arama, kısayollar)
+ * - RAM göstergesi kaldırıldı (arka planda otomatik bellek yönetimi)
+ * - Obsidian uyumlu AuroraKasa/ erişimi & eşitleme + tam Masaüstü Ayarları
+ */
+(() => {
+  if (!document.documentElement.classList.contains("desktop-app")) {
+    document.documentElement.classList.add("desktop-app");
+  }
+
+  // Adres çubuğundaki ?desktop=... token'ını temizle (cookie zaten ayarlandı)
+  try {
+    if (window.location.search.includes("desktop=")) {
+      history.replaceState(null, "", window.location.pathname + window.location.hash);
+    }
+  } catch (_) {}
+
+  let _apiReady = false;
+  let _isSleeping = false;
+  let _status = {
+    version: "2.4.0",
+    githubRepo: "",
+    isFrozen: false,
+    alwaysOnTop: false,
+    miniMode: false,
+    isMaximized: false,
+    closeToTray: true,
+    notifyEnabled: true,
+    autoBackup: true,
+    clipboardWatch: true,
+    ecoSleepOnBlur: true,
+    opacity: 100,
+    autoStart: false,
+    hasTray: true,
+    dataDir: "",
+    vaultDir: "",
+    focusStats: { date: "", minutes: 0, sessions: 0 },
+    pinnedFiles: [],
+  };
+
+  function getApi() {
+    return window.pywebview && window.pywebview.api ? window.pywebview.api : null;
+  }
+
+  function showToast(msg) {
+    if (typeof Toast !== "undefined" && typeof Toast.show === "function") {
+      Toast.show(msg);
+    }
+  }
+
+  function esc(str) {
+    if (typeof escapeHtml === "function") return escapeHtml(str);
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+  }
+
+  function foldTr(str) {
+    return String(str || "")
+      .toLocaleLowerCase("tr-TR")
+      .replace(/ı/g, "i")
+      .replace(/ğ/g, "g")
+      .replace(/ü/g, "u")
+      .replace(/ş/g, "s")
+      .replace(/ö/g, "o")
+      .replace(/ç/g, "c");
+  }
+
+  /* --- 0. Uyku & Eco Yönetimi --- */
+  function setSleepState(sleeping) {
+    const next = Boolean(sleeping);
+    if (next === _isSleeping) return;
+    _isSleeping = next;
+    document.documentElement.classList.toggle("desktop-sleeping", next);
+    if (!next) {
+      window.dispatchEvent(new CustomEvent("aurora:wake"));
+      updateStatusBar();
+      updateNextEventPill();
+    }
+  }
+
+  function getPerfModePref() {
+    try {
+      return localStorage.getItem("auroraPerfMode") || "auto";
+    } catch {
+      return "auto";
+    }
+  }
+
+  function applyPerfMode(mode) {
+    if (window.AuroraPerf && typeof window.AuroraPerf.setMode === "function") {
+      window.AuroraPerf.setMode(mode);
+    } else {
+      try {
+        if (mode === "auto") localStorage.removeItem("auroraPerfMode");
+        else localStorage.setItem("auroraPerfMode", mode);
+      } catch (_) {}
+      const isLite = mode === "lite";
+      document.documentElement.classList.toggle("perf-lite", isLite);
+      window.dispatchEvent(new CustomEvent("aurora:perfchange", { detail: { isLite, mode } }));
+    }
+    syncEcoUi();
+  }
+
+  function syncEcoUi() {
+    const mode = getPerfModePref();
+    const isLite = document.documentElement.classList.contains("perf-lite");
+    const sbEco = document.getElementById("sbEcoBtn");
+    if (sbEco) {
+      sbEco.textContent = isLite ? "⚡ Eco Modu" : "✦ Tam Görsel";
+      sbEco.classList.toggle("is-eco", isLite);
+      sbEco.title = `Performans Modu: ${mode === "auto" ? "Otomatik" : isLite ? "Tasarruf (Eco)" : "Tam Görsel"} — Değiştirmek için tıkla`;
+    }
+    const sel = document.getElementById("desktopPerfModeSelect");
+    if (sel) sel.value = mode;
+  }
+
+  /* --- 1. İleri / Geri Sekme Geçmişi --- */
+  const ViewHistory = {
+    stack: [],
+    index: -1,
+    _navigating: false,
+
+    push(view) {
+      if (!view || this._navigating) return;
+      if (this.stack[this.index] === view) return;
+      this.stack = this.stack.slice(0, this.index + 1);
+      this.stack.push(view);
+      if (this.stack.length > 25) this.stack.shift();
+      this.index = this.stack.length - 1;
+      this.syncButtons();
+    },
+
+    back() {
+      if (this.index <= 0 || typeof Router === "undefined") return;
+      this.index -= 1;
+      this._navigating = true;
+      Router.navigate(this.stack[this.index]);
+      this._navigating = false;
+      this.syncButtons();
+    },
+
+    forward() {
+      if (this.index >= this.stack.length - 1 || typeof Router === "undefined") return;
+      this.index += 1;
+      this._navigating = true;
+      Router.navigate(this.stack[this.index]);
+      this._navigating = false;
+      this.syncButtons();
+    },
+
+    syncButtons() {
+      const b = document.getElementById("tbBackBtn");
+      const f = document.getElementById("tbForwardBtn");
+      if (b) b.disabled = this.index <= 0;
+      if (f) f.disabled = this.index >= this.stack.length - 1;
+    },
+
+    hookRouter() {
+      if (typeof Router === "undefined" || Router.__desktopHooked) return;
+      Router.__desktopHooked = true;
+      const origNav = Router.navigate.bind(Router);
+      Router.navigate = (view, opts) => {
+        const res = origNav(view, opts);
+        this.push(Router.currentView || view);
+        return res;
+      };
+      if (Router.currentView) this.push(Router.currentView);
+    },
+  };
+
+  /* --- 2. Özel Aurora Başlık Çubuğu --- */
+  const ICON_MAX = `<svg width="11" height="11" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.35"/></svg>`;
+  const ICON_RESTORE = `<svg width="11" height="11" viewBox="0 0 12 12"><rect x="1.8" y="3.5" width="6.5" height="6.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3.8 3.5V2.5A1.2 1.2 0 0 1 5 1.3h4.5a1.2 1.2 0 0 1 1.2 1.2V7a1.2 1.2 0 0 1-1.2 1.2H8.3" fill="none" stroke="currentColor" stroke-width="1.25"/></svg>`;
+
+  function mountTitlebar() {
+    if (document.getElementById("auroraTitlebar")) return;
+
+    const bar = document.createElement("header");
+    bar.id = "auroraTitlebar";
+    bar.className = "aurora-titlebar";
+    bar.innerHTML = `
+      <div class="tb-left" data-win-drag="1">
+        <div class="tb-brand" data-win-drag="1">
+          <img src="aurora-logo.png" alt="Aurora" class="tb-logo" draggable="false" />
+          <span class="tb-app-name">Aurora</span>
+        </div>
+        <div class="tb-nav-history">
+          <button type="button" class="tb-nav-btn" id="tbBackBtn" title="Geri (Alt+←)" aria-label="Geri" disabled>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+          </button>
+          <button type="button" class="tb-nav-btn" id="tbForwardBtn" title="İleri (Alt+→)" aria-label="İleri" disabled>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="tb-center" id="tbDragCenter" data-win-drag="1">
+        <button type="button" class="tb-spotlight-btn" id="tbSpotlightBtn" title="Hızlı Ara veya Komut Çalıştır (Ctrl+K)">
+          <span class="tb-spotlight-left">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <span>Ara veya komut çalıştır...</span>
+          </span>
+          <kbd>Ctrl+K</kbd>
+        </button>
+
+        <button type="button" class="tb-next-event is-hidden" id="tbNextEventBtn" title="Sıradaki kaydı Takvim'de aç">
+          <span class="tb-next-dot"></span>
+          <span class="tb-next-text" id="tbNextEventText"></span>
+        </button>
+      </div>
+
+      <div class="tb-right">
+        <div class="tb-tools">
+          <button type="button" class="tb-tool-btn" id="tbPomoBtn" title="Odak Stüdyosu (Pomodoro + Ortam Sesleri + Zen)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"></circle><polyline points="12 9 12 13 15 15"></polyline><line x1="9" y1="2" x2="15" y2="2"></line></svg>
+            <span class="tb-pomo-time" id="tbPomoBtnText">25:00</span>
+          </button>
+
+          <button type="button" class="tb-tool-btn" id="tbDrawerBtn" title="Akıllı Çekmece: Link, Görsel, Metin (Ctrl+Shift+D / Ctrl+Alt+D)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="3" y1="10" x2="21" y2="10"></line><line x1="9" y1="15" x2="15" y2="15"></line></svg>
+            <span class="tb-tool-label">Çekmece</span>
+          </button>
+
+          <button type="button" class="tb-tool-btn" id="tbVisionSnapBtn" title="Ekranı Tara → Görsel AI (Ctrl+Alt+S) • Sağ tık: Panodaki görseli tara">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+            <span class="tb-tool-label">Tara</span>
+          </button>
+
+          <button type="button" class="tb-tool-btn" id="tbOpacityBtn" title="Pencere Şeffaflığı (Ghost Mode)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" opacity="0.35"></path></svg>
+          </button>
+
+          <button type="button" class="tb-tool-btn" id="tbMiniBtn" title="Mini Kompakt Mod">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><rect x="12" y="10" width="7" height="9" rx="1"></rect></svg>
+          </button>
+
+          <button type="button" class="tb-tool-btn" id="tbPinBtn" title="Her Zaman Üstte Tut">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="17" x2="12" y2="22"></line><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"></path></svg>
+          </button>
+        </div>
+
+        <div class="tb-win-controls">
+          <button type="button" class="tb-win-btn" id="tbMinBtn" title="Simge Durumuna Küçült" aria-label="Küçült">
+            <svg width="12" height="12" viewBox="0 0 12 12"><line x1="2" y1="6.5" x2="10" y2="6.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+          </button>
+          <button type="button" class="tb-win-btn" id="tbMaxBtn" title="Tam Ekran / Geri Yükle" aria-label="Büyüt">
+            ${ICON_MAX}
+          </button>
+          <button type="button" class="tb-win-btn is-close" id="tbCloseBtn" title="Kapat" aria-label="Kapat">
+            <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5 L9.5 9.5 M9.5 2.5 L2.5 9.5" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.body.prepend(bar);
+
+    bar.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest("button, input, select, textarea, a")) return;
+      const api = getApi();
+      if (api && typeof api.start_drag === "function") {
+        e.preventDefault();
+        api.start_drag();
+      }
+    });
+
+    bar.addEventListener("dblclick", (e) => {
+      if (e.target.closest("button, input, select, textarea, a")) return;
+      getApi()?.toggle_maximize();
+    });
+
+    document.getElementById("tbBackBtn")?.addEventListener("click", () => ViewHistory.back());
+    document.getElementById("tbForwardBtn")?.addEventListener("click", () => ViewHistory.forward());
+    document.getElementById("tbSpotlightBtn")?.addEventListener("click", () => {
+      if (typeof CommandPalette !== "undefined") CommandPalette.open();
+    });
+
+    document.getElementById("tbMinBtn")?.addEventListener("click", () => getApi()?.minimize());
+    document.getElementById("tbMaxBtn")?.addEventListener("click", () => getApi()?.toggle_maximize());
+    document.getElementById("tbCloseBtn")?.addEventListener("click", () => getApi()?.close_window());
+
+    document.getElementById("tbPinBtn")?.addEventListener("click", async () => {
+      const api = getApi();
+      if (!api) return;
+      const next = await api.toggle_on_top();
+      syncPinState(Boolean(next));
+      showToast(next ? "Pencere üstte sabitlendi" : "Üstte tutma kapatıldı");
+    });
+
+    document.getElementById("tbMiniBtn")?.addEventListener("click", async () => {
+      const api = getApi();
+      if (!api) return;
+      const next = await api.toggle_mini_mode();
+      syncMiniState(Boolean(next));
+      showToast(next ? "Mini Odak Modu açıldı" : "Normal pencere boyutuna dönüldü");
+    });
+
+    const snapBtn = document.getElementById("tbVisionSnapBtn");
+    snapBtn?.addEventListener("click", async () => {
+      const api = getApi();
+      if (!api) return;
+      showToast("Ekran görüntüsü alınıyor...");
+      const res = await api.capture_screen_for_vision();
+      if (res && res.ok && res.dataUrl) receiveCapturedScreen(res.dataUrl);
+      else showToast((res && res.error) || "Ekran görüntüsü alınamadı");
+    });
+    snapBtn?.addEventListener("contextmenu", async (e) => {
+      e.preventDefault();
+      const api = getApi();
+      if (!api || !api.capture_clipboard_image) return;
+      const res = await api.capture_clipboard_image();
+      if (res && res.ok && res.dataUrl) {
+        receiveCapturedScreen(res.dataUrl);
+        showToast("Panodaki ekran görüntüsü Görsel AI'a aktarıldı");
+      } else {
+        showToast((res && res.error) || "Panoda görsel bulunamadı");
+      }
+    });
+  }
+
+  function syncPinState(active) {
+    _status.alwaysOnTop = Boolean(active);
+    document.getElementById("tbPinBtn")?.classList.toggle("is-active", _status.alwaysOnTop);
+    const sw = document.getElementById("desktopPrefPin");
+    if (sw) sw.checked = _status.alwaysOnTop;
+  }
+
+  function syncMiniState(active) {
+    _status.miniMode = Boolean(active);
+    document.documentElement.classList.toggle("desktop-mini", _status.miniMode);
+    document.getElementById("tbMiniBtn")?.classList.toggle("is-active", _status.miniMode);
+  }
+
+  function syncMaxState(maximized) {
+    _status.isMaximized = Boolean(maximized);
+    document.documentElement.classList.toggle("desktop-maximized", _status.isMaximized);
+    const maxBtn = document.getElementById("tbMaxBtn");
+    if (maxBtn) {
+      maxBtn.innerHTML = _status.isMaximized ? ICON_RESTORE : ICON_MAX;
+      maxBtn.title = _status.isMaximized ? "Önceki Boyuta Geri Yükle" : "Tam Ekran Yap";
+    }
+  }
+
+  function showSnapHint(zone) {
+    let el = document.getElementById("auroraSnapIndicator");
+    if (!zone) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "auroraSnapIndicator";
+      el.className = "aurora-snap-indicator";
+      document.body.appendChild(el);
+    }
+    const labels = { top: "⬆ Bırak: Tam Ekran", left: "⬅ Bırak: Sol Yarıya Yasla", right: "➡ Bırak: Sağ Yarıya Yasla" };
+    el.textContent = labels[zone] || "";
+  }
+
+  function mountResizeHandles() {
+    if (document.querySelector(".aurora-resize-handle")) return;
+    const edges = ["n", "s", "e", "w", "nw", "ne", "sw", "se"];
+    const frag = document.createDocumentFragment();
+    edges.forEach((edge) => {
+      const handle = document.createElement("div");
+      handle.className = `aurora-resize-handle edge-${edge}`;
+      handle.setAttribute("aria-hidden", "true");
+      handle.addEventListener("mousedown", (e) => {
+        if (e.button !== 0) return;
+        const api = getApi();
+        if (!api || typeof api.start_resize !== "function") return;
+        e.preventDefault();
+        e.stopPropagation();
+        document.documentElement.classList.add("is-resizing-window");
+        api.start_resize(edge);
+      });
+      frag.appendChild(handle);
+    });
+    document.body.appendChild(frag);
+  }
+
+  /* --- 3. Opaklık Popover --- */
+  function mountOpacityPopover() {
+    if (document.getElementById("tbOpacityPopover")) return;
+    const pop = document.createElement("div");
+    pop.id = "tbOpacityPopover";
+    pop.className = "tb-opacity-popover is-hidden";
+    pop.innerHTML = `
+      <div class="tb-opacity-head">
+        <span>Pencere Şeffaflığı</span>
+        <span id="tbOpacityVal">%100</span>
+      </div>
+      <input type="range" id="tbOpacitySlider" min="65" max="100" step="5" value="100" />
+      <small style="font-size:11px;color:var(--muted);">Üstte sabitleyip not alırken arka ekranı görmeni sağlar.</small>
+    `;
+    document.body.appendChild(pop);
+
+    const btn = document.getElementById("tbOpacityBtn");
+    const slider = document.getElementById("tbOpacitySlider");
+    const valEl = document.getElementById("tbOpacityVal");
+
+    btn?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      pop.classList.toggle("is-hidden");
+    });
+
+    slider?.addEventListener("input", async () => {
+      const pct = Number(slider.value) || 100;
+      if (valEl) valEl.textContent = `%${pct}`;
+      btn?.classList.toggle("is-active", pct < 100);
+      await getApi()?.set_opacity(pct);
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!pop.classList.contains("is-hidden") && !pop.contains(e.target) && !e.target.closest("#tbOpacityBtn")) {
+        pop.classList.add("is-hidden");
+      }
+    });
+  }
+
+  /* --- 4. Alt Durum Çubuğu (RAM kaldırıldı, Obsidian AuroraKasa kısayolu eklendi) --- */
+  function mountStatusBar() {
+    if (document.getElementById("auroraStatusbar")) return;
+    const bar = document.createElement("footer");
+    bar.id = "auroraStatusbar";
+    bar.className = "aurora-statusbar";
+    bar.innerHTML = `
+      <div class="sb-group">
+        <button type="button" class="sb-item" id="sbVaultBtn" title="Obsidian uyumlu yerel veri klasörünü (AuroraKasa) aç">
+          <span class="sb-live-dot"></span>
+          <span>📁 AuroraKasa</span>
+        </button>
+        <button type="button" class="sb-item" id="sbTodayBtn" title="Ana Sayfaya git">Bugün: 0/0</button>
+        <button type="button" class="sb-item sb-hide-narrow" id="sbFocusBtn" title="Bugünkü tamamlanan odak süresi">⏱ Odak: 0 dk</button>
+      </div>
+
+      <div class="sb-group">
+        <button type="button" class="sb-item sb-hide-narrow" id="sbClipBtn" title="Akıllı Pano Takipçisini aç/kapat">📋 Pano: Açık</button>
+        <button type="button" class="sb-item" id="sbEcoBtn" title="Düşük kaynak (Eco) / Tam Görsel modu değiştir">✦ Tam Görsel</button>
+      </div>
+    `;
+    document.body.appendChild(bar);
+
+    document.getElementById("sbVaultBtn")?.addEventListener("click", () => {
+      getApi()?.open_vault_folder();
+    });
+    document.getElementById("sbTodayBtn")?.addEventListener("click", () => {
+      if (typeof Router !== "undefined") Router.navigate("home");
+    });
+    document.getElementById("sbFocusBtn")?.addEventListener("click", () => FocusStudio.togglePopover());
+
+    document.getElementById("sbClipBtn")?.addEventListener("click", async () => {
+      const api = getApi();
+      if (!api) return;
+      const next = !_status.clipboardWatch;
+      const res = await api.set_desktop_pref("clipboardWatch", next);
+      if (res && res.ok) {
+        _status.clipboardWatch = res.value;
+        updateStatusBar();
+        const sw = document.getElementById("desktopPrefClip");
+        if (sw) sw.checked = _status.clipboardWatch;
+        showToast(_status.clipboardWatch ? "Akıllı pano takibi açıldı" : "Akıllı pano takibi kapatıldı");
+      }
+    });
+
+    document.getElementById("sbEcoBtn")?.addEventListener("click", () => {
+      const currentlyLite = document.documentElement.classList.contains("perf-lite");
+      applyPerfMode(currentlyLite ? "full" : "lite");
+      showToast(currentlyLite ? "Tam görsel moda geçildi" : "Düşük kaynak (Eco) modu açıldı ⚡");
+    });
+  }
+
+  function updateStatusBar() {
+    if (typeof DataStore !== "undefined" && DataStore.state && typeof DateUtils !== "undefined") {
+      const today = DateUtils.toLocalDateStr();
+      const todayItems = DataStore.getItemsByDate(today);
+      const done = todayItems.filter((i) => i.completed).length;
+      const todayBtn = document.getElementById("sbTodayBtn");
+      if (todayBtn) todayBtn.textContent = `Bugün: ${done}/${todayItems.length}`;
+    }
+
+    const focusBtn = document.getElementById("sbFocusBtn");
+    if (focusBtn) {
+      const mins = (_status.focusStats && _status.focusStats.minutes) || 0;
+      focusBtn.textContent = `⏱ Odak: ${mins} dk`;
+    }
+
+    const clipBtn = document.getElementById("sbClipBtn");
+    if (clipBtn) {
+      clipBtn.textContent = _status.clipboardWatch ? "📋 Pano: Açık" : "📋 Pano: Kapalı";
+      clipBtn.classList.toggle("is-active", _status.clipboardWatch);
+    }
+
+    syncEcoUi();
+  }
+
+  /* --- 5. Sıradaki Etkinlik Canlı Göstergesi --- */
+  function updateNextEventPill() {
+    const btn = document.getElementById("tbNextEventBtn");
+    const txt = document.getElementById("tbNextEventText");
+    if (!btn || !txt || typeof DataStore === "undefined" || !DataStore.state || typeof DateUtils === "undefined") return;
+
+    const now = new Date();
+    const todayStr = DateUtils.toLocalDateStr(now);
+    const items = DataStore.getAllItems()
+      .filter((it) => it.date && !it.completed && !DateUtils.isTimePassed(it, now))
+      .sort((a, b) => {
+        const dc = a.date.localeCompare(b.date);
+        if (dc !== 0) return dc;
+        return (a.time || "99:99").localeCompare(b.time || "99:99");
+      });
+
+    if (!items.length) {
+      btn.classList.add("is-hidden");
+      return;
+    }
+
+    const next = items[0];
+    const st = DateUtils.getTimeState(next, now).state;
+    const when = next.date === todayStr
+      ? (next.time ? `Bugün ${next.time}` : "Bugün")
+      : `${DateUtils.formatFriendlyTurkish(next.date)}${next.time ? " " + next.time : ""}`;
+
+    txt.textContent = `${when} • ${next.title}`;
+    btn.classList.remove("is-hidden", "is-urgent", "is-soon");
+    if (st === "urgent") btn.classList.add("is-urgent");
+    else if (st === "soon") btn.classList.add("is-soon");
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      if (typeof CalendarView !== "undefined") CalendarView.focusDate(next.date);
+      if (typeof Router !== "undefined") Router.navigate("calendar");
+    };
+  }
+
+  /* --- 6. Çevrimdışı WebAudio Ortam Sesleri --- */
+  const AmbientAudio = {
+    ctx: null,
+    activeType: "",
+    gainNode: null,
+    nodes: [],
+    volume: 0.35,
+
+    stop() {
+      this.nodes.forEach((n) => {
+        try { n.stop && n.stop(); } catch (_) {}
+        try { n.disconnect && n.disconnect(); } catch (_) {}
+      });
+      this.nodes = [];
+      this.activeType = "";
+      this._syncButtons();
+    },
+
+    setVolume(v) {
+      this.volume = Math.max(0, Math.min(1, Number(v)));
+      if (this.gainNode && this.ctx) {
+        this.gainNode.gain.setTargetAtTime(this.volume * 0.28, this.ctx.currentTime, 0.08);
+      }
+    },
+
+    toggle(type) {
+      if (this.activeType === type) return this.stop();
+      this.play(type);
+    },
+
+    play(type) {
+      this.stop();
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!this.ctx) this.ctx = new AudioCtx();
+      if (this.ctx.state === "suspended") this.ctx.resume();
+
+      const ctx = this.ctx;
+      const master = ctx.createGain();
+      master.gain.value = this.volume * 0.28;
+      master.connect(ctx.destination);
+      this.gainNode = master;
+      this.nodes.push(master);
+
+      if (type === "drone") {
+        [110, 164.81, 220].forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.value = freq;
+          g.gain.value = idx === 0 ? 0.35 : idx === 1 ? 0.16 : 0.1;
+          osc.connect(g);
+          g.connect(master);
+          osc.start();
+          this.nodes.push(osc, g);
+        });
+      } else {
+        const bufferSize = ctx.sampleRate * 3;
+        const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        if (type === "brown") {
+          let lastOut = 0;
+          for (let i = 0; i < bufferSize; i++) {
+            const white = Math.random() * 2 - 1;
+            data[i] = (lastOut + 0.02 * white) / 1.02;
+            lastOut = data[i];
+            data[i] *= 3.2;
+          }
+        } else {
+          let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+          for (let i = 0; i < bufferSize; i++) {
+            const white = Math.random() * 2 - 1;
+            b0 = 0.99886 * b0 + white * 0.0555179;
+            b1 = 0.99332 * b1 + white * 0.0750759;
+            b2 = 0.96900 * b2 + white * 0.1538520;
+            b3 = 0.86650 * b3 + white * 0.3104856;
+            b4 = 0.55000 * b4 + white * 0.5329522;
+            b5 = -0.7616 * b5 - white * 0.0168980;
+            data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.06;
+            b6 = white * 0.115926;
+          }
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+        src.loop = true;
+        const filter = ctx.createBiquadFilter();
+        if (type === "rain") {
+          filter.type = "bandpass";
+          filter.frequency.value = 1150;
+          filter.Q.value = 0.55;
+        } else if (type === "brown") {
+          filter.type = "lowpass";
+          filter.frequency.value = 420;
+        } else {
+          filter.type = "lowpass";
+          filter.frequency.value = 880;
+        }
+        src.connect(filter);
+        filter.connect(master);
+        src.start();
+        this.nodes.push(src, filter);
+      }
+
+      this.activeType = type;
+      this._syncButtons();
+    },
+
+    _syncButtons() {
+      document.querySelectorAll("[data-ambient-sound]").forEach((b) => {
+        b.classList.toggle("is-active", b.getAttribute("data-ambient-sound") === this.activeType);
+      });
+    },
+  };
+
+  /* --- 7. Odak Stüdyosu --- */
+  const FocusStudio = {
+    totalSec: 25 * 60,
+    remainingSec: 25 * 60,
+    running: false,
+    timerId: null,
+    isOpen: false,
+    zenOpen: false,
+    linkedTaskId: "",
+
+    format(sec) {
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    },
+
+    playChime() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        [523.25, 659.25, 783.99].forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.value = freq;
+          gain.gain.setValueAtTime(0.001, ctx.currentTime + idx * 0.16);
+          gain.gain.exponentialRampToValueAtTime(0.12, ctx.currentTime + idx * 0.16 + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.16 + 0.38);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + idx * 0.16);
+          osc.stop(ctx.currentTime + idx * 0.16 + 0.4);
+        });
+      } catch (_) {}
+    },
+
+    mount() {
+      if (document.getElementById("tbPomoPopover")) return;
+      const pop = document.createElement("div");
+      pop.id = "tbPomoPopover";
+      pop.className = "tb-pomo-popover is-hidden";
+      pop.innerHTML = `
+        <div class="tb-pomo-head">
+          <span>Odak Stüdyosu</span>
+          <span class="tb-pomo-streak" id="tbPomoStreakBadge">Bugün 0 dk</span>
+        </div>
+        <div class="tb-pomo-display" id="tbPomoDisplay">25:00</div>
+        <select id="tbPomoTaskSelect" class="field-input tb-pomo-task-select" aria-label="Odaklanılacak Görev">
+          <option value="">Serbest Odaklanma</option>
+        </select>
+        <div class="tb-pomo-presets">
+          <button type="button" class="tb-pomo-preset" data-pomo-min="5">5</button>
+          <button type="button" class="tb-pomo-preset" data-pomo-min="15">15</button>
+          <button type="button" class="tb-pomo-preset is-selected" data-pomo-min="25">25</button>
+          <button type="button" class="tb-pomo-preset" data-pomo-min="45">45</button>
+          <button type="button" class="tb-pomo-preset" data-pomo-min="60">60</button>
+        </div>
+        <div class="tb-pomo-actions">
+          <button type="button" class="btn-primary" id="tbPomoStartBtn" style="padding:8px 10px;">Başlat</button>
+          <button type="button" class="btn-soft" id="tbPomoResetBtn" style="padding:8px 10px;">Sıfırla</button>
+          <button type="button" class="btn-soft" id="tbPomoZenBtn" title="Tam Ekran Zen Odak Perdesi" style="padding:8px 10px;">Zen</button>
+        </div>
+        <div class="tb-ambient-section">
+          <div class="tb-ambient-head">
+            <span>Çevrimdışı Ortam Sesi</span>
+            <button type="button" class="btn-link" id="tbAmbientStopBtn" style="font-size:11px;padding:1px 6px;">Durdur</button>
+          </div>
+          <div class="tb-ambient-grid">
+            <button type="button" class="tb-ambient-btn" data-ambient-sound="rain">🌧 Yağmur</button>
+            <button type="button" class="tb-ambient-btn" data-ambient-sound="brown">🌌 Rüzgar</button>
+            <button type="button" class="tb-ambient-btn" data-ambient-sound="cafe">☕ Kafe</button>
+            <button type="button" class="tb-ambient-btn" data-ambient-sound="drone">✦ Nabız</button>
+          </div>
+          <div class="tb-volume-row">
+            <span>Ses</span>
+            <input type="range" id="tbAmbientVol" min="5" max="100" value="35" />
+          </div>
+        </div>
+      `;
+      document.body.appendChild(pop);
+
+      const zen = document.createElement("div");
+      zen.id = "auroraZenOverlay";
+      zen.className = "aurora-zen-overlay is-hidden";
+      zen.innerHTML = `
+        <span class="zen-eyebrow">✦ Aurora Zen Odak Modu</span>
+        <div class="zen-clock" id="zenClockDisplay">25:00</div>
+        <p class="zen-task-title" id="zenTaskTitle">Serbest Odaklanma</p>
+        <div class="zen-controls">
+          <button type="button" class="btn-primary" id="zenStartBtn">Başlat</button>
+          <button type="button" class="btn-soft" id="zenDoneTaskBtn" style="display:none;">✓ Görevi Tamamla</button>
+          <button type="button" class="btn-soft" id="zenExitBtn">Odaktan Çık (Esc)</button>
+        </div>
+      `;
+      document.body.appendChild(zen);
+
+      document.getElementById("tbPomoBtn")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.togglePopover();
+      });
+
+      pop.querySelectorAll("[data-pomo-min]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const mins = Number(btn.getAttribute("data-pomo-min")) || 25;
+          this.stop();
+          this.totalSec = mins * 60;
+          this.remainingSec = this.totalSec;
+          pop.querySelectorAll("[data-pomo-min]").forEach((b) => b.classList.toggle("is-selected", b === btn));
+          this.render();
+        });
+      });
+
+      document.getElementById("tbPomoTaskSelect")?.addEventListener("change", (e) => {
+        this.linkedTaskId = e.target.value || "";
+        this.render();
+      });
+
+      document.getElementById("tbPomoStartBtn")?.addEventListener("click", () => (this.running ? this.stop() : this.start()));
+      document.getElementById("tbPomoResetBtn")?.addEventListener("click", () => {
+        this.stop();
+        this.remainingSec = this.totalSec;
+        this.render();
+      });
+      document.getElementById("tbPomoZenBtn")?.addEventListener("click", () => {
+        this.closePopover();
+        this.openZen();
+      });
+
+      pop.querySelectorAll("[data-ambient-sound]").forEach((b) => {
+        b.addEventListener("click", () => AmbientAudio.toggle(b.getAttribute("data-ambient-sound")));
+      });
+      document.getElementById("tbAmbientStopBtn")?.addEventListener("click", () => AmbientAudio.stop());
+      document.getElementById("tbAmbientVol")?.addEventListener("input", (e) => {
+        AmbientAudio.setVolume((Number(e.target.value) || 35) / 100);
+      });
+
+      document.getElementById("zenStartBtn")?.addEventListener("click", () => (this.running ? this.stop() : this.start()));
+      document.getElementById("zenExitBtn")?.addEventListener("click", () => this.closeZen());
+      document.getElementById("zenDoneTaskBtn")?.addEventListener("click", () => {
+        if (this.linkedTaskId && typeof DataStore !== "undefined") {
+          DataStore.updateItem(this.linkedTaskId, { completed: true });
+          showToast("Bağlı görev tamamlandı işaretlendi ✓");
+          this.linkedTaskId = "";
+          this.refreshTaskOptions();
+          this.render();
+        }
+      });
+
+      document.addEventListener("click", (e) => {
+        if (this.isOpen && !pop.contains(e.target) && !e.target.closest("#tbPomoBtn") && !e.target.closest("#sbFocusBtn")) {
+          this.closePopover();
+        }
+      });
+
+      this.refreshTaskOptions();
+      this.render();
+    },
+
+    togglePopover() {
+      const pop = document.getElementById("tbPomoPopover");
+      if (!pop) return;
+      this.isOpen = !this.isOpen;
+      if (this.isOpen) this.refreshTaskOptions();
+      pop.classList.toggle("is-hidden", !this.isOpen);
+    },
+
+    closePopover() {
+      this.isOpen = false;
+      document.getElementById("tbPomoPopover")?.classList.add("is-hidden");
+    },
+
+    openZen() {
+      this.zenOpen = true;
+      document.getElementById("auroraZenOverlay")?.classList.remove("is-hidden");
+      this.render();
+    },
+
+    closeZen() {
+      this.zenOpen = false;
+      document.getElementById("auroraZenOverlay")?.classList.add("is-hidden");
+    },
+
+    refreshTaskOptions() {
+      const sel = document.getElementById("tbPomoTaskSelect");
+      if (!sel || typeof DataStore === "undefined" || !DataStore.state || typeof DateUtils === "undefined") return;
+      const today = DateUtils.toLocalDateStr();
+      const pending = DataStore.getAllItems()
+        .filter((it) => !it.completed && (!it.date || it.date >= today))
+        .slice(0, 12);
+      const prev = this.linkedTaskId;
+      sel.innerHTML = `<option value="">Serbest Odaklanma</option>` + pending
+        .map((it) => `<option value="${esc(it.id)}">${esc(it.title)}</option>`)
+        .join("");
+      if (prev && pending.some((it) => it.id === prev)) sel.value = prev;
+      else this.linkedTaskId = "";
+    },
+
+    start() {
+      if (this.running) return;
+      if (this.remainingSec <= 0) this.remainingSec = this.totalSec;
+      this.running = true;
+      this.render();
+      this.timerId = setInterval(async () => {
+        this.remainingSec -= 1;
+        if (this.remainingSec <= 0) {
+          this.remainingSec = 0;
+          this.stop();
+          this.playChime();
+          const mins = Math.round(this.totalSec / 60);
+          const api = getApi();
+          if (api && api.record_focus_minutes) {
+            const updated = await api.record_focus_minutes(mins);
+            if (updated) {
+              _status.focusStats = updated;
+              updateStatusBar();
+            }
+          }
+          api?.send_notification("Odak Süresi Tamamlandı • Aurora", `${mins} dakikalık odak bloğunu tamamladın!`);
+          showToast(`${mins} dakikalık odak bloğu tamamlandı! 🎉`);
+        }
+        this.render();
+      }, 1000);
+    },
+
+    stop() {
+      this.running = false;
+      clearInterval(this.timerId);
+      this.timerId = null;
+      this.render();
+    },
+
+    render() {
+      const formatted = this.format(this.remainingSec);
+      const btnText = document.getElementById("tbPomoBtnText");
+      const display = document.getElementById("tbPomoDisplay");
+      const zenClock = document.getElementById("zenClockDisplay");
+      const startBtn = document.getElementById("tbPomoStartBtn");
+      const zenStartBtn = document.getElementById("zenStartBtn");
+      const tbBtn = document.getElementById("tbPomoBtn");
+      const streak = document.getElementById("tbPomoStreakBadge");
+      const zenTask = document.getElementById("zenTaskTitle");
+      const zenDone = document.getElementById("zenDoneTaskBtn");
+
+      if (btnText) btnText.textContent = formatted;
+      if (display) display.textContent = formatted;
+      if (zenClock) zenClock.textContent = formatted;
+      if (startBtn) startBtn.textContent = this.running ? "Duraklat" : "Başlat";
+      if (zenStartBtn) zenStartBtn.textContent = this.running ? "Duraklat" : "Başlat";
+      if (tbBtn) tbBtn.classList.toggle("is-running", this.running);
+      if (streak) streak.textContent = `Bugün ${(_status.focusStats && _status.focusStats.minutes) || 0} dk`;
+      if (zenTask) {
+        const item = this.linkedTaskId && typeof DataStore !== "undefined" && DataStore.state
+          ? DataStore.getItemById(this.linkedTaskId)
+          : null;
+        zenTask.textContent = item ? `Odak Görevi: ${item.title}` : "Serbest Odaklanma";
+        if (zenDone) zenDone.style.display = item && !item.completed ? "inline-flex" : "none";
+      }
+    },
+  };
+
+  /* --- 8. Akıllı Çekmece (Link | Görsel | Metin + Oto Sınıflandırma + Arama + Kısayollar) --- */
+  const WorkspaceDrawer = {
+    isOpen: false,
+    activeTab: "link", // "link" | "image" | "text"
+    searchQuery: "",
+    items: [],
+    editingId: "",
+    _saveTimer: null,
+
+    mount() {
+      if (document.getElementById("auroraWorkspaceDrawer")) return;
+      const drawer = document.createElement("aside");
+      drawer.id = "auroraWorkspaceDrawer";
+      drawer.className = "aurora-workspace-drawer is-hidden";
+      drawer.setAttribute("aria-label", "Akıllı Çekmece");
+      drawer.innerHTML = `
+        <header class="drawer-header">
+          <div class="drawer-title-wrap">
+            <span class="drawer-title">Akıllı Çekmece</span>
+            <span class="drawer-kbd-hint" title="Ctrl+1 Link • Ctrl+2 Görsel • Ctrl+3 Metin • Ctrl+V Yapıştır">Ctrl+1/2/3 • Ctrl+V</span>
+          </div>
+          <button type="button" class="icon-action-btn" id="drawerCloseBtn" aria-label="Kapat">✕</button>
+        </header>
+
+        <div class="drawer-top-controls">
+          <div class="drawer-search-wrap">
+            <svg class="drawer-search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <input type="text" id="drawerSearchInput" class="drawer-search-input" placeholder="Anahtar kelime, platform, #etiket ara... (Ctrl+F)" />
+            <button type="button" id="drawerSearchClearBtn" class="drawer-search-clear is-hidden" aria-label="Temizle">✕</button>
+          </div>
+
+          <div class="drawer-tabs" role="tablist">
+            <button type="button" class="drawer-tab-btn is-active" data-drawer-tab="link" title="Linkler (Ctrl+1)">
+              <span>🔗 Link</span><span class="drawer-tab-count" id="drwCountLink">0</span>
+            </button>
+            <button type="button" class="drawer-tab-btn" data-drawer-tab="image" title="Görseller (Ctrl+2)">
+              <span>🖼️ Görsel</span><span class="drawer-tab-count" id="drwCountImage">0</span>
+            </button>
+            <button type="button" class="drawer-tab-btn" data-drawer-tab="text" title="Metinler (Ctrl+3)">
+              <span>📝 Metin</span><span class="drawer-tab-count" id="drwCountText">0</span>
+            </button>
+          </div>
+
+          <div class="drawer-capture-box" id="drawerCaptureBox">
+            <textarea id="drawerCaptureInput" class="drawer-capture-input" rows="2" placeholder="Link, metin veya ekran görüntüsü yapıştır (Ctrl+V) — sistem otomatik sınıflandırır..."></textarea>
+            <input type="file" id="drawerImageFileInput" accept="image/*" class="is-hidden" />
+            <div class="drawer-capture-actions">
+              <div class="drawer-capture-left">
+                <button type="button" class="drawer-mini-btn" id="drawerSmartPasteBtn" title="Windows Pano Geçmişini (Win + V) açar — seçtiğin öğe otomatik sınıflandırılıp eklenir">📋 Panodan Yapıştır (Win+V)</button>
+                <button type="button" class="drawer-mini-btn" id="drawerPickImageBtn" title="Bilgisayardan görsel ekle">🖼️ Görsel</button>
+              </div>
+              <button type="button" class="btn-primary" id="drawerAddBtn" style="padding:4px 11px;font-size:11.5px;">Ekle</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer-body" id="drawerItemsList"></div>
+
+        <details class="drawer-footer-extras">
+          <summary><span>📌 Karalama (Karalama.md) & Sabit Dosyalar</span><span>▾</span></summary>
+          <textarea id="drawerScratchInput" class="drawer-scratchpad" placeholder="Hızlı karalama (AuroraKasa/Karalama.md)..."></textarea>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="drawer-mini-btn" id="drawerPinFileBtn">+ Dosya Sabitle</button>
+            <button type="button" class="drawer-mini-btn" id="drawerPinFolderBtn">+ Klasör Sabitle</button>
+          </div>
+          <div id="drawerPinList" class="drawer-pin-list"></div>
+        </details>
+      `;
+      document.body.appendChild(drawer);
+
+      document.getElementById("tbDrawerBtn")?.addEventListener("click", () => this.toggle());
+      document.getElementById("drawerCloseBtn")?.addEventListener("click", () => this.close());
+
+      drawer.querySelectorAll("[data-drawer-tab]").forEach((btn) => {
+        btn.addEventListener("click", () => this.setTab(btn.getAttribute("data-drawer-tab")));
+      });
+
+      const searchEl = document.getElementById("drawerSearchInput");
+      const clearBtn = document.getElementById("drawerSearchClearBtn");
+      searchEl?.addEventListener("input", () => {
+        this.searchQuery = searchEl.value.trim();
+        clearBtn?.classList.toggle("is-hidden", !this.searchQuery);
+        this.renderItems();
+      });
+      clearBtn?.addEventListener("click", () => {
+        this.searchQuery = "";
+        if (searchEl) searchEl.value = "";
+        clearBtn.classList.add("is-hidden");
+        this.renderItems();
+        searchEl?.focus();
+      });
+
+      const capInput = document.getElementById("drawerCaptureInput");
+      capInput?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          this.submitTextFromInput();
+        }
+      });
+      // Win+V bazı durumlarda DOM paste yerine insertFromPaste input olayı gönderirse yakala
+      capInput?.addEventListener("input", (e) => {
+        if (e.inputType === "insertFromPaste") {
+          const val = (capInput.value || "").trim();
+          if (val) {
+            capInput.value = "";
+            this.savePayload({ text: val });
+          }
+        }
+      });
+      document.getElementById("drawerAddBtn")?.addEventListener("click", () => this.submitTextFromInput());
+
+      document.getElementById("drawerSmartPasteBtn")?.addEventListener("click", () => this.openWindowsClipboardHistory());
+      document.getElementById("drawerPickImageBtn")?.addEventListener("click", () => {
+        document.getElementById("drawerImageFileInput")?.click();
+      });
+      document.getElementById("drawerImageFileInput")?.addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = "";
+        if (file) this.saveImageFile(file);
+      });
+
+      // Sürükle-bırak (Görsel veya Link/Metin)
+      drawer.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        drawer.classList.add("is-drag-over");
+      });
+      drawer.addEventListener("dragleave", () => drawer.classList.remove("is-drag-over"));
+      drawer.addEventListener("drop", (e) => {
+        e.preventDefault();
+        drawer.classList.remove("is-drag-over");
+        const file = e.dataTransfer?.files?.[0];
+        if (file && file.type.startsWith("image/")) {
+          this.saveImageFile(file);
+          return;
+        }
+        const txt = e.dataTransfer?.getData("text/uri-list") || e.dataTransfer?.getData("text/plain") || "";
+        if (txt.trim()) this.savePayload({ text: txt.trim() });
+      });
+
+      // Capture-phase Ctrl+V dinleyicisi: Çekmece açıkken Görsel AI ile çakışmadan yakalar
+      document.addEventListener(
+        "paste",
+        (e) => {
+          if (!this.isOpen) return;
+          const active = document.activeElement;
+          if (active && !drawer.contains(active) && ["INPUT", "TEXTAREA"].includes(active.tagName)) {
+            return;
+          }
+          if (active && (active.id === "drawerSearchInput" || active.id === "drawerScratchInput" || active.closest(".drawer-edit-form"))) {
+            return;
+          }
+
+          const items = e.clipboardData?.items;
+          if (items) {
+            for (const it of items) {
+              if (it.type && it.type.startsWith("image/")) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                const file = it.getAsFile();
+                if (file) this.saveImageFile(file);
+                return;
+              }
+            }
+          }
+
+          const pastedText = e.clipboardData?.getData("text/plain") || "";
+          if (pastedText.trim()) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            this.savePayload({ text: pastedText.trim() });
+          }
+        },
+        true
+      );
+
+      const scratch = document.getElementById("drawerScratchInput");
+      scratch?.addEventListener("input", () => {
+        clearTimeout(this._saveTimer);
+        this._saveTimer = setTimeout(() => getApi()?.save_scratchpad(scratch.value), 350);
+      });
+      document.getElementById("drawerPinFileBtn")?.addEventListener("click", async () => {
+        const res = await getApi()?.pick_pinned_item("file");
+        if (res && res.ok) {
+          _status.pinnedFiles = res.pinnedFiles || [];
+          this.renderPins();
+          showToast(`Sabitlendi: ${res.item.name}`);
+        }
+      });
+      document.getElementById("drawerPinFolderBtn")?.addEventListener("click", async () => {
+        const res = await getApi()?.pick_pinned_item("folder");
+        if (res && res.ok) {
+          _status.pinnedFiles = res.pinnedFiles || [];
+          this.renderPins();
+          showToast(`Sabitlendi: ${res.item.name}`);
+        }
+      });
+
+      this.fetchItems();
+    },
+
+    setTab(tab) {
+      if (!["link", "image", "text"].includes(tab)) return;
+      this.activeTab = tab;
+      document.querySelectorAll("[data-drawer-tab]").forEach((b) => {
+        b.classList.toggle("is-active", b.getAttribute("data-drawer-tab") === tab);
+      });
+      this.renderItems();
+    },
+
+    async fetchItems() {
+      try {
+        const res = await fetch("/api/drawer");
+        if (!res.ok) return;
+        const data = await res.json();
+        this.items = Array.isArray(data.items) ? data.items : [];
+        this.renderItems();
+      } catch (_) {}
+    },
+
+    async submitTextFromInput() {
+      const inp = document.getElementById("drawerCaptureInput");
+      const text = (inp?.value || "").trim();
+      if (!text) return this.openWindowsClipboardHistory();
+      inp.value = "";
+      await this.savePayload({ text });
+    },
+
+    async openWindowsClipboardHistory() {
+      const inp = document.getElementById("drawerCaptureInput");
+      if (inp) inp.focus();
+      const api = getApi();
+      if (api && typeof api.open_windows_clipboard_history === "function") {
+        const res = await api.open_windows_clipboard_history();
+        if (res && res.ok) return;
+      }
+      await this.pasteFromWindowsClipboard();
+    },
+
+    async pasteFromWindowsClipboard() {
+      const api = getApi();
+      if (!api || !api.read_clipboard_smart) {
+        return showToast("Pano okumak için Ctrl+V kullanabilirsin");
+      }
+      const res = await api.read_clipboard_smart();
+      if (!res || !res.ok) {
+        return showToast((res && res.error) || "Pano boş");
+      }
+      if (res.kind === "image" && res.imageDataUrl) {
+        await this.savePayload({ imageDataUrl: res.imageDataUrl });
+      } else if (res.text) {
+        await this.savePayload({ text: res.text });
+      }
+    },
+
+    saveImageFile(file) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") {
+          const title = file.name && !/^image\./i.test(file.name) ? file.name.replace(/\.[^.]+$/, "") : "";
+          this.savePayload({ imageDataUrl: reader.result, title });
+        }
+      };
+      reader.readAsDataURL(file);
+    },
+
+    async savePayload(payload) {
+      try {
+        const res = await fetch("/api/drawer", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.item) {
+          return showToast(data.error || "Çekmeceye eklenemedi");
+        }
+        const saved = data.item;
+        this.items.unshift(saved);
+        this.setTab(saved.category);
+        const catNames = { link: "Link", image: "Görsel", text: "Metin" };
+        showToast(`${catNames[saved.category] || "Kayıt"} sekmesine otomatik eklendi ✓`);
+
+        if (saved.category === "link" && saved._autoTitlePending) {
+          setTimeout(() => this.fetchItems(), 3500);
+        }
+      } catch (_) {
+        showToast("Çekmeceye kaydederken bağlantı hatası");
+      }
+    },
+
+    _matchesSearch(item, qFolded) {
+      if (!qFolded) return true;
+      const hay = foldTr([
+        item.title,
+        item.content,
+        item.note,
+        item.url,
+        item.domain,
+        item.platform,
+        item.createdDate,
+        (item.tags || []).join(" "),
+      ].join(" "));
+      return qFolded.split(/\s+/).filter(Boolean).every((tok) => hay.includes(tok));
+    },
+
+    _formatDateHeader(dateStr) {
+      if (!dateStr) return "Tarihsiz";
+      if (typeof DateUtils !== "undefined") {
+        const today = DateUtils.toLocalDateStr();
+        const yest = DateUtils.toLocalDateStr(DateUtils.addDays(new Date(), -1));
+        if (dateStr === today) return `Bugün • ${DateUtils.formatFriendlyTurkish(dateStr)}`;
+        if (dateStr === yest) return `Dün • ${DateUtils.formatFriendlyTurkish(dateStr)}`;
+        return DateUtils.formatShortTurkish(dateStr) || dateStr;
+      }
+      return dateStr;
+    },
+
+    openLightbox(imgUrl, filename, title) {
+      document.getElementById("drawerLightbox")?.remove();
+      const box = document.createElement("div");
+      box.id = "drawerLightbox";
+      box.className = "drawer-lightbox";
+      box.innerHTML = `
+        <img src="${esc(imgUrl)}" alt="${esc(title)}" />
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn-primary" id="lbOpenWinBtn">Windows'ta Aç</button>
+          <button type="button" class="btn-soft" id="lbCloseBtn">Kapat (Esc)</button>
+        </div>
+      `;
+      box.addEventListener("click", (e) => {
+        if (e.target === box) box.remove();
+      });
+      box.querySelector("#lbCloseBtn")?.addEventListener("click", () => box.remove());
+      box.querySelector("#lbOpenWinBtn")?.addEventListener("click", () => {
+        getApi()?.open_vault_image(filename);
+      });
+      document.body.appendChild(box);
+    },
+
+    renderItems() {
+      const list = document.getElementById("drawerItemsList");
+      if (!list) return;
+
+      const qFolded = foldTr(this.searchQuery);
+      const counts = { link: 0, image: 0, text: 0 };
+      const filteredActive = [];
+
+      this.items.forEach((it) => {
+        if (!this._matchesSearch(it, qFolded)) return;
+        if (it.category in counts) counts[it.category] += 1;
+        if (it.category === this.activeTab) filteredActive.push(it);
+      });
+
+      const cLink = document.getElementById("drwCountLink");
+      const cImg = document.getElementById("drwCountImage");
+      const cTxt = document.getElementById("drwCountText");
+      if (cLink) cLink.textContent = String(counts.link);
+      if (cImg) cImg.textContent = String(counts.image);
+      if (cTxt) cTxt.textContent = String(counts.text);
+
+      if (!filteredActive.length) {
+        const emptyMsgs = {
+          link: "Henüz link yok. Sosyal medyadan veya webden bir link kopyalayıp Ctrl+V yapabilirsin.",
+          image: "Henüz görsel yok. Ekran görüntüsü (Win+Shift+S) alıp burada Ctrl+V yapabilirsin.",
+          text: "Henüz metin yok. Beğendiğin bir alıntıyı veya fikri kopyalayıp Ctrl+V yapabilirsin.",
+        };
+        const msg = qFolded
+          ? `"${esc(this.searchQuery)}" için bu sekmede eşleşme bulunamadı.`
+          : emptyMsgs[this.activeTab];
+        list.innerHTML = `<p class="placeholder-text" style="font-size:12.5px;text-align:center;margin-top:24px;">${msg}</p>`;
+        return;
+      }
+
+      const byDate = new Map();
+      filteredActive.forEach((it) => {
+        const d = it.createdDate || "";
+        if (!byDate.has(d)) byDate.set(d, []);
+        byDate.get(d).push(it);
+      });
+
+      list.innerHTML = "";
+      const frag = document.createDocumentFragment();
+
+      byDate.forEach((groupItems, dateStr) => {
+        const sec = document.createElement("section");
+        sec.className = "drawer-date-group";
+        sec.innerHTML = `<div class="drawer-date-heading"><span>${esc(this._formatDateHeader(dateStr))}</span><span>${groupItems.length}</span></div>`;
+
+        groupItems.forEach((it) => {
+          const card = document.createElement("article");
+          card.className = "drawer-item-card";
+          const imgUrl = it.imageFile ? `/api/vault/image/${encodeURIComponent(it.imageFile)}` : "";
+
+          card.innerHTML = `
+            <div class="drawer-item-top">
+              <div class="drawer-item-meta">
+                <span class="drawer-plat-badge">${esc(it.platform || (it.category === "link" ? "Web" : it.category === "image" ? "Görsel" : "Metin"))}</span>
+                <span class="drawer-time-lbl">${esc(it.createdTime || "")}</span>
+              </div>
+              <div class="drawer-item-actions">
+                ${it.category === "link" ? `<button type="button" class="icon-action-btn" data-act="open" title="Tarayıcıda Aç">↗</button>` : ""}
+                ${it.category === "image" ? `<button type="button" class="icon-action-btn" data-act="vision" title="Görsel AI'a Gönder">✦</button>` : ""}
+                <button type="button" class="icon-action-btn" data-act="copy" title="Kopyala">📋</button>
+                <button type="button" class="icon-action-btn" data-act="edit" title="Başlık / Etiket Düzenle">✎</button>
+                <button type="button" class="icon-action-btn is-danger" data-act="delete" title="Sil">✕</button>
+              </div>
+            </div>
+            <div class="drawer-item-title">${esc(it.title || "Kayıt")}</div>
+            ${it.category === "link" && it.url ? `<button type="button" class="drawer-link-url" data-act="open" title="${esc(it.url)}">${esc(it.url)}</button>` : ""}
+            ${it.category === "image" && imgUrl ? `<img src="${esc(imgUrl)}" alt="${esc(it.title)}" class="drawer-img-thumb" loading="lazy" />` : ""}
+            ${it.category === "text" && it.content && it.content !== it.title ? `<div class="drawer-text-body">${esc(it.content)}</div>` : ""}
+            ${it.note ? `<div class="drawer-item-note">${esc(it.note)}</div>` : ""}
+            <div class="drawer-tags-row">
+              ${(it.tags || []).map((t) => `<button type="button" class="drawer-tag-chip" data-tag="${esc(t)}">#${esc(t)}</button>`).join("")}
+            </div>
+          `;
+
+          if (this.editingId === it.id) {
+            const ef = document.createElement("div");
+            ef.className = "drawer-edit-form";
+            ef.innerHTML = `
+              <input type="text" data-ef="title" value="${esc(it.title || "")}" placeholder="Başlık" />
+              <input type="text" data-ef="note" value="${esc(it.note || "")}" placeholder="Kısa not..." />
+              <input type="text" data-ef="tags" value="${esc((it.tags || []).join(", "))}" placeholder="Anahtar kelimeler (virgülle)" />
+              <div style="display:flex;gap:6px;justify-content:flex-end;">
+                <button type="button" class="btn-soft" data-ef-cancel style="padding:4px 9px;font-size:11.5px;">İptal</button>
+                <button type="button" class="btn-primary" data-ef-save style="padding:4px 10px;font-size:11.5px;">Kaydet</button>
+              </div>
+            `;
+            ef.querySelector("[data-ef-cancel]")?.addEventListener("click", () => {
+              this.editingId = "";
+              this.renderItems();
+            });
+            ef.querySelector("[data-ef-save]")?.addEventListener("click", async () => {
+              const title = ef.querySelector('[data-ef="title"]')?.value.trim() || it.title;
+              const note = ef.querySelector('[data-ef="note"]')?.value.trim() || "";
+              const tags = ef.querySelector('[data-ef="tags"]')?.value || "";
+              const res = await fetch(`/api/drawer/${encodeURIComponent(it.id)}`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ title, note, tags }),
+              });
+              if (res.ok) {
+                const d = await res.json();
+                const idx = this.items.findIndex((x) => x.id === it.id);
+                if (idx >= 0 && d.item) this.items[idx] = d.item;
+                this.editingId = "";
+                this.renderItems();
+                showToast("Çekmece kaydı güncellendi");
+              }
+            });
+            card.appendChild(ef);
+          }
+
+          card.querySelectorAll('[data-act="open"]').forEach((b) => {
+            b.addEventListener("click", () => {
+              if (it.url) getApi()?.open_external_url(it.url);
+            });
+          });
+
+          card.querySelector(".drawer-img-thumb")?.addEventListener("click", () => {
+            this.openLightbox(imgUrl, it.imageFile, it.title);
+          });
+
+          card.querySelector('[data-act="vision"]')?.addEventListener("click", async () => {
+            if (!imgUrl) return;
+            try {
+              const r = await fetch(imgUrl);
+              const blob = await r.blob();
+              const fr = new FileReader();
+              fr.onload = () => {
+                if (typeof fr.result === "string") {
+                  this.close();
+                  receiveCapturedScreen(fr.result);
+                }
+              };
+              fr.readAsDataURL(blob);
+            } catch (_) {
+              showToast("Görsel AI'a aktarılamadı");
+            }
+          });
+
+          card.querySelector('[data-act="copy"]')?.addEventListener("click", async () => {
+            const copyVal = it.category === "link" ? it.url : (it.content || it.title);
+            try {
+              await navigator.clipboard.writeText(copyVal || "");
+              showToast("Panoya kopyalandı");
+            } catch (_) {
+              showToast("Kopyalanamadı");
+            }
+          });
+
+          card.querySelector('[data-act="edit"]')?.addEventListener("click", () => {
+            this.editingId = this.editingId === it.id ? "" : it.id;
+            this.renderItems();
+          });
+
+          card.querySelector('[data-act="delete"]')?.addEventListener("click", async () => {
+            const res = await fetch(`/api/drawer/${encodeURIComponent(it.id)}`, { method: "DELETE" });
+            if (res.ok) {
+              this.items = this.items.filter((x) => x.id !== it.id);
+              this.renderItems();
+              showToast("Çekmeceden silindi");
+            }
+          });
+
+          card.querySelectorAll(".drawer-tag-chip").forEach((chip) => {
+            chip.addEventListener("click", () => {
+              const tg = chip.getAttribute("data-tag") || "";
+              const sEl = document.getElementById("drawerSearchInput");
+              if (sEl) sEl.value = tg;
+              this.searchQuery = tg;
+              document.getElementById("drawerSearchClearBtn")?.classList.remove("is-hidden");
+              this.renderItems();
+            });
+          });
+
+          sec.appendChild(card);
+        });
+
+        frag.appendChild(sec);
+      });
+
+      list.appendChild(frag);
+    },
+
+    async loadScratchpad() {
+      const api = getApi();
+      if (!api || !api.get_scratchpad) return;
+      const text = await api.get_scratchpad();
+      const el = document.getElementById("drawerScratchInput");
+      if (el && typeof text === "string") el.value = text;
+    },
+
+    renderPins() {
+      const list = document.getElementById("drawerPinList");
+      if (!list) return;
+      const pins = Array.isArray(_status.pinnedFiles) ? _status.pinnedFiles : [];
+      if (!pins.length) {
+        list.innerHTML = `<span style="font-size:11px;color:var(--muted);">Sabitlenmiş yerel dosya/klasör yok.</span>`;
+        return;
+      }
+      list.innerHTML = "";
+      pins.forEach((p) => {
+        const row = document.createElement("div");
+        row.className = "drawer-pin-row";
+        row.innerHTML = `
+          <button type="button" class="drawer-pin-open" title="${esc(p.path)}">
+            <span>${p.isDir ? "📁" : "📄"}</span>
+            <span class="drawer-pin-name">${esc(p.name)}</span>
+          </button>
+          <button type="button" class="icon-action-btn is-danger" title="Kaldır">✕</button>
+        `;
+        row.querySelector(".drawer-pin-open")?.addEventListener("click", async () => {
+          const res = await getApi()?.open_local_path(p.path);
+          if (res && !res.ok) showToast(res.error || "Açılamadı");
+        });
+        row.querySelector(".is-danger")?.addEventListener("click", async () => {
+          const res = await getApi()?.remove_pinned_item(p.id);
+          if (res && res.ok) {
+            _status.pinnedFiles = res.pinnedFiles || [];
+            this.renderPins();
+          }
+        });
+        list.appendChild(row);
+      });
+    },
+
+    toggle() {
+      if (this.isOpen) this.close();
+      else this.open();
+    },
+
+    open() {
+      this.isOpen = true;
+      document.getElementById("auroraWorkspaceDrawer")?.classList.remove("is-hidden");
+      document.getElementById("tbDrawerBtn")?.classList.add("is-active");
+      this.fetchItems();
+      this.renderPins();
+      requestAnimationFrame(() => document.getElementById("drawerCaptureInput")?.focus());
+    },
+
+    close() {
+      this.isOpen = false;
+      document.getElementById("auroraWorkspaceDrawer")?.classList.add("is-hidden");
+      document.getElementById("tbDrawerBtn")?.classList.remove("is-active");
+    },
+  };
+
+  /* --- 9. Akıllı Pano Yüzen Yakalama Şeridi --- */
+  let _clipDismissTimer = null;
+
+  function onSmartClipboard(text) {
+    if (!text || !_status.clipboardWatch) return;
+    let banner = document.getElementById("auroraClipBanner");
+    if (banner) banner.remove();
+
+    banner = document.createElement("div");
+    banner.id = "auroraClipBanner";
+    banner.className = "aurora-clip-banner";
+    banner.innerHTML = `
+      <span class="clip-banner-text"><strong>Panoda yakalandı:</strong> ${esc(text)}</span>
+      <button type="button" class="btn-primary" id="clipAddPlanBtn" style="padding:5px 11px;font-size:12px;">Takvime Ekle</button>
+      <button type="button" class="btn-soft" id="clipAddDrawerBtn" style="padding:5px 10px;font-size:12px;">Çekmeceye At</button>
+      <button type="button" class="icon-action-btn" id="clipDismissBtn" aria-label="Kapat">✕</button>
+    `;
+    document.body.appendChild(banner);
+
+    const dismiss = () => {
+      clearTimeout(_clipDismissTimer);
+      banner.remove();
+    };
+
+    document.getElementById("clipDismissBtn")?.addEventListener("click", dismiss);
+    document.getElementById("clipAddDrawerBtn")?.addEventListener("click", () => {
+      dismiss();
+      WorkspaceDrawer.savePayload({ text });
+    });
+    document.getElementById("clipAddPlanBtn")?.addEventListener("click", () => {
+      dismiss();
+      if (typeof DateTimeParser !== "undefined" && typeof DataStore !== "undefined") {
+        const d = DateTimeParser.extract(text);
+        const targetDate = d.date || DateUtils.toLocalDateStr();
+        const title = (d.cleanText || text).slice(0, 72);
+        DataStore.createItem({
+          type: d.time ? "event" : "note",
+          title,
+          content: text,
+          date: targetDate,
+          time: d.time || "",
+          tags: ["plan"],
+          priority: 1,
+          source: "clipboard",
+        });
+        showToast(`Panodan eklendi: ${DateUtils.formatFriendlyTurkish(targetDate)}${d.time ? " • " + d.time : ""}`);
+      }
+    });
+
+    clearTimeout(_clipDismissTimer);
+    _clipDismissTimer = setTimeout(dismiss, 14000);
+  }
+
+  /* --- 10. Yerel Dışa Aktarma & Ayarlar Sekmesi Masaüstü Kartı --- */
+  function interceptNativeExports() {
+    document.addEventListener(
+      "click",
+      async (e) => {
+        const jsonBtn = e.target.closest("#exportJsonBtn");
+        const icsBtn = e.target.closest("#exportIcsBtn");
+        if (!jsonBtn && !icsBtn) return;
+        const api = getApi();
+        if (!api || !api.export_file) return;
+
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const kind = icsBtn ? "ics" : "json";
+        const res = await api.export_file(kind);
+        if (res && res.ok) showToast(`Kaydedildi: ${res.filename}`);
+        else if (res && !res.cancelled) showToast("Kaydetme hatası: " + (res.error || "Bilinmeyen hata"));
+      },
+      true
+    );
+  }
+
+  function mountDesktopSettingsCard() {
+    const stack = document.querySelector("#view-settings .settings-stack");
+    if (!stack || document.getElementById("desktopSettingsCard")) return;
+
+    const card = document.createElement("div");
+    card.id = "desktopSettingsCard";
+    card.className = "settings-card";
+    card.innerHTML = `
+      <div class="settings-row-header">
+        <span class="settings-label">Masaüstü Uygulaması & AuroraKasa (Obsidian Uyumlu)</span>
+        <span class="settings-hint">Windows sistem ayarları, otomatik bellek yönetimi ve yerel Markdown kasa kontrolü.</span>
+      </div>
+
+      <div class="desktop-vault-path" id="desktopVaultPathText">Kasa Klasörü: AuroraKasa/ (Etkinlikler, Notlar, Çekmece, Karalama.md)</div>
+
+      <div class="desktop-toggle-list">
+        <label class="desktop-toggle-row">
+          <span class="desktop-toggle-info">
+            <strong>Windows ile Otomatik Başlat</strong>
+            <small>Bilgisayar açıldığında Aurora otomatik başlar ve hatırlatmalar hazır olur.</small>
+          </span>
+          <span class="desktop-switch">
+            <input type="checkbox" id="desktopPrefAutoStart" />
+            <span class="desktop-switch-slider"></span>
+          </span>
+        </label>
+
+        <label class="desktop-toggle-row">
+          <span class="desktop-toggle-info">
+            <strong>Kapatınca Sistem Tepsisine Küçült</strong>
+            <small>✕ butonuna basınca uygulama arka planda sessizce bekler ve belleği otomatik optimize eder.</small>
+          </span>
+          <span class="desktop-switch">
+            <input type="checkbox" id="desktopPrefTray" />
+            <span class="desktop-switch-slider"></span>
+          </span>
+        </label>
+
+        <label class="desktop-toggle-row">
+          <span class="desktop-toggle-info">
+            <strong>Arka Planda Uyku Modu (Düşük CPU)</strong>
+            <small>Başka uygulamaya geçtiğinde tüm animasyonlar duraklatılır; geri dönünce anında devam eder.</small>
+          </span>
+          <span class="desktop-switch">
+            <input type="checkbox" id="desktopPrefEcoSleep" />
+            <span class="desktop-switch-slider"></span>
+          </span>
+        </label>
+
+        <label class="desktop-toggle-row">
+          <span class="desktop-toggle-info">
+            <strong>Akıllı Pano Takipçisi</strong>
+            <small>Kopyaladığın metinlerde tarih/saat veya toplantı linki yakalayınca takvim veya çekmece önerir.</small>
+          </span>
+          <span class="desktop-switch">
+            <input type="checkbox" id="desktopPrefClip" />
+            <span class="desktop-switch-slider"></span>
+          </span>
+        </label>
+
+        <label class="desktop-toggle-row">
+          <span class="desktop-toggle-info">
+            <strong>Masaüstü Bildirimleri</strong>
+            <small>Yaklaşan etkinliklerden 15 dakika önce ve tam saatinde sesli Windows bildirimi gönderir.</small>
+          </span>
+          <span class="desktop-switch">
+            <input type="checkbox" id="desktopPrefNotify" />
+            <span class="desktop-switch-slider"></span>
+          </span>
+        </label>
+
+        <label class="desktop-toggle-row">
+          <span class="desktop-toggle-info">
+            <strong>Her Zaman Üstte Tut</strong>
+            <small>Diğer pencerelerin (VS Code, tarayıcı, PDF) üzerinde sabit kalır.</small>
+          </span>
+          <span class="desktop-switch">
+            <input type="checkbox" id="desktopPrefPin" />
+            <span class="desktop-switch-slider"></span>
+          </span>
+        </label>
+
+        <label class="desktop-toggle-row">
+          <span class="desktop-toggle-info">
+            <strong>Otomatik Günlük Yedekleme</strong>
+            <small>Son 7 günün yedeklerini AuroraKasa/Yedekler klasöründe otomatik saklar.</small>
+          </span>
+          <span class="desktop-switch">
+            <input type="checkbox" id="desktopPrefBackup" />
+            <span class="desktop-switch-slider"></span>
+          </span>
+        </label>
+
+        <div class="desktop-toggle-row">
+          <span class="desktop-toggle-info">
+            <strong>Görsel Performans Profili</strong>
+            <small>Düşük kaynak kullanımı için Tasarruf (Eco) modunu seçebilirsin.</small>
+          </span>
+          <select id="desktopPerfModeSelect" class="field-input" style="width:155px;padding:6px 28px 6px 10px;font-size:12.5px;">
+            <option value="auto">Otomatik (GPU)</option>
+            <option value="lite">Tasarruf (Eco)</option>
+            <option value="full">Tam Görsel</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="backup-actions-row">
+        <button type="button" class="btn-soft" id="desktopOpenVaultBtn">📁 AuroraKasa'yı Aç</button>
+        <button type="button" class="btn-soft" id="desktopSyncVaultBtn">🔄 Kasayı Eşitle (.md)</button>
+        <button type="button" class="btn-soft" id="desktopBackupNowBtn">Şimdi Yedekle</button>
+        <button type="button" class="btn-soft" id="desktopTestNotifyBtn">Bildirimi Test Et</button>
+      </div>
+
+      <div class="desktop-update-panel" id="desktopUpdatePanel">
+        <div class="desktop-update-head">
+          <div class="desktop-toggle-info">
+            <strong>Uygulama Güncellemeleri (GitHub)</strong>
+            <small>GitHub Releases üzerinden yeni sürümü kontrol edip tek tıkla uygular.</small>
+          </div>
+          <span class="desktop-ver-badge" id="desktopAppVersionBadge">v2.4.0</span>
+        </div>
+        <div class="desktop-update-row">
+          <input
+            type="text"
+            id="desktopGithubRepoInput"
+            class="field-input"
+            placeholder="kullaniciadi/repo-adi (örn: berk/aurora)"
+            aria-label="GitHub Repo Adresi"
+          />
+          <button type="button" class="btn-primary" id="desktopCheckUpdateBtn" style="white-space:nowrap;padding:8px 14px;font-size:12.5px;">
+            🔄 Güncellemeleri Denetle
+          </button>
+        </div>
+        <div id="desktopUpdateStatusBox" class="desktop-update-status is-hidden"></div>
+      </div>
+
+      <div class="desktop-hotkeys-strip">
+        <div class="desktop-hk-pill"><kbd>Ctrl + Alt + A</kbd><span>Aurora Göster / Gizle</span></div>
+        <div class="desktop-hk-pill"><kbd>Ctrl + Alt + N</kbd><span>Anında Hızlı Plan</span></div>
+        <div class="desktop-hk-pill"><kbd>Ctrl + Alt + D</kbd><span>Akıllı Çekmeceyi Aç</span></div>
+        <div class="desktop-hk-pill"><kbd>Ctrl + Alt + S</kbd><span>Ekran Tara → Görsel AI</span></div>
+      </div>
+    `;
+
+    const seasonInfo = stack.querySelector(".settings-season-info");
+    if (seasonInfo) stack.insertBefore(card, seasonInfo);
+    else stack.appendChild(card);
+
+    const bindPref = (elId, key, labelOn, labelOff) => {
+      document.getElementById(elId)?.addEventListener("change", async (e) => {
+        const api = getApi();
+        if (!api) return;
+        const want = Boolean(e.target.checked);
+        const res = await api.set_desktop_pref(key, want);
+        if (res && typeof res.value === "boolean") {
+          e.target.checked = res.value;
+          _status[key] = res.value;
+          if (key === "alwaysOnTop") syncPinState(res.value);
+          updateStatusBar();
+          showToast(res.value ? labelOn : labelOff);
+        }
+      });
+    };
+
+    bindPref("desktopPrefAutoStart", "autoStart", "Windows ile başlatma açıldı", "Windows ile başlatma kapatıldı");
+    bindPref("desktopPrefTray", "closeToTray", "Sistem tepsisine küçültme açıldı", "Kapatınca tamamen çıkılacak");
+    bindPref("desktopPrefEcoSleep", "ecoSleepOnBlur", "Arka plan uyku modu açıldı", "Arka plan uyku modu kapatıldı");
+    bindPref("desktopPrefClip", "clipboardWatch", "Akıllı pano takibi açıldı", "Akıllı pano takibi kapatıldı");
+    bindPref("desktopPrefNotify", "notifyEnabled", "Masaüstü bildirimleri açıldı", "Masaüstü bildirimleri kapatıldı");
+    bindPref("desktopPrefPin", "alwaysOnTop", "Pencere üstte sabitlendi", "Üstte tutma kapatıldı");
+    bindPref("desktopPrefBackup", "autoBackup", "Otomatik günlük yedekleme açıldı", "Otomatik günlük yedekleme kapatıldı");
+
+    document.getElementById("desktopPerfModeSelect")?.addEventListener("change", (e) => {
+      applyPerfMode(e.target.value);
+      showToast("Performans profili güncellendi");
+    });
+
+    document.getElementById("desktopOpenVaultBtn")?.addEventListener("click", () => {
+      getApi()?.open_vault_folder();
+    });
+
+    document.getElementById("desktopSyncVaultBtn")?.addEventListener("click", async () => {
+      const res = await getApi()?.sync_vault_now();
+      if (res && res.ok) {
+        if (typeof DataStore !== "undefined") await DataStore.syncFromServer();
+        await WorkspaceDrawer.fetchItems();
+        showToast(`Kasa eşitlendi: ${res.exported} dışa, ${res.imported} yeni, ${res.updatedFromVault} güncel`);
+      } else {
+        showToast((res && res.error) || "Kasa eşitlenemedi");
+      }
+    });
+
+    document.getElementById("desktopBackupNowBtn")?.addEventListener("click", async () => {
+      const res = await getApi()?.backup_now();
+      if (res && res.ok) showToast(`Yedek oluşturuldu: ${res.filename}`);
+      else showToast((res && res.error) || "Yedek oluşturulamadı");
+    });
+
+    document.getElementById("desktopTestNotifyBtn")?.addEventListener("click", () => {
+      getApi()?.send_notification("Aurora Bildirim Testi", "Masaüstü bildirimleri sorunsuz çalışıyor ✨");
+    });
+
+    const repoInput = document.getElementById("desktopGithubRepoInput");
+    const checkBtn = document.getElementById("desktopCheckUpdateBtn");
+    const statusBox = document.getElementById("desktopUpdateStatusBox");
+
+    const saveRepoValue = async () => {
+      const api = getApi();
+      if (!api || !repoInput) return;
+      const res = await api.set_desktop_pref("githubRepo", repoInput.value.trim());
+      if (res && res.ok) {
+        _status.githubRepo = res.value || "";
+        repoInput.value = _status.githubRepo;
+      } else if (res && res.error) {
+        showToast(res.error);
+      }
+    };
+
+    repoInput?.addEventListener("change", saveRepoValue);
+    repoInput?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        checkBtn?.click();
+      }
+    });
+
+    checkBtn?.addEventListener("click", async () => {
+      const api = getApi();
+      if (!api || !api.check_for_updates || !statusBox) return;
+      const repoVal = (repoInput?.value || "").trim();
+      const origHtml = checkBtn.innerHTML;
+      checkBtn.disabled = true;
+      checkBtn.innerHTML = `<span class="inline-spinner"></span>Denetleniyor...`;
+      statusBox.classList.remove("is-hidden", "is-ok", "is-avail", "is-err");
+      statusBox.innerHTML = `<span>GitHub sürümü kontrol ediliyor...</span>`;
+
+      try {
+        const info = await api.check_for_updates(repoVal);
+        if (!info || !info.ok) {
+          statusBox.classList.add("is-err");
+          statusBox.innerHTML = `<strong>Kontrol edilemedi:</strong> ${esc((info && info.error) || "Bilinmeyen hata")}`;
+          return;
+        }
+        if (repoInput && info.repo) {
+          repoInput.value = info.repo;
+          _status.githubRepo = info.repo;
+        }
+        if (!info.hasUpdate) {
+          statusBox.classList.add("is-ok");
+          statusBox.innerHTML = `<strong>✓ Güncelsiniz!</strong> Mevcut sürüm (v${esc(info.currentVersion)}) GitHub'daki son sürümle (v${esc(info.latestVersion)}) eşleşiyor.`;
+          return;
+        }
+
+        statusBox.classList.add("is-avail");
+        const sizeBadge = info.assetSizeMb ? ` • ${info.assetSizeMb} MB` : "";
+        const notesHtml = info.notes
+          ? `<div class="desktop-update-notes">${esc(info.notes)}</div>`
+          : "";
+        statusBox.innerHTML = `
+          <div class="desktop-update-avail-head">
+            <strong>🎉 Yeni sürüm mevcut: v${esc(info.latestVersion)}</strong>
+            <small>Mevcut: v${esc(info.currentVersion)}${info.publishedAt ? " • " + esc(info.publishedAt) : ""}${sizeBadge}</small>
+          </div>
+          ${notesHtml}
+          <div class="backup-actions-row" style="margin-top:6px;">
+            ${info.downloadUrl ? `<button type="button" class="btn-primary" id="desktopApplyUpdateBtn" style="padding:7px 14px;font-size:12.5px;">⬇ İndir ve Uygula</button>` : `<span style="font-size:12px;color:var(--danger);">Bu Release'de .exe veya .zip dosyası eklenmemiş.</span>`}
+            <button type="button" class="btn-soft" id="desktopOpenReleaseBtn" style="padding:7px 12px;font-size:12.5px;">GitHub'da Gör</button>
+          </div>
+        `;
+
+        document.getElementById("desktopOpenReleaseBtn")?.addEventListener("click", () => {
+          if (info.htmlUrl) api.open_external_url(info.htmlUrl);
+        });
+
+        const applyBtn = document.getElementById("desktopApplyUpdateBtn");
+        applyBtn?.addEventListener("click", async () => {
+          applyBtn.disabled = true;
+          applyBtn.innerHTML = `<span class="inline-spinner"></span>İndiriliyor...`;
+          showToast("Yeni sürüm indiriliyor, lütfen bekleyin...");
+          const res = await api.apply_update(info.downloadUrl, info.assetName);
+          if (res && res.ok) {
+            if (res.restarting) {
+              applyBtn.textContent = "✓ Yeniden Başlatılıyor...";
+              showToast(res.message || "Güncelleme uygulanıyor...");
+            } else {
+              applyBtn.textContent = "✓ İndirildi";
+              showToast(res.message || "Yeni sürüm indirildi");
+            }
+          } else {
+            applyBtn.disabled = false;
+            applyBtn.textContent = "⬇ İndir ve Uygula";
+            showToast((res && res.error) || "Güncelleme uygulanamadı");
+          }
+        });
+      } catch (err) {
+        statusBox.classList.add("is-err");
+        statusBox.innerHTML = `<strong>Bağlantı hatası:</strong> ${esc(err.message || err)}`;
+      } finally {
+        checkBtn.disabled = false;
+        checkBtn.innerHTML = origHtml;
+      }
+    });
+  }
+
+  function applyStatusToUi(st) {
+    if (!st || typeof st !== "object") return;
+    _status = { ..._status, ...st };
+    syncPinState(_status.alwaysOnTop);
+    syncMiniState(_status.miniMode);
+    syncMaxState(_status.isMaximized);
+
+    const setCheck = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.checked = Boolean(val);
+    };
+    setCheck("desktopPrefAutoStart", _status.autoStart);
+    setCheck("desktopPrefTray", _status.closeToTray);
+    setCheck("desktopPrefEcoSleep", _status.ecoSleepOnBlur);
+    setCheck("desktopPrefClip", _status.clipboardWatch);
+    setCheck("desktopPrefNotify", _status.notifyEnabled);
+    setCheck("desktopPrefPin", _status.alwaysOnTop);
+    setCheck("desktopPrefBackup", _status.autoBackup);
+
+    const vaultText = document.getElementById("desktopVaultPathText");
+    if (vaultText && _status.vaultDir) {
+      vaultText.textContent = `Obsidian Kasa Klasörü: ${_status.vaultDir}`;
+    }
+
+    const verBadge = document.getElementById("desktopAppVersionBadge");
+    if (verBadge && _status.version) {
+      verBadge.textContent = `v${String(_status.version).replace(/^v/i, "")}`;
+    }
+
+    const repoEl = document.getElementById("desktopGithubRepoInput");
+    if (repoEl && document.activeElement !== repoEl && typeof _status.githubRepo === "string") {
+      repoEl.value = _status.githubRepo;
+    }
+
+    const slider = document.getElementById("tbOpacitySlider");
+    const valEl = document.getElementById("tbOpacityVal");
+    const op = Number(_status.opacity) || 100;
+    if (slider) slider.value = String(op);
+    if (valEl) valEl.textContent = `%${op}`;
+    document.getElementById("tbOpacityBtn")?.classList.toggle("is-active", op < 100);
+
+    WorkspaceDrawer.renderPins();
+    FocusStudio.render();
+    updateStatusBar();
+  }
+
+  /* --- 11. Tema DWM, Klavye Kısayolları & Uyku Dinleyicileri --- */
+  function observeThemeForDwm() {
+    const sync = () => {
+      const theme = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+      getApi()?.set_titlebar_theme(theme);
+    };
+    const obs = new MutationObserver(sync);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    sync();
+  }
+
+  function bindDesktopShortcuts() {
+    document.addEventListener("keydown", (e) => {
+      const lb = document.getElementById("drawerLightbox");
+      if (e.key === "Escape" && lb) {
+        e.preventDefault();
+        lb.remove();
+        return;
+      }
+
+      if (e.key === "Escape" && FocusStudio.zenOpen) {
+        e.preventDefault();
+        FocusStudio.closeZen();
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "d") {
+        e.preventDefault();
+        WorkspaceDrawer.toggle();
+        return;
+      }
+
+      if (WorkspaceDrawer.isOpen) {
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+          if (e.key === "1") { e.preventDefault(); WorkspaceDrawer.setTab("link"); return; }
+          if (e.key === "2") { e.preventDefault(); WorkspaceDrawer.setTab("image"); return; }
+          if (e.key === "3") { e.preventDefault(); WorkspaceDrawer.setTab("text"); return; }
+          if (e.key.toLowerCase() === "f") {
+            e.preventDefault();
+            const s = document.getElementById("drawerSearchInput");
+            s?.focus();
+            s?.select();
+            return;
+          }
+        }
+        if (e.key === "Escape") {
+          if (WorkspaceDrawer.searchQuery) {
+            WorkspaceDrawer.searchQuery = "";
+            const s = document.getElementById("drawerSearchInput");
+            if (s) s.value = "";
+            document.getElementById("drawerSearchClearBtn")?.classList.add("is-hidden");
+            WorkspaceDrawer.renderItems();
+          } else {
+            WorkspaceDrawer.close();
+          }
+          e.preventDefault();
+          return;
+        }
+      }
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          ViewHistory.back();
+        } else if (e.key === "ArrowRight") {
+          e.preventDefault();
+          ViewHistory.forward();
+        }
+      }
+    });
+
+    window.addEventListener("blur", () => {
+      if (_status.ecoSleepOnBlur) setSleepState(true);
+    });
+    window.addEventListener("focus", () => setSleepState(false));
+    document.addEventListener("visibilitychange", () => setSleepState(document.hidden));
+  }
+
+  function onGlobalQuickCapture() {
+    setSleepState(false);
+    if (typeof Router !== "undefined") Router.navigate("home");
+    requestAnimationFrame(() => {
+      const input = document.getElementById("quickPlanInput");
+      if (input) {
+        input.focus();
+        input.select();
+      }
+    });
+  }
+
+  function onGlobalOpenDrawer() {
+    setSleepState(false);
+    WorkspaceDrawer.open();
+  }
+
+  function receiveCapturedScreen(dataUrl) {
+    if (!dataUrl || typeof VisionView === "undefined") return;
+    setSleepState(false);
+    if (typeof Router !== "undefined") Router.navigate("vision");
+    VisionView.currentImageDataUrl = dataUrl;
+    VisionView.currentHint = document.getElementById("visionHintInput")?.value.trim() || "";
+    VisionView.analyzeImage();
+  }
+
+  window.AuroraDesktop = {
+    onGlobalQuickCapture,
+    onGlobalOpenDrawer,
+    receiveCapturedScreen,
+    onSmartClipboard,
+    syncPinState,
+    syncMiniState,
+    syncMaxState,
+    showSnapHint,
+    setSleepState,
+  };
+
+  async function syncInitialStatus() {
+    const api = getApi();
+    if (!api || _apiReady) return;
+    _apiReady = true;
+    try {
+      const st = await api.get_desktop_status();
+      applyStatusToUi(st);
+      await WorkspaceDrawer.loadScratchpad();
+      observeThemeForDwm();
+    } catch (_) {}
+  }
+
+  function safeStep(name, fn) {
+    try {
+      fn();
+    } catch (err) {
+      console.error(`[AuroraDesktop] ${name} error:`, err);
+    }
+  }
+
+  function init() {
+    if (window.__auroraDesktopInitialized) return;
+    window.__auroraDesktopInitialized = true;
+
+    if (typeof DataStore !== "undefined" && !DataStore.state && typeof DataStore.init === "function") {
+      safeStep("DataStoreEnsure", () => DataStore.init());
+    }
+
+    safeStep("Titlebar", mountTitlebar);
+    safeStep("ResizeHandles", mountResizeHandles);
+    safeStep("OpacityPopover", mountOpacityPopover);
+    safeStep("StatusBar", mountStatusBar);
+    safeStep("FocusStudio", () => FocusStudio.mount());
+    safeStep("WorkspaceDrawer", () => WorkspaceDrawer.mount());
+    safeStep("NativeExports", interceptNativeExports);
+    safeStep("SettingsCard", mountDesktopSettingsCard);
+    safeStep("Shortcuts", bindDesktopShortcuts);
+    safeStep("ViewHistory", () => ViewHistory.hookRouter());
+    safeStep("NextEventPill", updateNextEventPill);
+    safeStep("StatusUpdate", updateStatusBar);
+
+    if (typeof DataStore !== "undefined" && typeof DataStore.subscribe === "function") {
+      DataStore.subscribe((_, type) => {
+        if (type === "items") {
+          updateNextEventPill();
+          updateStatusBar();
+          if (FocusStudio.isOpen) FocusStudio.refreshTaskOptions();
+        }
+      });
+    }
+
+    setInterval(() => {
+      if (_isSleeping || document.hidden) return;
+      updateNextEventPill();
+    }, 30000);
+
+    if (getApi()) {
+      syncInitialStatus();
+    } else {
+      window.addEventListener("pywebviewready", syncInitialStatus, { once: true });
+    }
+  }
+
+  if (document.readyState === "complete") {
+    init();
+  } else {
+    document.addEventListener("DOMContentLoaded", () => setTimeout(init, 0), { once: true });
+  }
+})();

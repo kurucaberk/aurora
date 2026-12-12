@@ -1,0 +1,3585 @@
+const STORAGE_KEY = "appState";
+const ROLE_LABELS = { student: "Öğrenci", employee: "Çalışan", freelancer: "Serbest" };
+const TR_MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+const PRIORITY_OPTIONS_HTML = `
+  <option value="0" selected>Önem Derecesi Yok</option>
+  <option value="1">★ Düşük</option>
+  <option value="2">★★ Orta</option>
+  <option value="3">★★★ Kritik</option>
+`;
+const DEFAULT_STATE = {
+  userSettings: { name: "", role: "student", theme: "light" },
+  items: [],
+  habitProfile: {},
+  dailyAiCache: null,
+};
+
+const ICON_EDIT = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>`;
+const ICON_DELETE = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>`;
+const ICON_CHECK = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+
+const $ = (id) => document.getElementById(id);
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+const DateUtils = {
+  pad: (n) => String(n).padStart(2, "0"),
+
+  toLocalDateStr(d = new Date()) {
+    return `${d.getFullYear()}-${this.pad(d.getMonth() + 1)}-${this.pad(d.getDate())}`;
+  },
+
+  parseLocalDate(str) {
+    if (!str || !/^\d{4}-\d{2}-\d{2}$/.test(str)) return null;
+    const [y, m, d] = str.split("-").map(Number);
+    const dt = new Date(y, m - 1, d);
+    return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d ? dt : null;
+  },
+
+  addDays(d, amount) {
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + amount);
+  },
+
+  addMonths(d, amount) {
+    const targetMonthIndex = d.getMonth() + amount;
+    const candidate = new Date(d.getFullYear(), targetMonthIndex, d.getDate());
+    const expectedMonth = ((targetMonthIndex % 12) + 12) % 12;
+    if (candidate.getMonth() !== expectedMonth) {
+      return new Date(candidate.getFullYear(), candidate.getMonth(), 0);
+    }
+    return candidate;
+  },
+
+  formatLongTurkish(dateOrStr) {
+    const dt = typeof dateOrStr === "string" ? this.parseLocalDate(dateOrStr) : dateOrStr;
+    if (!dt) return "";
+    const datePart = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", year: "numeric" }).format(dt);
+    const dayPart = new Intl.DateTimeFormat("tr-TR", { weekday: "long" }).format(dt);
+    return `${datePart}, ${dayPart.charAt(0).toLocaleUpperCase("tr-TR")}${dayPart.slice(1)}`;
+  },
+
+  formatShortTurkish(str) {
+    const dt = this.parseLocalDate(str);
+    return dt ? `${dt.getDate()} ${TR_MONTHS[dt.getMonth()]} ${dt.getFullYear()}` : "";
+  },
+
+  formatFriendlyTurkish(str) {
+    const dt = this.parseLocalDate(str);
+    if (!dt) return "";
+    const sameYear = dt.getFullYear() === new Date().getFullYear();
+    return sameYear
+      ? `${dt.getDate()} ${TR_MONTHS[dt.getMonth()]}`
+      : `${dt.getDate()} ${TR_MONTHS[dt.getMonth()]} ${dt.getFullYear()}`;
+  },
+
+  getTimeState(item, now = new Date()) {
+    if (!item) return { state: "normal", minsLeft: null };
+    if (item.completed) return { state: "completed", minsLeft: null };
+    const todayStr = this.toLocalDateStr(now);
+    if (!item.date) return { state: "normal", minsLeft: null };
+    if (item.date < todayStr) return { state: "passed", minsLeft: -9999 };
+    if (item.date > todayStr) return { state: "future", minsLeft: null };
+    if (!item.time || !/^\d{2}:\d{2}$/.test(item.time)) {
+      return { state: "allday", minsLeft: null };
+    }
+    const [hh, mm] = item.time.split(":").map(Number);
+    const itemMins = hh * 60 + mm;
+    const nowMins = now.getHours() * 60 + now.getMinutes();
+    const diff = itemMins - nowMins;
+    if (diff < 0) return { state: "passed", minsLeft: diff };
+    if (diff <= 60) return { state: "urgent", minsLeft: diff };
+    if (diff <= 180) return { state: "soon", minsLeft: diff };
+    return { state: "upcoming", minsLeft: diff };
+  },
+
+  isTimePassed(item, now = new Date()) {
+    if (!item || !item.date) return false;
+    const todayStr = this.toLocalDateStr(now);
+    if (item.date < todayStr) return true;
+    if (item.date > todayStr) return false;
+    if (!item.time || !/^\d{2}:\d{2}$/.test(item.time)) return false;
+    const [hh, mm] = item.time.split(":").map(Number);
+    return (hh * 60 + mm) < (now.getHours() * 60 + now.getMinutes());
+  },
+
+  getTimeStateClass(item, now = new Date()) {
+    const info = this.getTimeState(item, now);
+    if (info.state === "urgent") return "is-time-urgent";
+    if (info.state === "soon") return "is-time-soon";
+    if (info.state === "passed") return "is-time-passed";
+    return "";
+  },
+
+  sortByTime(items, now = new Date()) {
+    const todayStr = this.toLocalDateStr(now);
+    const getBucket = (it) => {
+      if (it.completed) return 3;
+      const isPastDate = Boolean(it.date && it.date < todayStr);
+      if (!isPastDate && it.date === todayStr && it.time) {
+        const st = this.getTimeState(it, now).state;
+        if (st === "passed") return 2;
+        return 0;
+      }
+      if (it.time) return 0;
+      return 1;
+    };
+    return [...items].sort((a, b) => {
+      const ba = getBucket(a);
+      const bb = getBucket(b);
+      if (ba !== bb) return ba - bb;
+      if (a.time && b.time) return a.time.localeCompare(b.time);
+      if (a.time) return -1;
+      if (b.time) return 1;
+      const pa = Number(a.priority) || 0;
+      const pb = Number(b.priority) || 0;
+      if (pa !== pb) return pb - pa;
+      return (b.updatedAt || "").localeCompare(a.updatedAt || "");
+    });
+  },
+};
+
+const TextUtils = {
+  keywordRules: [
+    [/\bmakal\w*/i, "Makale"],
+    [/\bslayt\w*/i, "Slayt"],
+    [/\bsunum\w*/i, "Sunum"],
+    [/\brapor\w*/i, "Rapor"],
+    [/\bproje\w*/i, "Proje"],
+    [/\bodev\w*/i, "Ödev"],
+    [/\bsinav\w*/i, "Sınav"],
+    [/\bvize\w*/i, "Vize"],
+    [/\bfinal\w*/i, "Final"],
+    [/\bquiz\w*/i, "Quiz"],
+    [/\botel\w*/i, "Otel"],
+    [/\bucus\w*|\bucak\w*/i, "Uçuş"],
+    [/\bbilet\w*/i, "Bilet"],
+    [/\btren\w*/i, "Tren"],
+    [/\botobus\w*/i, "Otobüs"],
+    [/\btoplanti\w*/i, "Toplantı"],
+    [/\brandevu\w*/i, "Randevu"],
+    [/\bdisci\w*|\bdis\s+hek/i, "Dişçi"],
+    [/\bdoktor\w*|\bhastane\w*|\bmuayene\w*/i, "Doktor"],
+    [/\bderbi\w*/i, "Derbi"],
+    [/\bmac\w*/i, "Maç"],
+    [/\bspor\w*|\bantrenman\w*|\bgym\b|\bkosu\w*/i, "Spor"],
+    [/\bfatura\w*/i, "Fatura"],
+    [/\bodeme\w*|\bkira\w*/i, "Ödeme"],
+    [/\balisveris\w*|\bmarket\w*/i, "Market"],
+    [/\bkargo\w*/i, "Kargo"],
+    [/\beczane\w*|\bilac\w*/i, "Eczane"],
+    [/\bbanka\w*/i, "Banka"],
+    [/\bmulakat\w*/i, "Mülakat"],
+    [/\bstaj\w*/i, "Staj"],
+    [/\bbasvuru\w*/i, "Başvuru"],
+    [/\bteslim\w*/i, "Teslim"],
+    [/\bkutuphane\w*/i, "Kütüphane"],
+    [/\bkitap\w*/i, "Kitap"],
+    [/\bsinema\w*|\bfilm\w*/i, "Sinema"],
+    [/\bdizi\w*/i, "Dizi"],
+    [/\bkonser\w*/i, "Konser"],
+    [/\bdogum\s+gun/i, "Doğum G."],
+    [/\brezervasyon\w*/i, "Rezervasyon"],
+    [/\bvardiya\w*|\bnobet\w*/i, "Vardiya"],
+    [/\bservis\w*|\bbakim\w*|\baraba\w*|\barac\w*/i, "Araç"],
+    [/\bkuafor\w*|\bberber\w*/i, "Berber"],
+    [/\bpasaport\w*/i, "Pasaport"],
+    [/\bkahve\w*|\bbulusma\w*/i, "Buluşma"],
+    [/\byemek\w*|\bkahvalti\w*/i, "Yemek"],
+    [/\byazilim\w*|\bkod\w*/i, "Yazılım"],
+    [/\btatil\w*/i, "Tatil"],
+    [/\bmola\w*/i, "Mola"],
+    [/\bizin\w*/i, "İzin"],
+    [/\bders\w*/i, "Ders"],
+  ],
+
+  ignoreWords: new Set([
+    "ve", "ile", "icin", "bir", "bu", "su", "o", "da", "de", "ta", "te", "ki", "mi", "mu",
+    "hoca", "hocaya", "hocayla", "hocadan", "bey", "beye", "hanim", "hanima",
+    "bugun", "yarin", "oglen", "ogle", "sabah", "aksam", "gece", "haftaya", "gelecek", "saat",
+    "ilet", "iletecegim", "gonder", "gonderecegim", "yap", "yapacagim", "et", "edecegim",
+    "git", "gidecegim", "al", "alacagim", "bak", "bakacagim", "yaz", "yazacagim",
+    "hazirla", "kontrol", "bitir", "tamamla", "unutma", "ara", "sor", "ver", "gel", "kal",
+    "stix", "stixten", "stixe", "mail", "mailden", "whatsapp", "wp", "online", "uzerinden",
+  ]),
+
+  extractShortLabel(item) {
+    if (!item) return "";
+    if (typeof item.shortLabel === "string" && item.shortLabel.trim()) {
+      return item.shortLabel.trim().slice(0, 14);
+    }
+
+    const rawTitle = String(item.title || "").trim();
+    if (!rawTitle) return "Plan";
+
+    const rawWords = rawTitle.split(/\s+/).filter(Boolean);
+    if (rawWords.length === 1 && rawWords[0].length <= 12) {
+      return rawWords[0].charAt(0).toLocaleUpperCase("tr-TR") + rawWords[0].slice(1);
+    }
+
+    const norm = DateTimeParser.normalize(rawTitle);
+
+    for (const [rx, label] of this.keywordRules) {
+      if (rx.test(norm)) return label;
+    }
+
+    const cleaned = (DateTimeParser.extract(rawTitle).cleanText || rawTitle).trim();
+    const tokens = cleaned
+      .replace(/[^\p{L}\p{N}\s'-]/gu, " ")
+      .split(/\s+/)
+      .filter(Boolean);
+
+    const candidates = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const orig = tokens[i];
+      const low = DateTimeParser.normalize(orig);
+      if (low.length < 2 || /^\d+$/.test(low) || this.ignoreWords.has(low)) continue;
+      const nextLow = tokens[i + 1] ? DateTimeParser.normalize(tokens[i + 1]) : "";
+      if (nextLow.startsWith("hoca") || nextLow === "bey" || nextLow === "beye" || nextLow === "hanim" || nextLow === "hanima") {
+        continue;
+      }
+      candidates.push(orig);
+    }
+
+    const picked = candidates.length ? candidates[candidates.length - 1] : (tokens[0] || rawWords[0]);
+    const formatted = picked.charAt(0).toLocaleUpperCase("tr-TR") + picked.slice(1);
+    return formatted.length > 13 ? `${formatted.slice(0, 12)}…` : formatted;
+  },
+};
+
+const DateTimeParser = {
+  months: {
+    ocak: 1, subat: 2, mart: 3, nisan: 4, mayis: 5, haziran: 6,
+    temmuz: 7, agustos: 8, eylul: 9, ekim: 10, kasim: 11, aralik: 12,
+  },
+
+  weekdays: {
+    pazar: 0, paz: 0, pzr: 0,
+    pazartesi: 1, pzt: 1, ptesi: 1,
+    sali: 2, sal: 2, sli: 2,
+    carsamba: 3, car: 3, crs: 3,
+    persembe: 4, per: 4, prs: 4,
+    cuma: 5, cum: 5, cma: 5,
+    cumartesi: 6, cmt: 6, cts: 6, ctesi: 6,
+  },
+
+  dayTimeEntries: [
+    ["ogleden sonra", "15:00"],
+    ["aksam uzeri", "17:00"],
+    ["aksamustu", "17:00"],
+    ["sabahleyin", "09:00"],
+    ["ogleleyin", "13:00"],
+    ["aksamleyin", "19:00"],
+    ["ogleyin", "13:00"],
+    ["sabah", "09:00"],
+    ["oglen", "13:00"],
+    ["ogle", "13:00"],
+    ["ikindi", "17:00"],
+    ["aksam", "19:00"],
+    ["gece", "22:00"],
+  ],
+
+  normalize(s) {
+    return String(s || "")
+      .toLocaleLowerCase("tr-TR")
+      .replace(/ı/g, "i")
+      .replace(/ğ/g, "g")
+      .replace(/ü/g, "u")
+      .replace(/ş/g, "s")
+      .replace(/ö/g, "o")
+      .replace(/ç/g, "c");
+  },
+
+  _normalizeWithMap(src) {
+    let norm = "";
+    const map = [];
+    for (let i = 0; i < src.length; i++) {
+      const folded = this.normalize(src[i]);
+      for (let j = 0; j < folded.length; j++) {
+        norm += folded[j];
+        map.push(i);
+      }
+    }
+    map.push(src.length);
+    return { norm, map };
+  },
+
+  isValid(y, m, d) {
+    if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+    const dt = new Date(y, m - 1, d);
+    return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+  },
+
+  _matchBounded(norm, innerPattern) {
+    const rx = new RegExp(`(^|[\\s,.;:!?()\\-])(${innerPattern})(?=$|[\\s,.;:!?()\\-])`, "i");
+    const m = rx.exec(norm);
+    if (!m) return null;
+    const start = m.index + m[1].length;
+    const end = start + m[2].length;
+    return { match: m, start, end, text: m[2] };
+  },
+
+  _findWeekdayMatch(norm) {
+    const keys = Object.keys(this.weekdays).sort((a, b) => b.length - a.length);
+    const res = this._matchBounded(norm, `(?:${keys.join("|")})(?:\\s+gunu)?(?:'?(?:d[ae]|t[ae]))?`);
+    if (!res) return null;
+    const baseKey = res.text.toLowerCase().split(/[\s']/)[0].replace(/(?:d[ae]|t[ae])$/, "");
+    const directKey = res.text.toLowerCase().split(/[\s']/)[0];
+    const key = Object.prototype.hasOwnProperty.call(this.weekdays, directKey) ? directKey : baseKey;
+    if (!Object.prototype.hasOwnProperty.call(this.weekdays, key)) return null;
+    return { day: this.weekdays[key], start: res.start, end: res.end };
+  },
+
+  _stripSpans(src, map, spans) {
+    if (!src || !spans.length) return src.trim();
+    const srcSpans = spans
+      .map(([ns, ne]) => [map[ns] ?? 0, map[ne] ?? src.length])
+      .filter(([s, e]) => e > s)
+      .sort((a, b) => a[0] - b[0]);
+    if (!srcSpans.length) return src.trim();
+
+    const merged = [srcSpans[0]];
+    for (let i = 1; i < srcSpans.length; i++) {
+      const prev = merged[merged.length - 1];
+      if (srcSpans[i][0] <= prev[1]) {
+        prev[1] = Math.max(prev[1], srcSpans[i][1]);
+      } else {
+        merged.push(srcSpans[i]);
+      }
+    }
+
+    const strippedFromStart = merged[0][0] === 0;
+    let out = "";
+    let cursor = 0;
+    for (const [s, e] of merged) {
+      out += src.slice(cursor, s);
+      if (out.length && !/\s$/.test(out)) out += " ";
+      cursor = e;
+    }
+    out += src.slice(cursor);
+
+    out = out
+      .replace(/[ \t]{2,}/g, " ")
+      .replace(/\s+([,.;:!?])/g, "$1")
+      .replace(/^[\s,.;:\-–•]+/, "")
+      .replace(/[\s,;:\-–•]+$/, "")
+      .trim();
+
+    if (!out) return src.trim();
+
+    if (strippedFromStart && out.length > 0) {
+      out = out.charAt(0).toLocaleUpperCase("tr-TR") + out.slice(1);
+    }
+    return out;
+  },
+
+  extract(text) {
+    const src = (text || "").trim();
+    if (!src) {
+      return { date: "", time: "", cleanText: "", cleanDateOnly: "", cleanTimeOnly: "", dateSpans: [], timeSpans: [] };
+    }
+
+    const { norm, map } = this._normalizeWithMap(src);
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    let date = "";
+    let time = "";
+    const dateSpans = [];
+    const timeSpans = [];
+
+    let timeNorm = norm;
+    const maskRange = (s, e) => {
+      timeNorm = timeNorm.slice(0, s) + " ".repeat(e - s) + timeNorm.slice(e);
+    };
+
+    const dmy = this._matchBounded(norm, "(\\d{1,2})[./](\\d{1,2})[./](20\\d{2})(?:'?(?:d[ae]|t[ae]))?");
+    if (dmy) {
+      const m = dmy.text.match(/^(\d{1,2})[./](\d{1,2})[./](20\d{2})/);
+      if (m && this.isValid(+m[3], +m[2], +m[1])) {
+        date = `${m[3]}-${DateUtils.pad(+m[2])}-${DateUtils.pad(+m[1])}`;
+        dateSpans.push([dmy.start, dmy.end]);
+        maskRange(dmy.start, dmy.end);
+      }
+    }
+
+    if (!date) {
+      const iso = this._matchBounded(norm, "(20\\d{2})-(\\d{1,2})-(\\d{1,2})(?:'?(?:d[ae]|t[ae]))?");
+      if (iso) {
+        const m = iso.text.match(/^(20\d{2})-(\d{1,2})-(\d{1,2})/);
+        if (m && this.isValid(+m[1], +m[2], +m[3])) {
+          date = `${m[1]}-${DateUtils.pad(+m[2])}-${DateUtils.pad(+m[3])}`;
+          dateSpans.push([iso.start, iso.end]);
+          maskRange(iso.start, iso.end);
+        }
+      }
+    }
+
+    if (!date) {
+      const monthNames = Object.keys(this.months).join("|");
+      const md = this._matchBounded(norm, `(\\d{1,2})\\s+(${monthNames})(?:\\s+(20\\d{2}))?(?:'?(?:d[ae]|t[ae]))?`);
+      if (md) {
+        const m = md.text.match(new RegExp(`^(\\d{1,2})\\s+(${monthNames})(?:\\s+(20\\d{2}))?`, "i"));
+        if (m) {
+          const d = +m[1];
+          const mo = this.months[m[2].toLowerCase()];
+          let y = m[3] ? +m[3] : now.getFullYear();
+          if (this.isValid(y, mo, d)) {
+            if (!m[3] && new Date(y, mo - 1, d) < DateUtils.addDays(today, -7)) y += 1;
+            if (this.isValid(y, mo, d)) {
+              date = `${y}-${DateUtils.pad(mo)}-${DateUtils.pad(d)}`;
+              dateSpans.push([md.start, md.end]);
+              maskRange(md.start, md.end);
+            }
+          }
+        }
+      }
+    }
+
+    if (!date) {
+      const mBugun = this._matchBounded(norm, "bugun(?:'?(?:d[ae]|e))?");
+      const mYarin = !mBugun ? this._matchBounded(norm, "yarin(?:'?(?:d[ae]|a))?|ertesi\\s+gun(?:'?(?:d[ae]|e))?") : null;
+      const mObur = (!mBugun && !mYarin) ? this._matchBounded(norm, "obur\\s+gun|yarindan\\s+sonra") : null;
+
+      if (mBugun) {
+        date = DateUtils.toLocalDateStr(today);
+        dateSpans.push([mBugun.start, mBugun.end]);
+        maskRange(mBugun.start, mBugun.end);
+      } else if (mYarin) {
+        date = DateUtils.toLocalDateStr(DateUtils.addDays(today, 1));
+        dateSpans.push([mYarin.start, mYarin.end]);
+        maskRange(mYarin.start, mYarin.end);
+      } else if (mObur) {
+        date = DateUtils.toLocalDateStr(DateUtils.addDays(today, 2));
+        dateSpans.push([mObur.start, mObur.end]);
+        maskRange(mObur.start, mObur.end);
+      } else {
+        const nGun = this._matchBounded(norm, "(\\d+)\\s*gun\\s*sonra");
+        if (nGun) {
+          const cnt = parseInt(nGun.text, 10);
+          date = DateUtils.toLocalDateStr(DateUtils.addDays(today, cnt));
+          dateSpans.push([nGun.start, nGun.end]);
+          maskRange(nGun.start, nGun.end);
+        }
+      }
+
+      if (!date) {
+        const hafta = this._matchBounded(norm, "haftaya|gelecek\\s+hafta|bir\\s+hafta\\s+sonra|1\\s+hafta\\s+sonra|\\d+\\s*hafta\\s*sonra");
+        if (hafta) {
+          const numM = hafta.text.match(/^(\d+)/);
+          const weeks = numM ? parseInt(numM[1], 10) : 1;
+          dateSpans.push([hafta.start, hafta.end]);
+          maskRange(hafta.start, hafta.end);
+
+          const wd = this._findWeekdayMatch(timeNorm);
+          if (wd) {
+            const daysUntilNextMon = ((8 - today.getDay()) % 7) || 7;
+            const targetMonday = DateUtils.addDays(today, daysUntilNextMon + (weeks - 1) * 7);
+            const monOffset = (wd.day + 6) % 7;
+            date = DateUtils.toLocalDateStr(DateUtils.addDays(targetMonday, monOffset));
+            dateSpans.push([wd.start, wd.end]);
+            maskRange(wd.start, wd.end);
+          } else {
+            date = DateUtils.toLocalDateStr(DateUtils.addDays(today, weeks * 7));
+          }
+        }
+      }
+
+      if (!date) {
+        const ay = this._matchBounded(norm, "(?:\\d+|bir)\\s+ay\\s+sonra|gelecek\\s+ay|obur\\s+ay");
+        if (ay) {
+          const numM = ay.text.match(/^(\d+)/);
+          const monthsAhead = numM ? parseInt(numM[1], 10) : 1;
+          date = DateUtils.toLocalDateStr(DateUtils.addMonths(today, monthsAhead));
+          dateSpans.push([ay.start, ay.end]);
+          maskRange(ay.start, ay.end);
+        }
+      }
+
+      if (!date) {
+        const wd = this._findWeekdayMatch(norm);
+        if (wd) {
+          let d = new Date(today);
+          if (d.getDay() !== wd.day) {
+            do {
+              d = DateUtils.addDays(d, 1);
+            } while (d.getDay() !== wd.day);
+          }
+          date = DateUtils.toLocalDateStr(d);
+          dateSpans.push([wd.start, wd.end]);
+          maskRange(wd.start, wd.end);
+        }
+      }
+    }
+
+    const saatFull = this._matchBounded(timeNorm, "saat\\s+([01]?\\d|2[0-3])(?:[.:]([0-5]\\d))?(?:'?(?:d[ae]|t[ae]))?");
+    if (saatFull) {
+      const m = saatFull.text.match(/^saat\s+([01]?\d|2[0-3])(?:[.:]([0-5]\d))?/i);
+      if (m) {
+        time = `${DateUtils.pad(+m[1])}:${m[2] || "00"}`;
+        timeSpans.push([saatFull.start, saatFull.end]);
+      }
+    } else {
+      const hmColon = this._matchBounded(timeNorm, "([01]?\\d|2[0-3]):([0-5]\\d)(?:'?(?:d[ae]|t[ae]))?");
+      if (hmColon) {
+        const m = hmColon.text.match(/^([01]?\d|2[0-3]):([0-5]\d)/);
+        if (m) {
+          time = `${DateUtils.pad(+m[1])}:${m[2]}`;
+          timeSpans.push([hmColon.start, hmColon.end]);
+        }
+      } else {
+        const hmDot = this._matchBounded(timeNorm, "([01]?\\d|2[0-3])\\.([0-5]\\d)(?:'?(?:d[ae]|t[ae]))?");
+        if (hmDot) {
+          const m = hmDot.text.match(/^([01]?\d|2[0-3])\.([0-5]\d)/);
+          if (m) {
+            time = `${DateUtils.pad(+m[1])}:${m[2]}`;
+            timeSpans.push([hmDot.start, hmDot.end]);
+          }
+        }
+      }
+    }
+
+    for (const [keyword, timeValue] of this.dayTimeEntries) {
+      const kw = this._matchBounded(timeNorm, `${keyword}(?:'?(?:d[ae]|t[ae]|tan|ten|[ae]))?`);
+      if (kw) {
+        if (!time) time = timeValue;
+        timeSpans.push([kw.start, kw.end]);
+        break;
+      }
+    }
+
+    const cleanText = this._stripSpans(src, map, [...dateSpans, ...timeSpans]);
+    const cleanDateOnly = this._stripSpans(src, map, dateSpans);
+    const cleanTimeOnly = this._stripSpans(src, map, timeSpans);
+
+    return { date, time, cleanText, cleanDateOnly, cleanTimeOnly, dateSpans, timeSpans };
+  },
+};
+
+class DataStoreClass {
+  constructor(key) {
+    this.key = key;
+    this.state = null;
+    this.listeners = new Set();
+    this.apiEnabled = location.protocol === "http:" || location.protocol === "https:";
+    this._settingsSyncTimer = null;
+  }
+
+  init() {
+    this.state = this._load();
+    this._save();
+    this.syncFromServer();
+    return this.state;
+  }
+
+  subscribe(fn) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  _notify(type, meta = null) {
+    this.listeners.forEach((fn) => fn(this.state, type, meta));
+  }
+
+  _normalize(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const content = typeof raw.content === "string" ? raw.content : "";
+    const title = typeof raw.title === "string" && raw.title.trim()
+      ? raw.title.trim()
+      : content.split("\n")[0].slice(0, 60).trim() || "Başlıksız Kayıt";
+    return {
+      id: raw.id || `item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      type: raw.type === "event" ? "event" : "note",
+      title,
+      content,
+      date: typeof raw.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.date) ? raw.date : "",
+      time: typeof raw.time === "string" && /^\d{2}:\d{2}$/.test(raw.time) ? raw.time : "",
+      tags: Array.isArray(raw.tags) ? raw.tags.map((t) => String(t).trim()).filter(Boolean) : [],
+      source: typeof raw.source === "string" && raw.source.trim() ? raw.source.trim() : "manual",
+      updatedAt: raw.updatedAt || raw.updated_at || raw.createdAt || new Date().toISOString(),
+      priority: (typeof raw.priority === "number" && [0, 1, 2, 3].includes(raw.priority)) ? raw.priority : 0,
+      completed: Boolean(raw.completed),
+      shortLabel: typeof raw.shortLabel === "string" ? raw.shortLabel.trim().slice(0, 18) : "",
+    };
+  }
+
+  _load() {
+    try {
+      const raw = localStorage.getItem(this.key);
+      if (!raw) return structuredClone(DEFAULT_STATE);
+      const p = JSON.parse(raw);
+      return {
+        ...structuredClone(DEFAULT_STATE),
+        ...p,
+        userSettings: { ...DEFAULT_STATE.userSettings, ...(p?.userSettings || {}) },
+        items: Array.isArray(p?.items) ? p.items.map((x) => this._normalize(x)).filter(Boolean) : [],
+        habitProfile: p?.habitProfile && typeof p.habitProfile === "object" ? p.habitProfile : {},
+        dailyAiCache: p?.dailyAiCache ?? null,
+      };
+    } catch {
+      return structuredClone(DEFAULT_STATE);
+    }
+  }
+
+  _save() {
+    try {
+      localStorage.setItem(this.key, JSON.stringify(this.state));
+    } catch (e) {
+      console.error("appState kaydedilemedi:", e);
+    }
+  }
+
+  async _apiRequest(path, method = "GET", body = null) {
+    if (!this.apiEnabled) return null;
+    try {
+      const opts = { method, headers: { "Content-Type": "application/json" } };
+      if (body !== null) opts.body = JSON.stringify(body);
+      const res = await fetch(path, opts);
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    }
+  }
+
+  async syncFromServer() {
+    try {
+      const remote = await this._apiRequest("/api/state", "GET");
+      if (!remote) return;
+
+      const remoteItems = Array.isArray(remote.items)
+        ? remote.items.map((x) => this._normalize(x)).filter(Boolean)
+        : [];
+      const remoteSettings = { ...DEFAULT_STATE.userSettings, ...(remote.userSettings || {}) };
+
+      const serverEmpty = remoteItems.length === 0 && !remoteSettings.name;
+      const localHasData = this.state.items.length > 0 || Boolean(this.state.userSettings.name);
+      if (serverEmpty && localHasData && !localStorage.getItem("auraSqliteMigrated")) {
+        await this._apiRequest("/api/settings", "PUT", this.state.userSettings);
+        for (const item of [...this.state.items].reverse()) {
+          await this._apiRequest("/api/items", "POST", item);
+        }
+        localStorage.setItem("auraSqliteMigrated", "1");
+        return;
+      }
+
+      const prevItemsJson = JSON.stringify(this.state.items);
+      const prevSettingsJson = JSON.stringify(this.state.userSettings);
+      const nextItemsJson = JSON.stringify(remoteItems);
+      const nextSettingsJson = JSON.stringify(remoteSettings);
+      const itemsChanged = prevItemsJson !== nextItemsJson;
+      const settingsChanged = prevSettingsJson !== nextSettingsJson;
+
+      localStorage.setItem("auraSqliteMigrated", "1");
+      this.state = {
+        userSettings: remoteSettings,
+        items: remoteItems,
+        habitProfile: remote.habitProfile && typeof remote.habitProfile === "object" ? remote.habitProfile : {},
+        dailyAiCache: remote.dailyAiCache ?? null,
+      };
+      if (itemsChanged || settingsChanged) {
+        this._save();
+      }
+
+      if (settingsChanged) {
+        ThemeManager.apply(this.state.userSettings.theme);
+        const nameInput = $("settingNameInput");
+        if (nameInput && document.activeElement !== nameInput) {
+          nameInput.value = this.state.userSettings.name;
+        }
+        this._notify("settings");
+      }
+      if (itemsChanged) {
+        this._notify("items");
+      }
+    } catch (e) {
+      console.warn("syncFromServer hatası:", e);
+    }
+  }
+
+  _ensureState() {
+    if (!this.state) this.state = this._load();
+    return this.state;
+  }
+
+  getUserSettings() {
+    return this._ensureState().userSettings;
+  }
+
+  updateUserSettings(partial, { immediate = false } = {}) {
+    const changedKeys = Object.keys(partial || {});
+    this.state.userSettings = { ...this.state.userSettings, ...partial };
+    this._save();
+    this._notify("settings", changedKeys);
+
+    clearTimeout(this._settingsSyncTimer);
+    if (immediate) {
+      return this._apiRequest("/api/settings", "PUT", this.state.userSettings);
+    }
+    this._settingsSyncTimer = setTimeout(() => {
+      this._apiRequest("/api/settings", "PUT", this.state.userSettings);
+    }, 200);
+    return Promise.resolve(null);
+  }
+
+  getAllItems() {
+    return [...this._ensureState().items];
+  }
+
+  getItemById(id) {
+    return this._ensureState().items.find((i) => i.id === id) || null;
+  }
+
+  getItemsByDate(dateStr) {
+    return DateUtils.sortByTime(this._ensureState().items.filter((i) => i.date === dateStr));
+  }
+
+  createItem(payload) {
+    const item = this._normalize({ ...payload, updatedAt: new Date().toISOString() });
+    this.state.items.unshift(item);
+    this._save();
+    this._notify("items");
+    this._apiRequest("/api/items", "POST", item);
+    return item;
+  }
+
+  updateItem(id, partial) {
+    const idx = this.state.items.findIndex((i) => i.id === id);
+    if (idx === -1) return null;
+    const updated = this._normalize({
+      ...this.state.items[idx],
+      ...partial,
+      id,
+      updatedAt: new Date().toISOString(),
+    });
+    this.state.items[idx] = updated;
+    this._save();
+    this._notify("items");
+    this._apiRequest(`/api/items/${encodeURIComponent(id)}`, "PUT", updated);
+    return updated;
+  }
+
+  deleteItem(id) {
+    const prev = this.state.items.length;
+    this.state.items = this.state.items.filter((i) => i.id !== id);
+    if (this.state.items.length === prev) return false;
+    this._save();
+    this._notify("items");
+    this._apiRequest(`/api/items/${encodeURIComponent(id)}`, "DELETE");
+    return true;
+  }
+}
+
+const DataStore = new DataStoreClass(typeof STORAGE_KEY !== "undefined" ? STORAGE_KEY : "appState");
+
+const Toast = {
+  t: null,
+  show(msg) {
+    const el = $("toast");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add("is-visible");
+    clearTimeout(this.t);
+    this.t = setTimeout(() => el.classList.remove("is-visible"), 2400);
+  },
+};
+
+const ThemeManager = {
+  apply(theme) {
+    if (theme === "dark") document.documentElement.setAttribute("data-theme", "dark");
+    else document.documentElement.removeAttribute("data-theme");
+    document.querySelectorAll("#themeSelector .theme-option").forEach((btn) => {
+      const sel = btn.dataset.themeChoice === theme;
+      btn.classList.toggle("is-selected", sel);
+      btn.setAttribute("aria-checked", String(sel));
+    });
+  },
+  set(theme) {
+    if (theme !== "light" && theme !== "dark") return;
+    DataStore.updateUserSettings({ theme });
+    this.apply(theme);
+  },
+  toggle() {
+    this.set(DataStore.getUserSettings().theme === "dark" ? "light" : "dark");
+  },
+};
+
+const PerfManager = {
+  isLite: false,
+  isSwitchingView: false,
+  _switchTimer: null,
+
+  detectLite() {
+    try {
+      const pref = localStorage.getItem("auroraPerfMode");
+      if (pref === "lite") return true;
+      if (pref === "full") return false;
+    } catch (_) {}
+
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return true;
+    }
+    if (typeof navigator.hardwareConcurrency === "number" && navigator.hardwareConcurrency <= 2) {
+      return true;
+    }
+    if (typeof navigator.deviceMemory === "number" && navigator.deviceMemory <= 2) {
+      return true;
+    }
+
+    // GPU / Yazılım Render (SwiftShader, llvmpipe, Microsoft Basic Render Driver) tespiti
+    try {
+      const c = document.createElement("canvas");
+      const gl = c.getContext("webgl", { failIfMajorPerformanceCaveat: false })
+        || c.getContext("experimental-webgl");
+      if (!gl) return true;
+      const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+      let renderer = "";
+      if (dbg) {
+        renderer = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "");
+      }
+      const loseExt = gl.getExtension("WEBGL_lose_context");
+      if (loseExt) loseExt.loseContext();
+      if (/swiftshader|llvmpipe|software|microsoft basic render|mesa offscreen|subzero/i.test(renderer)) {
+        return true;
+      }
+    } catch (_) {
+      return true;
+    }
+    return false;
+  },
+
+  init() {
+    this.isLite = this.detectLite();
+    document.documentElement.classList.toggle("perf-lite", this.isLite);
+    window.AuroraPerf = this;
+  },
+
+  setMode(mode) {
+    try {
+      if (mode === "auto") localStorage.removeItem("auroraPerfMode");
+      else if (mode === "lite" || mode === "full") localStorage.setItem("auroraPerfMode", mode);
+    } catch (_) {}
+    this.isLite = this.detectLite();
+    document.documentElement.classList.toggle("perf-lite", this.isLite);
+    window.dispatchEvent(new CustomEvent("aurora:perfchange", { detail: { isLite: this.isLite, mode } }));
+  },
+
+  beginViewSwitch(durationMs = 160) {
+    this.isSwitchingView = true;
+    document.documentElement.classList.add("is-switching-view");
+    clearTimeout(this._switchTimer);
+    this._switchTimer = setTimeout(() => {
+      this.isSwitchingView = false;
+      document.documentElement.classList.remove("is-switching-view");
+    }, durationMs);
+  },
+};
+
+const ViewScheduler = {
+  dirty: { home: true, calendar: true, notes: true, holidays: false, settings: true },
+  _rafId: null,
+
+  markDirty(...views) {
+    views.forEach((v) => {
+      if (v in this.dirty) this.dirty[v] = true;
+    });
+    const active = Router.currentView;
+    if (active && this.dirty[active]) {
+      this._scheduleFlush(active);
+    }
+  },
+
+  _scheduleFlush(view) {
+    if (this._rafId) return;
+    this._rafId = requestAnimationFrame(() => {
+      this._rafId = null;
+      this.flush(Router.currentView || view);
+    });
+  },
+
+  flush(view) {
+    if (!view || !this.dirty[view]) return;
+    this.dirty[view] = false;
+    if (view === "home") {
+      HomeView.renderRoleBadge();
+      HomeView.renderTodayPlans();
+      ClockManager.render(true);
+    } else if (view === "calendar") {
+      CalendarView.render();
+    } else if (view === "notes") {
+      NotesView.render();
+    } else if (view === "settings") {
+      SettingsView.syncRole(true);
+    } else if (view === "holidays") {
+      if (typeof HolidayEngine !== "undefined" && typeof HolidayEngine.renderAll === "function") {
+        HolidayEngine.renderAll();
+      }
+    }
+  },
+};
+
+const Router = {
+  validViews: ["home", "calendar", "notes", "holidays", "vision", "settings"],
+  currentView: "",
+  _panels: null,
+  _navButtons: null,
+
+  _resolveInitialView() {
+    const hashView = window.location.hash.replace(/^#/, "").trim();
+    if (this.validViews.includes(hashView)) return hashView;
+    const saved = sessionStorage.getItem("activeView");
+    if (this.validViews.includes(saved)) return saved;
+    return "home";
+  },
+
+  init() {
+    this._panels = Array.from(document.querySelectorAll(".view[data-view-panel]"));
+    this._navButtons = Array.from(document.querySelectorAll(".nav-item[data-view]"));
+
+    this._navButtons.forEach((btn) => {
+      btn.addEventListener("click", () => this.navigate(btn.dataset.view));
+    });
+
+    window.addEventListener("hashchange", () => {
+      const target = window.location.hash.replace(/^#/, "").trim() || "home";
+      if (this.validViews.includes(target)) {
+        this.navigate(target, { updateHash: false });
+      }
+    });
+
+    const initial = this._resolveInitialView();
+    this.navigate(initial, { updateHash: false, isInitial: true });
+    if (window.location.hash !== `#${initial}`) {
+      history.replaceState(null, "", `#${initial}`);
+    }
+  },
+
+  navigate(view, { updateHash = true, isInitial = false } = {}) {
+    const panels = this._panels || Array.from(document.querySelectorAll(".view[data-view-panel]"));
+    const navButtons = this._navButtons || Array.from(document.querySelectorAll(".nav-item[data-view]"));
+    const panel = panels.find((p) => p.dataset.viewPanel === view);
+    if (!panel) return;
+    if (this.currentView === view && !isInitial) return;
+
+    if (!isInitial) {
+      PerfManager.beginViewSwitch(160);
+    }
+
+    this.currentView = view;
+    panels.forEach((p) => p.classList.toggle("is-active", p === panel));
+    navButtons.forEach((b) => {
+      const active = b.dataset.view === view;
+      b.classList.toggle("is-active", active);
+      b.setAttribute("aria-selected", String(active));
+    });
+    sessionStorage.setItem("activeView", view);
+    if (updateHash && window.location.hash !== `#${view}`) {
+      window.location.hash = view;
+    }
+
+    // Hedef sekme kirliyse (gizliyken güncellendiyse veya ilk kez açılıyorsa) şimdi çiz
+    if (!isInitial) {
+      ViewScheduler.flush(view);
+      if (view === "home") ClockManager.render(true);
+      if (window.scrollY > 0) window.scrollTo(0, 0);
+    }
+  },
+};
+
+const ClockManager = {
+  timer: null,
+  lastDate: "",
+  lastMinute: "",
+  _timeFormatter: new Intl.DateTimeFormat("tr-TR", {
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+  }),
+  greeting(h) {
+    if (h >= 5 && h <= 11) return "Günaydın";
+    if (h >= 12 && h <= 17) return "İyi öğlenler";
+    if (h >= 18 && h <= 22) return "İyi akşamlar";
+    return "İyi geceler";
+  },
+  render(forceDom = false) {
+    if (!forceDom && (document.hidden || document.documentElement.classList.contains("desktop-sleeping"))) {
+      return;
+    }
+    const now = new Date();
+    const today = DateUtils.toLocalDateStr(now);
+    const isHomeVisible = forceDom || !Router.currentView || Router.currentView === "home";
+
+    if (isHomeVisible) {
+      const name = DataStore.getUserSettings().name.trim();
+      const g = this.greeting(now.getHours());
+      const greetEl = $("greetingTitle");
+      const nextGreet = name ? `${g}, ${name}` : g;
+      if (greetEl && greetEl.textContent !== nextGreet) greetEl.textContent = nextGreet;
+
+      const dateEl = $("liveDate");
+      if (dateEl && (forceDom || this.lastDate !== today || !dateEl.textContent)) {
+        dateEl.textContent = DateUtils.formatLongTurkish(now);
+      }
+
+      const clockEl = $("liveClock");
+      if (clockEl) {
+        clockEl.textContent = this._timeFormatter.format(now);
+        clockEl.setAttribute("datetime", now.toISOString());
+      }
+    }
+
+    const minuteKey = `${today} ${DateUtils.pad(now.getHours())}:${DateUtils.pad(now.getMinutes())}`;
+    if ((this.lastDate && this.lastDate !== today) || (this.lastMinute && this.lastMinute !== minuteKey)) {
+      ViewScheduler.markDirty("home", "calendar", "notes");
+    }
+    this.lastDate = today;
+    this.lastMinute = minuteKey;
+  },
+  start() {
+    this.render();
+    clearInterval(this.timer);
+    this.timer = setInterval(() => this.render(), 1000);
+  },
+};
+
+const parseTags = (raw) => (raw || "").split(",").map((t) => t.trim()).filter(Boolean);
+
+const renderPriorityBadge = (priority) => {
+  const p = Number(priority) || 0;
+  if (p === 0) return "";
+  const stars = "★".repeat(p);
+  const labels = { 1: "Düşük", 2: "Orta", 3: "Kritik" };
+  const classNames = { 1: "prio-badge prio-1", 2: "prio-badge prio-2", 3: "prio-badge prio-3" };
+  return `<span class="${classNames[p]}" aria-label="Önem: ${labels[p]}">${stars}</span>`;
+};
+
+const createActionButtons = (onEdit, onDelete) => {
+  const wrap = document.createElement("div");
+  wrap.className = "day-item-actions";
+
+  const editBtn = document.createElement("button");
+  editBtn.type = "button";
+  editBtn.className = "icon-action-btn";
+  editBtn.title = "Düzenle";
+  editBtn.setAttribute("aria-label", "Düzenle");
+  editBtn.innerHTML = ICON_EDIT;
+  if (typeof onEdit === "function") editBtn.addEventListener("click", onEdit);
+
+  const delBtn = document.createElement("button");
+  delBtn.type = "button";
+  delBtn.className = "icon-action-btn is-danger";
+  delBtn.title = "Sil";
+  delBtn.setAttribute("aria-label", "Sil");
+  delBtn.innerHTML = ICON_DELETE;
+  if (typeof onDelete === "function") delBtn.addEventListener("click", onDelete);
+
+  wrap.append(editBtn, delBtn);
+  return wrap;
+};
+
+const createCompleteButton = (item) => {
+  const isDone = Boolean(item.completed);
+  const checkBtn = document.createElement("button");
+  checkBtn.type = "button";
+  checkBtn.className = "note-check-btn" + (isDone ? " checked" : "");
+  checkBtn.setAttribute("data-toggle-complete", item.id);
+  checkBtn.setAttribute("aria-label", isDone ? "Tamamlandı işaretini kaldır" : "Tamamlandı işaretle");
+  checkBtn.title = isDone ? "Tamamlandı işaretini kaldır" : "Tamamlandı işaretle";
+  checkBtn.innerHTML = isDone ? ICON_CHECK : "";
+  return checkBtn;
+};
+
+const HomeView = {
+  init() {
+    this.bindQuickPlan();
+    this.renderRoleBadge();
+    if (Router.currentView === "home") {
+      ViewScheduler.dirty.home = false;
+      this.renderTodayPlans();
+    } else {
+      ViewScheduler.dirty.home = true;
+    }
+  },
+
+  renderRoleBadge() {
+    const role = DataStore.getUserSettings().role;
+    const badge = $("homeRoleBadge");
+    if (badge) badge.textContent = ROLE_LABELS[role] || ROLE_LABELS.student;
+  },
+
+  renderTodayPlans() {
+    const countEl = $("todayPlansCount");
+    const bodyEl = $("todayPlansBody");
+    const progressWrap = $("todayProgressWrap");
+    const progressText = $("todayProgressText");
+    const progressPct = $("todayProgressPct");
+    const progressFill = $("todayProgressFill");
+    if (!countEl || !bodyEl) return;
+
+    const today = DateUtils.toLocalDateStr();
+    const items = DataStore.getItemsByDate(today);
+    countEl.textContent = `${items.length} kayıt`;
+
+    if (!items.length) {
+      if (progressWrap) progressWrap.classList.add("is-hidden");
+      bodyEl.innerHTML = `<p class="placeholder-text">Bugüne ait kayıtlı bir plan yok. Yukarıdaki alandan veya Takvim/Notlar sekmesinden ekleyebilirsin.</p>`;
+      return;
+    }
+
+    const now = new Date();
+    const doneCount = items.filter((it) => Boolean(it.completed)).length;
+    const passedCount = items.filter((it) => !it.completed && DateUtils.getTimeState(it, now).state === "passed").length;
+    const pct = Math.round((doneCount / items.length) * 100);
+    const passedPct = Math.min(Math.round((passedCount / items.length) * 100), 100 - pct);
+
+    if (progressWrap) progressWrap.classList.remove("is-hidden");
+    if (progressText) {
+      progressText.textContent = passedCount > 0
+        ? `${doneCount}/${items.length} tamamlandı • ${passedCount} süresi geçti`
+        : `${doneCount}/${items.length} tamamlandı`;
+    }
+    if (progressPct) progressPct.textContent = `%${pct}`;
+    if (progressFill) {
+      progressFill.style.width = `${pct}%`;
+      const bar = progressFill.parentElement;
+      if (bar) {
+        let passedBar = $("todayProgressPassed");
+        if (!passedBar) {
+          passedBar = document.createElement("div");
+          passedBar.id = "todayProgressPassed";
+          passedBar.className = "today-progress-passed";
+          bar.appendChild(passedBar);
+        }
+        passedBar.style.width = `${passedPct}%`;
+        passedBar.title = passedCount > 0 ? `${passedCount} kaydın saati geçti` : "";
+      }
+    }
+
+    const ul = document.createElement("ul");
+    ul.className = "plan-mini-list";
+    items.forEach((item) => {
+      const timeInfo = DateUtils.getTimeState(item, now);
+      const timeStateClass = DateUtils.getTimeStateClass(item, now);
+      const li = document.createElement("li");
+      li.className = "plan-mini-row" + (item.completed ? " is-completed" : "") + (timeStateClass ? ` ${timeStateClass}` : "");
+
+      const checkBtn = createCompleteButton(item);
+      li.appendChild(checkBtn);
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "plan-mini-item";
+      btn.addEventListener("click", () => {
+        CalendarView.focusDate(today);
+        Router.navigate("calendar");
+      });
+
+      const left = document.createElement("span");
+      left.className = "plan-mini-left";
+      const dot = document.createElement("span");
+      dot.className = `card-dot ${item.type === "event" ? "dot-accent" : "dot-secondary"}`;
+      const title = document.createElement("span");
+      title.className = "plan-mini-title";
+      title.textContent = item.title;
+      left.append(dot, title);
+
+      const right = document.createElement("span");
+      right.className = "plan-mini-right";
+      const prioHtml = renderPriorityBadge(item.priority);
+      if (prioHtml) {
+        const temp = document.createElement("span");
+        temp.innerHTML = prioHtml;
+        if (temp.firstElementChild) right.appendChild(temp.firstElementChild);
+      }
+      const time = document.createElement("span");
+      time.className = `plan-mini-time${item.time ? "" : " is-allday"}${timeStateClass ? ` ${timeStateClass}` : ""}`;
+      time.textContent = item.time
+        ? (timeInfo.state === "passed" ? `${item.time} • Geçti` : item.time)
+        : "Tüm Gün";
+      right.appendChild(time);
+
+      btn.append(left, right);
+      li.appendChild(btn);
+      ul.appendChild(li);
+    });
+
+    bodyEl.innerHTML = "";
+    bodyEl.appendChild(ul);
+  },
+
+  bindQuickPlan() {
+    const form = $("quickPlanForm");
+    const input = $("quickPlanInput");
+    const hint = $("quickPlanDetectedHint");
+    const defaultHint = "Enter ile gönder • Tarih ve saat otomatik algılanır • Ctrl+V ile ekran görüntüsü yapıştır";
+
+    let detectState = { signature: "", mode: "apply", parsed: null };
+
+    const formatDetectedLabel = (d) => {
+      const parts = [];
+      if (d.date) parts.push(DateUtils.formatFriendlyTurkish(d.date));
+      if (d.time) parts.push(d.time);
+      return parts.join(" ");
+    };
+
+    const renderHint = () => {
+      if (!hint) return;
+      const d = detectState.parsed;
+      if (!d || (!d.date && !d.time)) {
+        hint.textContent = defaultHint;
+        hint.classList.remove("is-detected");
+        return;
+      }
+
+      const label = formatDetectedLabel(d);
+      hint.classList.add("is-detected");
+
+      if (detectState.mode === "apply") {
+        hint.innerHTML = `
+          <span class="detect-prompt">
+            <span class="detect-question">${escapeHtml(label)} mı?</span>
+            <button type="button" class="detect-chip is-selected" data-quick-detect="apply" title="Tarih/saat uygulanır ve metinden temizlenir">✓ Evet</button>
+            <button type="button" class="detect-chip" data-quick-detect="ignore" title="Tarih/saat uygulama, metni olduğu gibi kaydet">✕ Hayır</button>
+          </span>
+        `;
+      } else {
+        hint.innerHTML = `
+          <span class="detect-prompt is-ignored">
+            <span class="detect-question">Tarih uygulanmayacak (metin korunur)</span>
+            <button type="button" class="detect-chip" data-quick-detect="apply">↺ ${escapeHtml(label)} uygula</button>
+          </span>
+        `;
+      }
+    };
+
+    const update = () => {
+      if (!input) return;
+      input.style.height = "auto";
+      input.style.height = `${Math.min(input.scrollHeight, 180)}px`;
+      const d = DateTimeParser.extract(input.value);
+      const sig = `${d.date}|${d.time}`;
+      if (sig !== detectState.signature) {
+        detectState = { signature: sig, mode: "apply", parsed: d };
+      } else {
+        detectState.parsed = d;
+      }
+      renderHint();
+    };
+
+    hint?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-quick-detect]");
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      detectState.mode = btn.getAttribute("data-quick-detect") === "ignore" ? "ignore" : "apply";
+      renderHint();
+      input?.focus();
+    });
+
+    input?.addEventListener("input", update);
+    input?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        form?.requestSubmit();
+      }
+    });
+
+    document.querySelectorAll(".suggestion-chips .chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        if (!input) return;
+        input.value = chip.dataset.suggestion || chip.textContent.trim();
+        update();
+        input.focus();
+      });
+    });
+
+    form?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = input?.value.trim();
+      if (!text) return input?.focus();
+
+      if (detectState.mode === "ignore") {
+        DataStore.createItem({
+          type: "note",
+          title: text.split("\n")[0].slice(0, 70),
+          content: text,
+          date: "",
+          time: "",
+          tags: [],
+          priority: 0,
+        });
+        input.value = "";
+        detectState = { signature: "", mode: "apply", parsed: null };
+        update();
+        Toast.show("Tarihsiz not olarak kaydedildi");
+        return;
+      }
+
+      let d = DateTimeParser.extract(text);
+
+      const settings = DataStore.getUserSettings();
+      const hasApiKey = Boolean(settings.nvidiaApiKey && settings.nvidiaApiKey.trim().length > 0);
+      const needsAiFallback = (!d.date || !d.time) && hasApiKey;
+
+      if (needsAiFallback) {
+        const submitBtn = form.querySelector('button[type="submit"]');
+        const originalBtnHtml = submitBtn ? submitBtn.innerHTML : "";
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.innerHTML = `<span class="inline-spinner"></span>Ayrıştırılıyor...`;
+        }
+
+        try {
+          const todayStr = DateUtils.toLocalDateStr();
+          const weekdays = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
+          const weekday = weekdays[new Date().getDay()];
+
+          const res = await fetch("/api/ai/parse-quick", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text, today: todayStr, weekday }),
+          });
+
+          if (res.ok) {
+            const data = await res.json();
+            if (!data.fallback && data.parsed) {
+              const p = data.parsed;
+              d = {
+                ...d,
+                date: d.date || p.date || "",
+                time: d.time || p.time || "",
+                _aiTitle: p.title,
+                _aiType: p.type,
+                _aiPriority: p.priority,
+                _aiDescription: p.description,
+                _aiTags: Array.isArray(p.tags) ? p.tags : [],
+              };
+            }
+          }
+        } catch (err) {
+          console.warn("[QuickPlan] AI fallback başarısız:", err);
+        } finally {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = originalBtnHtml;
+          }
+        }
+      }
+
+      const targetDate = d.date || DateUtils.toLocalDateStr();
+      const itemType = d._aiType === "event" || d._aiType === "note"
+        ? d._aiType
+        : (d.time ? "event" : "note");
+      const cleanedBase = (d.cleanText && d.cleanText.trim()) || text;
+      const rawAiTitle = (d._aiTitle && d._aiTitle.trim()) || "";
+      const cleanAiTitle = rawAiTitle ? (DateTimeParser.extract(rawAiTitle).cleanText || rawAiTitle) : "";
+      const title = cleanAiTitle || cleanedBase.split("\n")[0].slice(0, 70);
+      const content = (d._aiDescription && d._aiDescription.trim()) ? d._aiDescription.trim() : cleanedBase;
+      const priority = (typeof d._aiPriority === "number" && [0, 1, 2, 3].includes(d._aiPriority)) ? d._aiPriority : 0;
+      const tags = Array.isArray(d._aiTags) ? d._aiTags.slice(0, 2) : [];
+
+      DataStore.createItem({
+        type: itemType,
+        title,
+        content,
+        date: targetDate,
+        time: d.time || "",
+        tags,
+        priority,
+      });
+
+      input.value = "";
+      detectState = { signature: "", mode: "apply", parsed: null };
+      update();
+      const timeSuffix = d.time ? ` • ${d.time}` : "";
+      Toast.show(d.date ? `Plan ${DateUtils.formatFriendlyTurkish(targetDate)}${timeSuffix} olarak eklendi` : "Bugünkü planlara eklendi");
+    });
+  },
+};
+
+const NotesView = {
+  query: "",
+  activeFilters: new Set(["all"]),
+  hideCompleted: false,
+  editingId: null,
+  _dismissedDetectSig: "",
+  _lastDetected: null,
+
+  init() {
+    this.bindEditor();
+    this.bindToolbar();
+    if (Router.currentView === "notes") {
+      ViewScheduler.dirty.notes = false;
+      this.render();
+    } else {
+      ViewScheduler.dirty.notes = true;
+    }
+  },
+
+  _computeAutoDetection() {
+    const rawTitle = $("noteTitleInput")?.value || "";
+    const rawContent = $("noteContentInput")?.value || "";
+    const manualDate = $("noteDateInput")?.value || "";
+    const manualTime = $("noteTimeInput")?.value || "";
+
+    const dtTitle = DateTimeParser.extract(rawTitle);
+    const dtContent = DateTimeParser.extract(rawContent);
+
+    const detectedDate = !manualDate ? (dtTitle.date || dtContent.date) : "";
+    const detectedTime = !manualTime ? (dtTitle.time || dtContent.time) : "";
+
+    return {
+      date: detectedDate,
+      time: detectedTime,
+      dtTitle,
+      dtContent,
+      signature: `${detectedDate}|${detectedTime}`,
+    };
+  },
+
+  _applyDetectedToInputs(det) {
+    if (!det) return;
+    const dateEl = $("noteDateInput");
+    const timeEl = $("noteTimeInput");
+    const titleEl = $("noteTitleInput");
+    const contentEl = $("noteContentInput");
+
+    if (det.date && dateEl && !dateEl.value) dateEl.value = det.date;
+    if (det.time && timeEl && !timeEl.value) timeEl.value = det.time;
+
+    const cleanField = (el, parsed, useDate, useTime) => {
+      if (!el || !el.value.trim()) return;
+      if (useDate && useTime) el.value = parsed.cleanText;
+      else if (useDate) el.value = parsed.cleanDateOnly;
+      else if (useTime) el.value = parsed.cleanTimeOnly;
+    };
+
+    cleanField(titleEl, det.dtTitle, Boolean(det.date && det.dtTitle.date), Boolean(det.time && det.dtTitle.time));
+    cleanField(contentEl, det.dtContent, Boolean(det.date && det.dtContent.date), Boolean(det.time && det.dtContent.time));
+  },
+
+  updatePreview() {
+    const badge = $("noteAutoDetectedBadge");
+    if (!badge) return;
+    const det = this._computeAutoDetection();
+    this._lastDetected = det;
+
+    if (!det.date && !det.time) {
+      this._dismissedDetectSig = "";
+      badge.innerHTML = "";
+      badge.classList.add("is-hidden");
+      return;
+    }
+
+    if (this._dismissedDetectSig && this._dismissedDetectSig !== det.signature) {
+      this._dismissedDetectSig = "";
+    }
+
+    const parts = [];
+    if (det.date) parts.push(DateUtils.formatFriendlyTurkish(det.date));
+    if (det.time) parts.push(det.time);
+    const label = parts.join(" ");
+
+    badge.classList.remove("is-hidden");
+    if (this._dismissedDetectSig === det.signature) {
+      badge.innerHTML = `
+        <span class="detect-prompt is-ignored">
+          <span class="detect-question">Tarih uygulanmayacak</span>
+          <button type="button" class="detect-chip" data-note-detect="apply">↺ ${escapeHtml(label)} uygula</button>
+        </span>
+      `;
+    } else {
+      badge.innerHTML = `
+        <span class="detect-prompt">
+          <span class="detect-question">${escapeHtml(label)} mı?</span>
+          <button type="button" class="detect-chip is-selected" data-note-detect="apply" title="Tarih ve saati uygula, metinden temizle">✓ Evet</button>
+          <button type="button" class="detect-chip" data-note-detect="ignore" title="Tarih/saat uygulama, metin olduğu gibi kalsın">✕ Hayır</button>
+        </span>
+      `;
+    }
+  },
+
+  resetEditor() {
+    this.editingId = null;
+    this._dismissedDetectSig = "";
+    this._lastDetected = null;
+    ["noteEditId", "noteTitleInput", "noteContentInput", "noteDateInput", "noteTimeInput", "noteTagsInput", "notePriorityInput"].forEach((id) => {
+      const el = $(id);
+      if (el) el.value = "";
+    });
+    const prioEl = $("notePriorityInput");
+    if (prioEl) prioEl.value = "0";
+    const titleEl = $("noteFormTitle");
+    if (titleEl) titleEl.textContent = "Yeni Not Oluştur";
+    const submitEl = $("noteSubmitBtn");
+    if (submitEl) submitEl.textContent = "Notu Kaydet";
+    const cancelEl = $("noteCancelEditBtn");
+    if (cancelEl) cancelEl.classList.add("is-hidden");
+    this.updatePreview();
+  },
+
+  loadForEdit(id) {
+    const item = DataStore.getItemById(id);
+    if (!item) return;
+    this.editingId = item.id;
+    this._dismissedDetectSig = "";
+    if ($("noteEditId")) $("noteEditId").value = item.id;
+    if ($("noteTitleInput")) $("noteTitleInput").value = item.title;
+    if ($("noteContentInput")) $("noteContentInput").value = item.content;
+    if ($("noteDateInput")) $("noteDateInput").value = item.date;
+    if ($("noteTimeInput")) $("noteTimeInput").value = item.time;
+    if ($("noteTagsInput")) $("noteTagsInput").value = item.tags.join(", ");
+    if ($("notePriorityInput")) $("notePriorityInput").value = String(item.priority ?? 0);
+    if ($("noteFormTitle")) $("noteFormTitle").textContent = "Kaydı Düzenle";
+    if ($("noteSubmitBtn")) $("noteSubmitBtn").textContent = "Değişiklikleri Kaydet";
+    if ($("noteCancelEditBtn")) $("noteCancelEditBtn").classList.remove("is-hidden");
+    this.updatePreview();
+    $("noteTitleInput")?.focus();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  },
+
+  bindEditor() {
+    ["noteTitleInput", "noteContentInput", "noteDateInput", "noteTimeInput"].forEach((id) => {
+      $(id)?.addEventListener("input", () => this.updatePreview());
+      $(id)?.addEventListener("change", () => this.updatePreview());
+    });
+
+    $("noteAutoDetectedBadge")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-note-detect]");
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const action = btn.getAttribute("data-note-detect");
+      const det = this._computeAutoDetection();
+      if (action === "apply") {
+        this._dismissedDetectSig = "";
+        this._applyDetectedToInputs(det);
+        this.updatePreview();
+        const parts = [det.date ? DateUtils.formatFriendlyTurkish(det.date) : "", det.time].filter(Boolean);
+        if (parts.length) Toast.show(`${parts.join(" • ")} olarak ayarlandı`);
+      } else if (action === "ignore") {
+        this._dismissedDetectSig = det.signature;
+        this.updatePreview();
+      }
+    });
+
+    $("notesNewBtn")?.addEventListener("click", () => {
+      this.resetEditor();
+      $("noteTitleInput")?.focus();
+    });
+    $("noteCancelEditBtn")?.addEventListener("click", () => this.resetEditor());
+
+    $("noteForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      let rawTitle = $("noteTitleInput")?.value.trim() || "";
+      let rawContent = $("noteContentInput")?.value.trim() || "";
+      if (!rawTitle && !rawContent) {
+        Toast.show("Lütfen bir başlık veya not içeriği girin");
+        return $("noteTitleInput")?.focus();
+      }
+
+      const det = this._computeAutoDetection();
+      const shouldApplyAuto = this._dismissedDetectSig !== det.signature;
+
+      let finalDate = $("noteDateInput")?.value || "";
+      let finalTime = $("noteTimeInput")?.value || "";
+
+      if (shouldApplyAuto) {
+        if (!finalDate && det.date) finalDate = det.date;
+        if (!finalTime && det.time) finalTime = det.time;
+
+        const stripIfMatched = (val, parsed) => {
+          if (!val) return "";
+          const hasD = Boolean(parsed.date && finalDate);
+          const hasT = Boolean(parsed.time && finalTime);
+          if (hasD && hasT) return parsed.cleanText;
+          if (hasD) return parsed.cleanDateOnly;
+          if (hasT) return parsed.cleanTimeOnly;
+          return val;
+        };
+
+        rawTitle = stripIfMatched(rawTitle, det.dtTitle);
+        rawContent = stripIfMatched(rawContent, det.dtContent);
+      }
+
+      const priority = parseInt($("notePriorityInput")?.value || "0", 10) || 0;
+      const payload = {
+        title: rawTitle || rawContent.split("\n")[0].slice(0, 60),
+        content: rawContent,
+        date: finalDate,
+        time: finalTime,
+        tags: parseTags($("noteTagsInput")?.value || ""),
+        priority,
+      };
+
+      if (this.editingId) {
+        const existing = DataStore.getItemById(this.editingId);
+        DataStore.updateItem(this.editingId, { ...payload, type: existing?.type || "note" });
+        Toast.show("Not güncellendi");
+      } else {
+        DataStore.createItem({ ...payload, type: "note" });
+        Toast.show(payload.date ? "Not kaydedildi ve Takvim'e işlendi" : "Not kaydedildi");
+      }
+      this.resetEditor();
+    });
+  },
+
+  bindToolbar() {
+    $("notesSearchInput")?.addEventListener("input", (e) => {
+      this.query = e.target.value.trim().toLocaleLowerCase("tr-TR");
+      this.render();
+    });
+    const syncFilterBtns = () => {
+      document.querySelectorAll("#notesFilterGroup .filter-pill[data-filter]").forEach((b) => {
+        const active = this.activeFilters.has(b.dataset.filter);
+        b.classList.toggle("is-active", active);
+        b.setAttribute("aria-pressed", String(active));
+      });
+    };
+    const OPPOSITE_FILTERS = {
+      scheduled: "unscheduled",
+      unscheduled: "scheduled",
+      event: "note",
+      note: "event",
+    };
+    const btns = document.querySelectorAll("#notesFilterGroup .filter-pill[data-filter]");
+    btns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const f = btn.dataset.filter;
+        if (f === "all") {
+          this.activeFilters = new Set(["all"]);
+        } else {
+          this.activeFilters.delete("all");
+          if (this.activeFilters.has(f)) {
+            this.activeFilters.delete(f);
+          } else {
+            if (OPPOSITE_FILTERS[f]) {
+              this.activeFilters.delete(OPPOSITE_FILTERS[f]);
+            }
+            this.activeFilters.add(f);
+          }
+          if (this.activeFilters.size === 0) {
+            this.activeFilters.add("all");
+          }
+        }
+        syncFilterBtns();
+        this.render();
+      });
+    });
+    syncFilterBtns();
+    const hideBtn = $("notesHideCompletedBtn");
+    hideBtn?.addEventListener("click", () => {
+      this.hideCompleted = !this.hideCompleted;
+      hideBtn.classList.toggle("is-active", this.hideCompleted);
+      hideBtn.setAttribute("aria-pressed", String(this.hideCompleted));
+      hideBtn.textContent = this.hideCompleted ? "Bitenler Gizli" : "Bitenleri Gizle";
+      this.render();
+    });
+    this._initSortDelegation();
+    this._initCompleteDelegation();
+  },
+
+  _initCompleteDelegation() {
+    if (window.__notesCompleteDelegationBound) return;
+    window.__notesCompleteDelegationBound = true;
+
+    document.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-toggle-complete]");
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const id = btn.getAttribute("data-toggle-complete");
+      if (!id) return;
+      const item = DataStore.getItemById(id);
+      if (!item) return;
+      DataStore.updateItem(id, { completed: !Boolean(item.completed) });
+    });
+  },
+
+  _initSortDelegation() {
+    if (window.__notesSortDelegationBound) return;
+    window.__notesSortDelegationBound = true;
+
+    const box = $("notes-sort-box");
+    const trigger = box?.querySelector("#notes-sort-trigger");
+    const dropdown = box?.querySelector("#notes-sort-dropdown");
+    const currentEl = box?.querySelector("#notes-sort-current");
+    const hiddenInput = $("notesSortSelect");
+    if (!box || !trigger || !dropdown || !currentEl || !hiddenInput) return;
+
+    const close = () => {
+      trigger.setAttribute("aria-expanded", "false");
+      dropdown.classList.remove("is-open");
+    };
+
+    const selectOption = (optBtn) => {
+      const value = optBtn.dataset.sort;
+      const text = optBtn.textContent.trim();
+      currentEl.textContent = text;
+      hiddenInput.value = value;
+      dropdown.querySelectorAll(".notes-sort-opt").forEach((o) => {
+        o.setAttribute("aria-selected", String(o === optBtn));
+      });
+      close();
+      NotesView.render();
+    };
+
+    trigger.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const willOpen = !dropdown.classList.contains("is-open");
+      dropdown.classList.toggle("is-open", willOpen);
+      trigger.setAttribute("aria-expanded", String(willOpen));
+    });
+
+    trigger.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        close();
+      } else if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        const willOpen = !dropdown.classList.contains("is-open");
+        dropdown.classList.toggle("is-open", willOpen);
+        trigger.setAttribute("aria-expanded", String(willOpen));
+      } else if (e.key === "ArrowDown" && dropdown.classList.contains("is-open")) {
+        e.preventDefault();
+        dropdown.querySelector(".notes-sort-opt")?.focus();
+      }
+    });
+
+    dropdown.addEventListener("click", (e) => {
+      const optBtn = e.target.closest(".notes-sort-opt");
+      if (optBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        selectOption(optBtn);
+      }
+    });
+
+    dropdown.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        close();
+        trigger.focus();
+      } else if (e.key === "Enter" || e.key === " ") {
+        const optBtn = e.target.closest(".notes-sort-opt");
+        if (optBtn) {
+          e.preventDefault();
+          selectOption(optBtn);
+        }
+      }
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!box.contains(e.target)) close();
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") close();
+    });
+  },
+
+  render() {
+    const grid = $("notesGrid");
+    if (!grid) return;
+
+    const sortSelect = $("notesSortSelect");
+    const sortMode = sortSelect ? sortSelect.value : "newest";
+
+    const allItems = DataStore.getAllItems()
+      .filter((item) => {
+        if (this.hideCompleted && item.completed) return false;
+        if (!this.activeFilters.has("all")) {
+          if (this.activeFilters.has("scheduled") && !item.date) return false;
+          if (this.activeFilters.has("unscheduled") && item.date) return false;
+          if (this.activeFilters.has("event") && item.type !== "event") return false;
+          if (this.activeFilters.has("note") && item.type !== "note") return false;
+        }
+        if (this.query) {
+          const hay = [item.title, item.content, item.tags.join(" "), item.date].join(" ").toLocaleLowerCase("tr-TR");
+          if (!hay.includes(this.query)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (sortMode === "priority") {
+          const pa = a.priority || 0;
+          const pb = b.priority || 0;
+          if (pa !== pb) return pb - pa;
+          if (a.date && b.date) {
+            const cmp = a.date.localeCompare(b.date);
+            if (cmp !== 0) return cmp;
+            return (a.time || "99:99").localeCompare(b.time || "99:99");
+          }
+          if (a.date) return -1;
+          if (b.date) return 1;
+          return (b.updatedAt || "").localeCompare(a.updatedAt || "");
+        }
+        if (sortMode === "nearest") {
+          if (a.date && b.date) {
+            const cmp = a.date.localeCompare(b.date);
+            if (cmp !== 0) return cmp;
+            return (a.time || "99:99").localeCompare(b.time || "99:99");
+          }
+          if (a.date) return -1;
+          if (b.date) return 1;
+          return (b.updatedAt || "").localeCompare(a.updatedAt || "");
+        }
+        if (sortMode === "farthest") {
+          if (a.date && b.date) {
+            const cmp = b.date.localeCompare(a.date);
+            if (cmp !== 0) return cmp;
+            return (b.time || "").localeCompare(a.time || "");
+          }
+          if (a.date) return -1;
+          if (b.date) return 1;
+          return (b.updatedAt || "").localeCompare(a.updatedAt || "");
+        }
+        return (b.updatedAt || "").localeCompare(a.updatedAt || "");
+      });
+
+    const nowNotes = new Date();
+    const activeItems = [];
+    const pastItems = [];
+    allItems.forEach((item) => {
+      if (DateUtils.isTimePassed(item, nowNotes)) pastItems.push(item);
+      else activeItems.push(item);
+    });
+
+    if (!activeItems.length && !pastItems.length) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><h3 class="empty-title">Gösterilecek kayıt bulunamadı</h3><p class="empty-description">Yukarıdaki alandan yeni bir not ekleyebilir veya arama/filtre kriterini temizleyebilirsin.</p></div>`;
+      return;
+    }
+
+    grid.innerHTML = "";
+
+    const createCard = (item, isPast = false) => {
+      const isDone = Boolean(item.completed);
+      const timeInfo = DateUtils.getTimeState(item, nowNotes);
+      const isExpired = timeInfo.state === "passed";
+      const timeStateClass = DateUtils.getTimeStateClass(item, nowNotes);
+      const card = document.createElement("article");
+      card.className = "note-card" + (isPast ? " note-card-past" : "") + (isDone ? " is-completed" : "") + (isExpired ? " is-time-passed" : "");
+      card.dataset.snowKey = item.id;
+
+      const header = document.createElement("div");
+      header.className = "note-card-header";
+      const badges = document.createElement("div");
+      badges.className = "note-card-badges";
+
+      badges.appendChild(createCompleteButton(item));
+
+      const typePill = document.createElement("span");
+      typePill.className = `type-pill ${item.type === "event" ? "type-pill-event" : "type-pill-note"}`;
+      typePill.textContent = item.type === "event" ? "Etkinlik" : "Not";
+      badges.appendChild(typePill);
+
+      if (item.date) {
+        const calBadge = document.createElement("button");
+        calBadge.type = "button";
+        calBadge.className = "calendar-badge";
+        calBadge.textContent = "Takvimde";
+        calBadge.addEventListener("click", () => {
+          CalendarView.focusDate(item.date);
+          Router.navigate("calendar");
+        });
+        badges.appendChild(calBadge);
+      }
+
+      if (isExpired && !isDone) {
+        const expiredBadge = document.createElement("span");
+        expiredBadge.className = "time-passed-badge";
+        expiredBadge.textContent = "Süresi Geçti";
+        badges.appendChild(expiredBadge);
+      }
+
+      const priority = Number(item.priority) || 0;
+      if (priority > 0) {
+        const badgeHtml = renderPriorityBadge(priority);
+        if (badgeHtml) {
+          const temp = document.createElement("div");
+          temp.innerHTML = badgeHtml;
+          if (temp.firstElementChild) badges.appendChild(temp.firstElementChild);
+        }
+      }
+      if (priority === 3) card.classList.add("redline");
+
+      const actions = createActionButtons(
+        () => this.loadForEdit(item.id),
+        () => {
+          if (this.editingId === item.id) this.resetEditor();
+          DataStore.deleteItem(item.id);
+          Toast.show("Kayıt silindi");
+        }
+      );
+
+      header.append(badges, actions);
+
+      const title = document.createElement("h3");
+      title.className = "note-card-title";
+      title.textContent = item.title;
+      card.append(header, title);
+
+      if (item.content && item.content !== item.title) {
+        const p = document.createElement("p");
+        p.className = "note-card-content";
+        p.textContent = item.content;
+        card.appendChild(p);
+      }
+
+      const footer = document.createElement("div");
+      footer.className = "note-card-footer";
+      const tagsWrap = document.createElement("div");
+      tagsWrap.className = "note-tags";
+      item.tags.forEach((t) => {
+        const chip = document.createElement("span");
+        chip.className = "tag-chip";
+        chip.textContent = `#${t}`;
+        tagsWrap.appendChild(chip);
+      });
+
+      const meta = document.createElement("span");
+      meta.className = "note-date-meta" + (timeStateClass ? ` ${timeStateClass}` : "");
+      meta.textContent = item.date
+        ? (item.time ? `${DateUtils.formatShortTurkish(item.date)} • ${item.time}` : DateUtils.formatShortTurkish(item.date))
+        : "Tarihsiz";
+
+      footer.append(tagsWrap, meta);
+      card.appendChild(footer);
+      return card;
+    };
+
+    const activeFrag = document.createDocumentFragment();
+    activeItems.forEach((item) => activeFrag.appendChild(createCard(item, false)));
+
+    if (pastItems.length) {
+      const pastSection = document.createElement("details");
+      pastSection.className = "notes-past-section";
+      pastSection.innerHTML = `
+        <summary class="notes-past-summary">
+          <span>Tarihi Geçmişler</span>
+          <span class="notes-past-count">${pastItems.length} kayıt</span>
+        </summary>
+        <div class="notes-past-grid" id="notesPastGrid"></div>
+      `;
+      const pastGrid = pastSection.querySelector("#notesPastGrid");
+      if (pastGrid) {
+        const pastFrag = document.createDocumentFragment();
+        pastItems.forEach((item) => pastFrag.appendChild(createCard(item, true)));
+        pastGrid.appendChild(pastFrag);
+      }
+      activeFrag.appendChild(pastSection);
+    }
+    grid.appendChild(activeFrag);
+  },
+};
+
+const CalendarView = {
+  year: new Date().getFullYear(),
+  month: new Date().getMonth(),
+  selectedDate: DateUtils.toLocalDateStr(),
+  editingId: null,
+
+  init() {
+    $("calPrevBtn")?.addEventListener("click", () => {
+      this.month -= 1;
+      if (this.month < 0) { this.month = 11; this.year -= 1; }
+      this.render();
+    });
+    $("calNextBtn")?.addEventListener("click", () => {
+      this.month += 1;
+      if (this.month > 11) { this.month = 0; this.year += 1; }
+      this.render();
+    });
+    $("calTodayBtn")?.addEventListener("click", () => this.focusDate(DateUtils.toLocalDateStr()));
+    $("calFormCancelBtn")?.addEventListener("click", () => this.resetForm());
+    this.bindForm();
+
+    let resizeTimer = null;
+    window.addEventListener("resize", () => {
+      if (Router.currentView !== "calendar") return;
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        if (window.innerWidth <= 768) this.renderMobileUpcoming();
+      }, 180);
+    }, { passive: true });
+
+    if (Router.currentView === "calendar") {
+      ViewScheduler.dirty.calendar = false;
+      this.render();
+    } else {
+      ViewScheduler.dirty.calendar = true;
+    }
+  },
+
+  focusDate(dateStr) {
+    const dt = DateUtils.parseLocalDate(dateStr);
+    if (!dt) return;
+    this.year = dt.getFullYear();
+    this.month = dt.getMonth();
+    this.selectedDate = dateStr;
+    this.resetForm();
+    if (Router.currentView === "calendar") {
+      ViewScheduler.dirty.calendar = false;
+      this.render();
+    } else {
+      ViewScheduler.dirty.calendar = true;
+    }
+  },
+
+  resetForm() {
+    this.editingId = null;
+    if ($("calEditId")) $("calEditId").value = "";
+    if ($("calItemType")) $("calItemType").value = "event";
+    if ($("calItemTime")) $("calItemTime").value = "";
+    if ($("calItemTitle")) $("calItemTitle").value = "";
+    if ($("calItemContent")) $("calItemContent").value = "";
+    if ($("calItemDate")) $("calItemDate").value = this.selectedDate;
+    if ($("calItemTags")) $("calItemTags").value = "";
+    if ($("calItemPriority")) $("calItemPriority").value = "0";
+    if ($("calFormTitle")) $("calFormTitle").textContent = "Bu Güne Kayıt Ekle";
+    if ($("calFormSubmitBtn")) $("calFormSubmitBtn").textContent = "Kaydı Ekle";
+    if ($("calFormCancelBtn")) $("calFormCancelBtn").classList.add("is-hidden");
+  },
+
+  loadForEdit(id) {
+    const item = DataStore.getItemById(id);
+    if (!item) return;
+    this.editingId = item.id;
+    if ($("calEditId")) $("calEditId").value = item.id;
+    if ($("calItemType")) $("calItemType").value = item.type;
+    if ($("calItemTime")) $("calItemTime").value = item.time;
+    if ($("calItemTitle")) $("calItemTitle").value = item.title;
+    if ($("calItemContent")) $("calItemContent").value = item.content;
+    if ($("calItemDate")) $("calItemDate").value = item.date || this.selectedDate;
+    if ($("calItemTags")) $("calItemTags").value = item.tags.join(", ");
+    if ($("calItemPriority")) $("calItemPriority").value = String(item.priority ?? 0);
+    if ($("calFormTitle")) $("calFormTitle").textContent = "Kaydı Düzenle";
+    if ($("calFormSubmitBtn")) $("calFormSubmitBtn").textContent = "Güncelle";
+    if ($("calFormCancelBtn")) $("calFormCancelBtn").classList.remove("is-hidden");
+    $("calItemTitle")?.focus();
+  },
+
+  bindForm() {
+    $("calItemForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      let title = $("calItemTitle")?.value.trim() || "";
+      if (!title) return Toast.show("Lütfen bir başlık girin");
+      let content = $("calItemContent")?.value.trim() || "";
+
+      const dtTitle = DateTimeParser.extract(title);
+      const dtContent = DateTimeParser.extract(content);
+
+      const date = $("calItemDate")?.value || dtTitle.date || dtContent.date || this.selectedDate;
+      const time = $("calItemTime")?.value || dtTitle.time || dtContent.time || "";
+
+      if (dtTitle.date || dtTitle.time) title = dtTitle.cleanText;
+      if (dtContent.date || dtContent.time) content = dtContent.cleanText;
+
+      const priority = parseInt($("calItemPriority")?.value || "0", 10) || 0;
+      const payload = {
+        type: $("calItemType")?.value || "event",
+        title,
+        content,
+        date,
+        time,
+        tags: parseTags($("calItemTags")?.value || ""),
+        priority,
+      };
+
+      if (this.editingId) {
+        DataStore.updateItem(this.editingId, payload);
+        Toast.show("Takvim kaydı güncellendi");
+      } else {
+        DataStore.createItem(payload);
+        Toast.show("Takvime eklendi");
+      }
+
+      const dt = DateUtils.parseLocalDate(date);
+      if (dt) {
+        this.selectedDate = date;
+        this.year = dt.getFullYear();
+        this.month = dt.getMonth();
+      }
+      this.resetForm();
+      this.render();
+    });
+  },
+
+  renderGrid() {
+    const grid = $("calendarGrid");
+    if (!grid) return;
+    const monthLabel = $("calMonthLabel");
+    if (monthLabel) monthLabel.textContent = `${TR_MONTHS[this.month]} ${this.year}`;
+
+    const map = new Map();
+    DataStore.getAllItems().forEach((item) => {
+      if (!item.date) return;
+      if (!map.has(item.date)) map.set(item.date, []);
+      map.get(item.date).push(item);
+    });
+    map.forEach((list, k) => map.set(k, DateUtils.sortByTime(list)));
+
+    const today = DateUtils.toLocalDateStr();
+    const first = new Date(this.year, this.month, 1);
+    const daysInMonth = new Date(this.year, this.month + 1, 0).getDate();
+    const offset = (first.getDay() + 6) % 7;
+    const total = Math.ceil((offset + daysInMonth) / 7) * 7;
+    const start = new Date(this.year, this.month, 1 - offset);
+
+    const calSettings = DataStore.getUserSettings();
+    const calRole = calSettings?.role || "student";
+    const calConfig = calSettings?.roleConfig || {};
+
+    const nowForGrid = new Date();
+    const gridFrag = document.createDocumentFragment();
+    for (let i = 0; i < total; i++) {
+      const dt = DateUtils.addDays(start, i);
+      const str = DateUtils.toLocalDateStr(dt);
+      const inMonth = dt.getMonth() === this.month;
+      const dayItems = map.get(str) || [];
+      const holiday = typeof HolidayEngine !== "undefined" ? HolidayEngine.getHolidayForDate(str) : null;
+
+      let calExam = null;
+      if (calRole === "student" && Array.isArray(calConfig.exams)) {
+        calExam = calConfig.exams.find((ex) => {
+          const s = ex.startDate || ex.date;
+          const e = ex.endDate || s;
+          return str >= s && str <= e;
+        });
+      }
+
+      let calShift = null;
+      if (calRole === "employee" && calConfig.shiftMode === "shift") {
+        if (Array.isArray(calConfig.shiftOffDates)) {
+          const so = calConfig.shiftOffDates.find((x) => x.date === str);
+          if (so) calShift = { type: so.type, label: so.label || (so.type === "work" ? "Çalışma" : "Vardiya İzni") };
+        }
+        if (!calShift && Array.isArray(calConfig.leaveDates)) {
+          const lv = calConfig.leaveDates.find((l) => {
+            const s = l.startDate || l.date;
+            const e = l.endDate || s;
+            return str >= s && str <= e;
+          });
+          if (lv) calShift = { type: "leave", label: lv.title || "Planlı İzin" };
+        }
+      }
+
+      const cell = document.createElement("button");
+      cell.type = "button";
+      cell.className = "cal-day-cell";
+      cell.dataset.date = str;
+      if (!inMonth) cell.classList.add("is-outside");
+      if (holiday) cell.classList.add("is-holiday");
+      if (calExam) cell.classList.add("is-exam");
+      if (str < today) cell.classList.add("is-past");
+      if (str === today) cell.classList.add("is-today");
+      if (str === this.selectedDate) cell.classList.add("is-selected");
+
+      // GPU-only ipeksi hover katmanı (80ms anlık giriş + 280ms yumuşak izli sönüş)
+      const hoverGlow = document.createElement("span");
+      hoverGlow.className = "cal-hover-glow";
+      hoverGlow.setAttribute("aria-hidden", "true");
+      cell.appendChild(hoverGlow);
+
+      const top = document.createElement("div");
+      top.className = "cal-day-top";
+      const numGroup = document.createElement("span");
+      numGroup.className = "cal-day-num-group";
+      const num = document.createElement("span");
+      num.className = "cal-day-num";
+      num.textContent = String(dt.getDate());
+      numGroup.appendChild(num);
+      if (str === today) {
+        const pulseDot = document.createElement("span");
+        pulseDot.className = "cal-today-dot";
+        pulseDot.title = "Bugün";
+        pulseDot.setAttribute("aria-hidden", "true");
+        // Etkinlik ekle/sil sonrası yeniden çizimde nabız animasyonunun başa sarmasını önle
+        const pulsePhaseSec = ((performance.now() % 2400) / 1000).toFixed(3);
+        pulseDot.style.animationDelay = `-${pulsePhaseSec}s`;
+        numGroup.appendChild(pulseDot);
+      }
+      top.appendChild(numGroup);
+
+      if (dayItems.length) {
+        const maxPriority = Math.max(...dayItems.map((it) => it.priority ?? 0));
+        if (maxPriority > 0) {
+          const badgeHtml = renderPriorityBadge(maxPriority);
+          if (badgeHtml) {
+            const temp = document.createElement("div");
+            temp.innerHTML = badgeHtml;
+            const bubble = temp.firstElementChild;
+            if (bubble) {
+              bubble.setAttribute("aria-label", `En yüksek önem: ${maxPriority === 3 ? "Kritik" : maxPriority === 2 ? "Orta" : "Düşük"}`);
+              top.appendChild(bubble);
+            }
+          }
+          const mPrio = document.createElement("span");
+          mPrio.className = `cal-mobile-prio prio-${maxPriority}`;
+          mPrio.setAttribute("aria-hidden", "true");
+          cell.appendChild(mPrio);
+        }
+      }
+
+      cell.appendChild(top);
+
+      if (holiday || calExam || calShift || dayItems.length) {
+        const wrap = document.createElement("div");
+        wrap.className = "cal-day-items";
+
+        if (holiday) {
+          const hPill = document.createElement("span");
+          hPill.className = "cal-pill cal-pill-holiday";
+          hPill.textContent = holiday.shortName;
+          wrap.appendChild(hPill);
+        }
+
+        if (calExam) {
+          const exPill = document.createElement("span");
+          exPill.className = "cal-pill cal-pill-exam";
+          exPill.title = `${calExam.type}: ${calExam.course}`;
+          exPill.textContent = `📝 ${calExam.course}`;
+          wrap.appendChild(exPill);
+        }
+
+        if (calShift) {
+          const shPill = document.createElement("span");
+          shPill.className = `cal-pill ${calShift.type === "work" ? "cal-pill-work" : "cal-pill-shift"}`;
+          shPill.title = calShift.label;
+          shPill.textContent = calShift.type === "work" ? `💼 ${calShift.label}` : `🏖️ ${calShift.label}`;
+          wrap.appendChild(shPill);
+        }
+
+        const maxVisible = (holiday || calExam || calShift) ? 2 : 3;
+        dayItems.slice(0, maxVisible).forEach((it) => {
+          const pill = document.createElement("span");
+          const timeStateClass = DateUtils.getTimeStateClass(it, nowForGrid);
+          const shortWord = TextUtils.extractShortLabel(it);
+          pill.className = `cal-pill ${it.type === "event" ? "cal-pill-event" : "cal-pill-note"}${it.completed ? " is-completed" : ""}${timeStateClass ? ` ${timeStateClass}` : ""}`;
+          const isPassedGrid = DateUtils.getTimeState(it, nowForGrid).state === "passed";
+          pill.title = it.time
+            ? `${it.time}${isPassedGrid ? " (Süresi Geçti)" : ""} • ${it.title}`
+            : it.title;
+          if (it.time) {
+            const tSpan = document.createElement("span");
+            tSpan.className = "cal-pill-time";
+            tSpan.textContent = it.time;
+            const lSpan = document.createElement("span");
+            lSpan.className = "cal-pill-label";
+            lSpan.textContent = shortWord;
+            pill.append(tSpan, lSpan);
+          } else {
+            const lSpan = document.createElement("span");
+            lSpan.className = "cal-pill-label";
+            lSpan.textContent = shortWord;
+            pill.appendChild(lSpan);
+          }
+          wrap.appendChild(pill);
+        });
+
+        if (dayItems.length > maxVisible) {
+          const more = document.createElement("span");
+          more.className = "cal-pill-more";
+          more.textContent = `+${dayItems.length - maxVisible} daha`;
+          wrap.appendChild(more);
+        }
+        cell.appendChild(wrap);
+
+        // Mobil görünüm için kompakt renkli göstergeler (<=768px)
+        const dotsWrap = document.createElement("div");
+        dotsWrap.className = "cal-mobile-dots";
+        dotsWrap.setAttribute("aria-hidden", "true");
+        const dotClasses = [];
+        if (holiday) dotClasses.push("is-holiday");
+        if (calExam) dotClasses.push("is-exam");
+        if (calShift) dotClasses.push(calShift.type === "work" ? "is-work" : "is-shift");
+        dayItems.forEach((it) => {
+          const st = DateUtils.getTimeState(it, nowForGrid).state;
+          if (it.completed || st === "passed") dotClasses.push("is-done");
+          else if (st === "urgent") dotClasses.push("is-urgent");
+          else if (st === "soon") dotClasses.push("is-soon");
+          else dotClasses.push(it.type === "event" ? "is-event" : "is-note");
+        });
+        const maxDots = 3;
+        dotClasses.slice(0, maxDots).forEach((cls) => {
+          const d = document.createElement("span");
+          d.className = `cal-m-dot ${cls}`;
+          dotsWrap.appendChild(d);
+        });
+        if (dotClasses.length > maxDots) {
+          const mMore = document.createElement("span");
+          mMore.className = "cal-m-more";
+          mMore.textContent = "+";
+          dotsWrap.appendChild(mMore);
+        }
+        cell.appendChild(dotsWrap);
+      }
+
+      cell.addEventListener("click", () => {
+        if (!inMonth) {
+          this.selectedDate = str;
+          this.year = dt.getFullYear();
+          this.month = dt.getMonth();
+          this.resetForm();
+          this.render();
+          return;
+        }
+        if (this.selectedDate === str) return;
+        const prevSelected = grid.querySelector(".cal-day-cell.is-selected");
+        if (prevSelected) prevSelected.classList.remove("is-selected");
+        cell.classList.add("is-selected");
+        this.selectedDate = str;
+        this.resetForm();
+        this.renderDetail();
+        if (window.innerWidth <= 768) this.renderMobileUpcoming();
+      });
+      gridFrag.appendChild(cell);
+    }
+    grid.innerHTML = "";
+    grid.appendChild(gridFrag);
+  },
+
+  renderDetail() {
+    const listEl = $("calDayItemsList");
+    const formEl = $("calItemForm");
+    if (!listEl) return;
+
+    const todayStr = DateUtils.toLocalDateStr();
+    const isPastDay = this.selectedDate < todayStr;
+    const isTodaySelected = this.selectedDate === todayStr;
+    const dateLabelEl = $("calSelectedDateLabel");
+    if (dateLabelEl) dateLabelEl.textContent = DateUtils.formatLongTurkish(this.selectedDate);
+    const eyebrowEl = document.querySelector("#dayDetailPanel .detail-eyebrow");
+    if (eyebrowEl) {
+      eyebrowEl.innerHTML = isTodaySelected
+        ? `Seçili Gün <span class="detail-today-badge">Bugün</span>`
+        : "Seçili Gün";
+    }
+    if (!this.editingId && $("calItemDate")) $("calItemDate").value = this.selectedDate;
+
+    let readonlyNote = $("calReadonlyNotice");
+    if (formEl) {
+      formEl.classList.toggle("is-hidden", isPastDay);
+      if (isPastDay && !readonlyNote) {
+        readonlyNote = document.createElement("div");
+        readonlyNote.id = "calReadonlyNotice";
+        readonlyNote.className = "cal-readonly-notice";
+        readonlyNote.textContent = "Geçmiş tarihler salt okunur görüntülenir.";
+        formEl.insertAdjacentElement("afterend", readonlyNote);
+      }
+      if (readonlyNote) readonlyNote.classList.toggle("is-hidden", !isPastDay);
+    }
+
+    const items = DataStore.getItemsByDate(this.selectedDate);
+    const countEl = $("calDayItemCount");
+    if (countEl) countEl.textContent = `${items.length} kayıt`;
+
+    const calSettings = DataStore.getUserSettings();
+    const calRole = calSettings?.role || "student";
+    const calConfig = calSettings?.roleConfig || {};
+
+    const holiday = typeof HolidayEngine !== "undefined" ? HolidayEngine.getHolidayForDate(this.selectedDate) : null;
+    const holidayBannerHtml = holiday
+      ? `<div class="cal-holiday-banner"><span class="card-dot dot-warm"></span>Resmi Tatil: ${escapeHtml(holiday.name)}</div>`
+      : "";
+
+    let examBannerHtml = "";
+    if (calRole === "student" && Array.isArray(calConfig.exams)) {
+      const ex = calConfig.exams.find((x) => {
+        const s = x.startDate || x.date;
+        const e = x.endDate || s;
+        return this.selectedDate >= s && this.selectedDate <= e;
+      });
+      if (ex) {
+        examBannerHtml = `<div class="cal-exam-banner"><span class="card-dot dot-accent"></span><strong>Sınav:</strong> ${escapeHtml(ex.type)} — ${escapeHtml(ex.course)}${ex.time ? ` • ${escapeHtml(ex.time)}` : ""}</div>`;
+      }
+    }
+
+    let shiftBannerHtml = "";
+    if (calRole === "employee" && calConfig.shiftMode === "shift") {
+      const so = Array.isArray(calConfig.shiftOffDates) ? calConfig.shiftOffDates.find((x) => x.date === this.selectedDate) : null;
+      if (so) {
+        shiftBannerHtml = `<div class="cal-shift-banner"><span class="card-dot dot-secondary"></span><strong>Vardiya:</strong> ${escapeHtml(so.label || (so.type === "work" ? "Çalışma Günü" : "Vardiya İzni"))}</div>`;
+      } else if (Array.isArray(calConfig.leaveDates)) {
+        const lv = calConfig.leaveDates.find((l) => {
+          const s = l.startDate || l.date;
+          const e = l.endDate || s;
+          return this.selectedDate >= s && this.selectedDate <= e;
+        });
+        if (lv) {
+          shiftBannerHtml = `<div class="cal-shift-banner"><span class="card-dot dot-secondary"></span><strong>Planlı İzin:</strong> ${escapeHtml(lv.title)}</div>`;
+        }
+      }
+    }
+
+    const bannersHtml = holidayBannerHtml + examBannerHtml + shiftBannerHtml;
+
+    if (!items.length) {
+      const emptyMsg = isPastDay
+        ? "Bu geçmiş tarihte kayıtlı bir plan bulunmuyor."
+        : "Bu gün için henüz bir kayıt yok. Aşağıdan doğrudan etkinlik veya not ekleyebilirsin.";
+      listEl.innerHTML = `${bannersHtml}<p class="placeholder-text">${emptyMsg}</p>`;
+      return;
+    }
+
+    listEl.innerHTML = bannersHtml;
+    const nowDetail = new Date();
+    const detailFrag = document.createDocumentFragment();
+    items.forEach((item) => {
+      const timeStateClass = DateUtils.getTimeStateClass(item, nowDetail);
+      const card = document.createElement("div");
+      card.className = "day-item-card" + (item.completed ? " is-completed" : "") + (timeStateClass ? ` ${timeStateClass}` : "");
+
+      const top = document.createElement("div");
+      top.className = "day-item-top";
+      const meta = document.createElement("div");
+      meta.className = "day-item-meta";
+
+      meta.appendChild(createCompleteButton(item));
+
+      const typePill = document.createElement("span");
+      typePill.className = `type-pill ${item.type === "event" ? "type-pill-event" : "type-pill-note"}`;
+      typePill.textContent = item.type === "event" ? "Etkinlik" : "Not";
+      const timeInfoDetail = DateUtils.getTimeState(item, nowDetail);
+      const timePill = document.createElement("span");
+      timePill.className = `time-pill${item.time ? "" : " is-allday"}${timeStateClass ? ` ${timeStateClass}` : ""}`;
+      timePill.textContent = item.time || "Tüm Gün";
+      meta.append(typePill, timePill);
+
+      if (timeInfoDetail.state === "passed" && !item.completed) {
+        const expBadge = document.createElement("span");
+        expBadge.className = "time-passed-badge";
+        expBadge.textContent = "Süresi Geçti";
+        meta.appendChild(expBadge);
+      }
+
+      const itemPriority = Number(item.priority) || 0;
+      if (itemPriority > 0) {
+        const badgeHtml = renderPriorityBadge(itemPriority);
+        if (badgeHtml) {
+          const temp = document.createElement("div");
+          temp.innerHTML = badgeHtml;
+          if (temp.firstElementChild) meta.appendChild(temp.firstElementChild);
+        }
+      }
+
+      top.appendChild(meta);
+      const actions = createActionButtons(
+        !isPastDay ? () => this.loadForEdit(item.id) : null,
+        () => {
+          if (this.editingId === item.id) this.resetForm();
+          DataStore.deleteItem(item.id);
+          Toast.show("Kayıt silindi");
+        }
+      );
+      const editBtn = actions.querySelector(".icon-action-btn:not(.is-danger)");
+      if (editBtn && isPastDay) editBtn.style.display = "none";
+      top.appendChild(actions);
+
+      const title = document.createElement("h4");
+      title.className = "day-item-title";
+      title.textContent = item.title;
+
+      if (item.priority === 3) card.classList.add("redline");
+
+      card.append(top, title);
+
+      if (item.content && item.content !== item.title) {
+        const p = document.createElement("p");
+        p.className = "day-item-content";
+        p.textContent = item.content;
+        card.appendChild(p);
+      }
+      detailFrag.appendChild(card);
+    });
+    listEl.appendChild(detailFrag);
+  },
+
+  renderMobileUpcoming() {
+    if (window.innerWidth > 768) return;
+    const viewContainer = document.querySelector("#view-calendar .view-container");
+    const layoutEl = viewContainer?.querySelector(".calendar-layout");
+    if (!viewContainer || !layoutEl) return;
+
+    let card = $("calMobileUpcomingCard");
+    if (!card) {
+      card = document.createElement("section");
+      card.id = "calMobileUpcomingCard";
+      card.className = "cal-mobile-upcoming";
+      card.setAttribute("aria-label", "Yaklaşan etkinlikler");
+      card.innerHTML = `
+        <div class="card-header">
+          <div class="card-title-group">
+            <span class="card-dot dot-accent"></span>
+            <h3 class="card-title">Yaklaşan Etkinlikler</h3>
+          </div>
+          <span class="card-badge" id="calMobileUpcomingCount">0 kayıt</span>
+        </div>
+        <div class="cal-upcoming-list" id="calMobileUpcomingList"></div>
+      `;
+      layoutEl.insertAdjacentElement("afterend", card);
+    }
+
+    const listEl = $("calMobileUpcomingList");
+    const countEl = $("calMobileUpcomingCount");
+    if (!listEl) return;
+
+    const now = new Date();
+    const todayStr = DateUtils.toLocalDateStr(now);
+    const tomorrowStr = DateUtils.toLocalDateStr(DateUtils.addDays(now, 1));
+    const TR_MONTHS_SHORT = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+    const TR_DAYS_SHORT = ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"];
+
+    const entries = DataStore.getAllItems()
+      .filter((it) => it.date && !it.completed && !DateUtils.isTimePassed(it, now))
+      .map((it) => ({
+        kind: it.type === "event" ? "event" : "note",
+        title: it.title,
+        date: it.date,
+        time: it.time || "",
+        priority: Number(it.priority) || 0,
+        item: it,
+      }));
+
+    const calSettings = DataStore.getUserSettings();
+    if (calSettings?.role === "student" && Array.isArray(calSettings?.roleConfig?.exams)) {
+      calSettings.roleConfig.exams.forEach((ex) => {
+        const s = ex.startDate || ex.date || "";
+        const e = ex.endDate || s;
+        if (!s || e < todayStr) return;
+        const targetDate = s < todayStr ? todayStr : s;
+        entries.push({
+          kind: "exam",
+          title: `${ex.type || "Sınav"}: ${ex.course || ""}`.trim(),
+          date: targetDate,
+          time: ex.time || "",
+          priority: Number(ex.priority) || 3,
+          item: null,
+        });
+      });
+    }
+
+    entries.sort((a, b) => {
+      const dc = a.date.localeCompare(b.date);
+      if (dc !== 0) return dc;
+      const tc = (a.time || "99:99").localeCompare(b.time || "99:99");
+      if (tc !== 0) return tc;
+      return (b.priority || 0) - (a.priority || 0);
+    });
+
+    const MAX_SHOW = 6;
+    if (countEl) {
+      countEl.textContent = entries.length > MAX_SHOW
+        ? `${MAX_SHOW} / ${entries.length} kayıt`
+        : `${entries.length} kayıt`;
+    }
+
+    if (!entries.length) {
+      listEl.innerHTML = `<p class="placeholder-text">Yaklaşan tarihli bir etkinlik veya not bulunmuyor.</p>`;
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    entries.slice(0, MAX_SHOW).forEach((entry) => {
+      const dt = DateUtils.parseLocalDate(entry.date);
+      const dowLabel = dt ? TR_DAYS_SHORT[dt.getDay()] : "";
+      let dateMain = "";
+      if (entry.date === todayStr) dateMain = "Bugün";
+      else if (entry.date === tomorrowStr) dateMain = "Yarın";
+      else if (dt) dateMain = `${dt.getDate()} ${TR_MONTHS_SHORT[dt.getMonth()]}`;
+
+      const timeStateClass = entry.item ? DateUtils.getTimeStateClass(entry.item, now) : "";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "cal-upcoming-item" + (entry.date === this.selectedDate ? " is-selected-day" : "");
+      btn.addEventListener("click", () => {
+        this.focusDate(entry.date);
+        $("dayDetailPanel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+
+      const dateBox = document.createElement("span");
+      dateBox.className = "cal-upcoming-date" + (entry.date === todayStr ? " is-today" : "");
+      dateBox.innerHTML = `<strong>${escapeHtml(dateMain)}</strong><small>${escapeHtml(dowLabel)}</small>`;
+
+      const mid = document.createElement("span");
+      mid.className = "cal-upcoming-main";
+      const dot = document.createElement("span");
+      dot.className = `card-dot ${entry.kind === "note" ? "dot-secondary" : "dot-accent"}`;
+      const titleEl = document.createElement("span");
+      titleEl.className = "cal-upcoming-title";
+      titleEl.textContent = entry.title;
+      mid.append(dot, titleEl);
+
+      const right = document.createElement("span");
+      right.className = "cal-upcoming-right";
+      if (entry.priority > 0) {
+        const prioHtml = renderPriorityBadge(entry.priority);
+        if (prioHtml) {
+          const temp = document.createElement("span");
+          temp.innerHTML = prioHtml;
+          if (temp.firstElementChild) right.appendChild(temp.firstElementChild);
+        }
+      }
+      const timeEl = document.createElement("span");
+      timeEl.className = `plan-mini-time${entry.time ? "" : " is-allday"}${timeStateClass ? ` ${timeStateClass}` : ""}`;
+      timeEl.textContent = entry.time || "Tüm Gün";
+      right.appendChild(timeEl);
+
+      btn.append(dateBox, mid, right);
+      frag.appendChild(btn);
+    });
+
+    listEl.innerHTML = "";
+    listEl.appendChild(frag);
+  },
+
+  render() {
+    this.renderGrid();
+    this.renderDetail();
+    this.renderMobileUpcoming();
+  },
+};
+
+const SettingsView = {
+  _lastRoleRenderSig: null,
+
+  init() {
+    const nameInput = $("settingNameInput");
+    if (nameInput) {
+      nameInput.value = DataStore.getUserSettings().name;
+      nameInput.addEventListener("input", (e) => {
+        DataStore.updateUserSettings({ name: e.target.value });
+        ClockManager.render();
+      });
+    }
+
+    document.querySelectorAll("#roleSelector .segment-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const role = btn.dataset.role;
+        if (!ROLE_LABELS[role]) return;
+        DataStore.updateUserSettings({ role });
+        this.syncRole();
+        Toast.show(`Rol "${ROLE_LABELS[role]}" olarak güncellendi`);
+      });
+    });
+
+    document.querySelectorAll("#themeSelector .theme-option").forEach((btn) => {
+      btn.addEventListener("click", () => ThemeManager.set(btn.dataset.themeChoice));
+    });
+
+    this.bindBackupActions();
+    if (Router.currentView === "settings") {
+      ViewScheduler.dirty.settings = false;
+      this.syncRole(true);
+    } else {
+      ViewScheduler.dirty.settings = true;
+    }
+  },
+
+  bindBackupActions() {
+    $("exportJsonBtn")?.addEventListener("click", () => {
+      window.location.href = "/api/export";
+      Toast.show("JSON yedek indiriliyor");
+    });
+
+    $("exportIcsBtn")?.addEventListener("click", () => {
+      window.location.href = "/api/export/ics";
+      Toast.show("Takvim (.ics) dışa aktarılıyor");
+    });
+
+    $("importJsonInput")?.addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        const res = await fetch("/api/import", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(parsed),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Yedek yüklenemedi");
+        await DataStore.syncFromServer();
+        Toast.show(`${data.importedItems} kayıt yedekten geri yüklendi`);
+      } catch (err) {
+        Toast.show("Yedek yükleme hatası: " + err.message);
+      }
+    });
+  },
+
+  syncRole(forceSub = false) {
+    const settings = DataStore.getUserSettings();
+    const role = settings.role;
+    document.querySelectorAll("#roleSelector .segment-btn").forEach((btn) => {
+      const sel = btn.dataset.role === role;
+      btn.classList.toggle("is-selected", sel);
+      btn.setAttribute("aria-checked", String(sel));
+    });
+    HomeView.renderRoleBadge();
+    const sig = JSON.stringify({ role, roleConfig: settings.roleConfig || {} });
+    if (forceSub || this._lastRoleRenderSig !== sig) {
+      this._lastRoleRenderSig = sig;
+      this.renderRoleSubSection();
+    }
+  },
+
+  renderRoleSubSection() {
+    const container = $("roleSubSection");
+    if (!container) return;
+
+    const userSettings = DataStore.getUserSettings();
+    const role = userSettings.role;
+    const roleConfig = userSettings.roleConfig || {};
+
+    if (role === "freelancer") {
+      container.innerHTML = "";
+      container.classList.add("is-hidden");
+      return;
+    }
+
+    container.classList.remove("is-hidden");
+    if (role === "student") {
+      this.renderStudentSubSection(container, roleConfig);
+    } else if (role === "employee") {
+      this.renderEmployeeSubSection(container, roleConfig);
+    }
+
+    if (typeof PastelPicker !== "undefined") {
+      PastelPicker.enhanceInputs(container);
+    }
+  },
+
+  renderStudentSubSection(container, roleConfig) {
+    const exams = Array.isArray(roleConfig.exams) ? roleConfig.exams : [];
+    container.innerHTML = `
+      <div class="role-sub-divider"></div>
+      <div class="settings-row-header">
+        <span class="settings-label">Vize & Final Tarihleri</span>
+        <span class="settings-hint">Sınav tarihlerini ekle; takvimde vurgulanır ve tatil/mola önerilerinden hariç tutulur.</span>
+      </div>
+      <form id="examAddForm" class="role-sub-form role-sub-form-exam">
+        <input type="text" id="examCourseInput" class="field-input role-field-course" placeholder="Ders / Sınav Adı (Örn: İstatistik)" required />
+        <select id="examTypeSelect" class="field-input role-field-type" aria-label="Sınav Türü">
+          <option value="Vize">Vize</option>
+          <option value="Final">Final</option>
+        </select>
+        <select id="examPrioritySelect" class="field-input role-field-prio" aria-label="Önem Derecesi">${PRIORITY_OPTIONS_HTML}</select>
+        <input type="date" id="examStartDateInput" class="field-input role-field-start" aria-label="Başlangıç Tarihi" required />
+        <input type="date" id="examEndDateInput" class="field-input role-field-end" aria-label="Bitiş Tarihi (Opsiyonel)" />
+        <button type="submit" class="btn-primary role-field-submit">Sınav Ekle</button>
+      </form>
+      <div id="examItemsList" class="role-sub-list">
+        ${exams.length === 0 ? '<p class="placeholder-text" style="margin:4px 0 0;">Kayıtlı sınav bulunmuyor.</p>' : ""}
+        ${exams.map((ex) => `
+          <div class="role-sub-item">
+            <div class="role-sub-item-info">
+              <span class="type-pill ${ex.type === "Final" ? "type-pill-event" : "type-pill-note"}">${escapeHtml(ex.type)}</span>
+              <strong>${escapeHtml(ex.course)}</strong>
+              <span class="note-date-meta">${DateUtils.formatShortTurkish(ex.startDate)}${ex.endDate && ex.endDate !== ex.startDate ? " – " + DateUtils.formatShortTurkish(ex.endDate) : ""}</span>
+              ${(ex.priority || 0) > 0 ? renderPriorityBadge(ex.priority) : ""}
+            </div>
+            <button type="button" class="icon-action-btn is-danger delete-exam-btn" data-exam-id="${escapeHtml(ex.id)}" title="Sınavı Sil" aria-label="Sil">
+              ${ICON_DELETE}
+            </button>
+          </div>
+        `).join("")}
+      </div>
+    `;
+
+    $("examAddForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const course = $("examCourseInput")?.value.trim();
+      const type = $("examTypeSelect")?.value || "Vize";
+      const startDate = $("examStartDateInput")?.value;
+      const endDate = $("examEndDateInput")?.value || "";
+      const priority = parseInt($("examPrioritySelect")?.value || "0", 10) || 0;
+      if (!course || !startDate) return;
+
+      const newExams = [...exams, {
+        id: `exam_${Date.now()}`,
+        course,
+        type,
+        startDate,
+        endDate: (endDate && endDate >= startDate) ? endDate : startDate,
+        time: "",
+        priority,
+      }];
+      DataStore.updateUserSettings({ roleConfig: { ...roleConfig, exams: newExams } });
+      Toast.show(`${type} takvime eklendi`);
+    });
+
+    container.querySelectorAll(".delete-exam-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.examId;
+        const newExams = exams.filter((x) => x.id !== id);
+        DataStore.updateUserSettings({ roleConfig: { ...roleConfig, exams: newExams } });
+        Toast.show("Sınav kaydı silindi");
+      });
+    });
+  },
+
+  renderEmployeeSubSection(container, roleConfig) {
+    const shiftMode = roleConfig.shiftMode || "fixed";
+    const weeklyOffDays = Array.isArray(roleConfig.weeklyOffDays) && roleConfig.weeklyOffDays.length
+      ? roleConfig.weeklyOffDays.map(Number)
+      : [0, 6];
+    const shiftOffDates = Array.isArray(roleConfig.shiftOffDates) ? roleConfig.shiftOffDates : [];
+    const leaveDates = Array.isArray(roleConfig.leaveDates) ? roleConfig.leaveDates : [];
+
+    const weekdays = [
+      { dow: 1, label: "Pzt" },
+      { dow: 2, label: "Sal" },
+      { dow: 3, label: "Çar" },
+      { dow: 4, label: "Per" },
+      { dow: 5, label: "Cum" },
+      { dow: 6, label: "Cmt" },
+      { dow: 0, label: "Paz" },
+    ];
+
+    container.innerHTML = `
+      <div class="role-sub-divider"></div>
+      <div class="settings-row-header">
+        <span class="settings-label">Çalışma Düzeni Modu</span>
+        <span class="settings-hint">Sabit haftalık düzen veya değişken vardiya takvimini yapılandır.</span>
+      </div>
+      <div class="segmented-control" id="shiftModeSelector" style="grid-template-columns: 1fr 1fr; margin-bottom: 8px;">
+        <button type="button" class="segment-btn ${shiftMode === "fixed" ? "is-selected" : ""}" data-shift-mode="fixed">
+          Sabit Haftalık Düzen
+        </button>
+        <button type="button" class="segment-btn ${shiftMode === "shift" ? "is-selected" : ""}" data-shift-mode="shift">
+          Vardiyalı / Değişken Düzen
+        </button>
+      </div>
+
+      ${shiftMode === "fixed" ? `
+        <div class="settings-row-header" style="margin-top: 6px;">
+          <span class="settings-label">Haftalık İzin (Off) Günleri</span>
+          <span class="settings-hint">İzinli olduğun günleri seç (Varsayılan: Cmt–Paz). Tatil köprü izinleri buna göre hesaplanır.</span>
+        </div>
+        <div class="weekday-chips" id="weeklyOffChips">
+          ${weekdays.map((w) => `
+            <button type="button" class="weekday-chip ${weeklyOffDays.includes(w.dow) ? "is-selected" : ""}" data-dow="${w.dow}">
+              ${w.label}
+            </button>
+          `).join("")}
+        </div>
+      ` : `
+        <div class="settings-row-header" style="margin-top: 6px;">
+          <span class="settings-label">Özel Vardiya Günleri</span>
+          <span class="settings-hint">Haftadan haftaya değişen izin ve çalışma günlerini ekle.</span>
+        </div>
+        <form id="shiftDateAddForm" class="role-sub-form role-sub-form-shift">
+          <input type="text" id="shiftLabelInput" class="field-input role-field-course" placeholder="Açıklama (Örn: Akşam Vardiyası / Nöbet)" />
+          <select id="shiftTypeSelect" class="field-input role-field-type" aria-label="Vardiya Türü">
+            <option value="off">Vardiya İzni (Off)</option>
+            <option value="work">Çalışma Günü</option>
+          </select>
+          <select id="shiftPrioritySelect" class="field-input role-field-prio" aria-label="Önem Derecesi">${PRIORITY_OPTIONS_HTML}</select>
+          <input type="date" id="shiftDateInput" class="field-input role-field-start" aria-label="Tarih" required />
+          <button type="submit" class="btn-primary role-field-submit">Vardiya Ekle</button>
+        </form>
+        <div class="role-sub-list">
+          ${shiftOffDates.length === 0 ? '<p class="placeholder-text" style="margin:4px 0;">Özel vardiya günü eklenmedi.</p>' : ""}
+          ${shiftOffDates.map((so) => `
+            <div class="role-sub-item">
+              <div class="role-sub-item-info">
+                <span class="type-pill ${so.type === "work" ? "type-pill-event" : "type-pill-note"}">${so.type === "work" ? "Çalışma" : "İzin"}</span>
+                <strong>${DateUtils.formatShortTurkish(so.date)}</strong>
+                <span class="note-date-meta">${escapeHtml(so.label || "")}</span>
+                ${(so.priority || 0) > 0 ? renderPriorityBadge(so.priority) : ""}
+              </div>
+              <button type="button" class="icon-action-btn is-danger delete-shift-btn" data-shift-id="${escapeHtml(so.id)}" title="Sil" aria-label="Sil">
+                ${ICON_DELETE}
+              </button>
+            </div>
+          `).join("")}
+        </div>
+
+        <div class="role-sub-divider" style="margin-top: 12px;"></div>
+        <div class="settings-row-header">
+          <span class="settings-label">Planlı Yıllık / Özel İzinler</span>
+          <span class="settings-hint">Kullanacağın izin aralıklarını gir; takvimde ve tatil motorunda hesaba katılsın.</span>
+        </div>
+        <form id="leaveAddForm" class="role-sub-form role-sub-form-leave">
+          <input type="text" id="leaveTitleInput" class="field-input role-field-course" placeholder="İzin Başlığı (Örn: Yıllık İzin)" required />
+          <select id="leavePrioritySelect" class="field-input role-field-prio" aria-label="Önem Derecesi">${PRIORITY_OPTIONS_HTML}</select>
+          <input type="date" id="leaveStartDateInput" class="field-input role-field-start" aria-label="Başlangıç Tarihi" required />
+          <input type="date" id="leaveEndDateInput" class="field-input role-field-end" aria-label="Bitiş Tarihi" required />
+          <button type="submit" class="btn-primary role-field-submit">İzin Ekle</button>
+        </form>
+        <div class="role-sub-list">
+          ${leaveDates.length === 0 ? '<p class="placeholder-text" style="margin:4px 0;">Planlı izin eklenmedi.</p>' : ""}
+          ${leaveDates.map((lv) => `
+            <div class="role-sub-item">
+              <div class="role-sub-item-info">
+                <span class="type-pill type-pill-event">Yıllık İzin</span>
+                <strong>${escapeHtml(lv.title)}</strong>
+                <span class="note-date-meta">${DateUtils.formatShortTurkish(lv.startDate)} – ${DateUtils.formatShortTurkish(lv.endDate)}</span>
+                ${(lv.priority || 0) > 0 ? renderPriorityBadge(lv.priority) : ""}
+              </div>
+              <button type="button" class="icon-action-btn is-danger delete-leave-btn" data-leave-id="${escapeHtml(lv.id)}" title="Sil" aria-label="Sil">
+                ${ICON_DELETE}
+              </button>
+            </div>
+          `).join("")}
+        </div>
+      `}
+    `;
+
+    this.bindEmployeeSubEvents(container, roleConfig, weeklyOffDays, shiftOffDates, leaveDates);
+  },
+
+  bindEmployeeSubEvents(container, roleConfig, weeklyOffDays, shiftOffDates, leaveDates) {
+    container.querySelectorAll("#shiftModeSelector .segment-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.dataset.shiftMode;
+        DataStore.updateUserSettings({ roleConfig: { ...roleConfig, shiftMode: mode } });
+      });
+    });
+
+    container.querySelectorAll("#weeklyOffChips .weekday-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const dow = Number(btn.dataset.dow);
+        let newWeekly = [...weeklyOffDays];
+        if (newWeekly.includes(dow)) newWeekly = newWeekly.filter((d) => d !== dow);
+        else newWeekly.push(dow);
+        DataStore.updateUserSettings({ roleConfig: { ...roleConfig, weeklyOffDays: newWeekly } });
+      });
+    });
+
+    $("shiftDateAddForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const date = $("shiftDateInput")?.value;
+      const type = $("shiftTypeSelect")?.value || "off";
+      const label = $("shiftLabelInput")?.value.trim() || "";
+      const priority = parseInt($("shiftPrioritySelect")?.value || "0", 10) || 0;
+      if (!date) return;
+      const newShiftDates = [...shiftOffDates, { id: `shift_${Date.now()}`, date, type, label, priority }];
+      DataStore.updateUserSettings({ roleConfig: { ...roleConfig, shiftOffDates: newShiftDates } });
+      Toast.show("Vardiya günü eklendi");
+    });
+
+    container.querySelectorAll(".delete-shift-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.shiftId;
+        const newShiftDates = shiftOffDates.filter((x) => x.id !== id);
+        DataStore.updateUserSettings({ roleConfig: { ...roleConfig, shiftOffDates: newShiftDates } });
+        Toast.show("Vardiya kaydı silindi");
+      });
+    });
+
+    $("leaveAddForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const title = $("leaveTitleInput")?.value.trim();
+      const startDate = $("leaveStartDateInput")?.value;
+      const endDate = $("leaveEndDateInput")?.value;
+      const priority = parseInt($("leavePrioritySelect")?.value || "0", 10) || 0;
+      if (!title || !startDate || !endDate) return;
+      const newLeaves = [...leaveDates, { id: `leave_${Date.now()}`, title, startDate, endDate, priority }];
+      DataStore.updateUserSettings({ roleConfig: { ...roleConfig, leaveDates: newLeaves } });
+      Toast.show("Planlı izin eklendi");
+    });
+
+    container.querySelectorAll(".delete-leave-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.leaveId;
+        const newLeaves = leaveDates.filter((x) => x.id !== id);
+        DataStore.updateUserSettings({ roleConfig: { ...roleConfig, leaveDates: newLeaves } });
+        Toast.show("İzin kaydı silindi");
+      });
+    });
+  },
+};
+
+// ==========================================================================
+// Vision AI View
+// ==========================================================================
+const VisionView = {
+  currentImageDataUrl: null,
+  currentHint: "",
+  extractedItems: [],
+
+  init() {
+    this.bindEvents();
+  },
+
+  bindEvents() {
+    if (document.documentElement.dataset.visionBound === "1") return;
+    document.documentElement.dataset.visionBound = "1";
+
+    const quickVisionBtn = $("quickPlanVisionBtn");
+    const quickFileInput = $("visionFileInput");
+    if (quickVisionBtn && quickFileInput && !quickVisionBtn.dataset.bound) {
+      quickVisionBtn.dataset.bound = "1";
+      quickVisionBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        quickFileInput.click();
+      });
+    }
+
+    const dropZone = $("visionDropZone");
+    if (dropZone && !dropZone.dataset.bound) {
+      dropZone.dataset.bound = "1";
+      dropZone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        dropZone.classList.add("drag-over");
+      });
+      dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drag-over"));
+      dropZone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dropZone.classList.remove("drag-over");
+        const file = e.dataTransfer?.files?.[0];
+        if (file) this.handleFileSelect(file);
+      });
+    }
+
+    if (!document.documentElement.dataset.visionPasteBound) {
+      document.documentElement.dataset.visionPasteBound = "1";
+      document.addEventListener("paste", (e) => {
+        const activeView = document.querySelector(".view.is-active");
+        const isVisionView = activeView?.id === "view-vision";
+        const isQuickPlanFocused = document.activeElement === $("quickPlanInput");
+        if (!isVisionView && !isQuickPlanFocused) return;
+
+        const items = e.clipboardData?.items;
+        if (!items) return;
+
+        for (const item of items) {
+          if (item.type.startsWith("image/")) {
+            e.preventDefault();
+            const file = item.getAsFile();
+            if (file) this.handleFileSelect(file);
+            break;
+          }
+        }
+      });
+    }
+
+    $("visionConfirmCloseBtn")?.addEventListener("click", () => this.hideConfirmCard());
+    $("visionConfirmCancelBtn")?.addEventListener("click", () => this.hideConfirmCard());
+    $("visionConfirmAddBtn")?.addEventListener("click", () => this.addSelectedToCalendar());
+    $("visionErrorRetryBtn")?.addEventListener("click", () => this.resetToUpload());
+  },
+
+  async handleFileSelect(file) {
+    if (!file || !file.type.startsWith("image/")) {
+      Toast.show("Lütfen geçerli bir görsel dosyası seçin");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      Toast.show("Dosya boyutu 10 MB'ı aşıyor. Lütfen daha küçük bir görsel seçin.");
+      return;
+    }
+
+    const activeView = document.querySelector(".view.is-active");
+    if (activeView?.id !== "view-vision") {
+      Router.navigate("vision");
+    }
+
+    this.showLoading("Görsel hazırlanıyor...", "Görsel analiz için optimize ediliyor...");
+    try {
+      this.currentImageDataUrl = await this.compressImage(file);
+      const pageHint = $("visionHintInput")?.value.trim() || "";
+      const quickHint = $("quickPlanInput")?.value.trim() || "";
+      this.currentHint = pageHint || quickHint;
+      await this.analyzeImage();
+    } catch (err) {
+      console.error("[VisionView] Compression error:", err);
+      this.showError("Görsel işlenirken hata oluştu: " + err.message);
+    }
+  },
+
+  compressImage(file) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const maxDim = 1440;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", 0.85));
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error("Görsel yüklenemedi"));
+      };
+      img.src = url;
+    });
+  },
+
+  async analyzeImage() {
+    this.showLoading("Görsel analiz ediliyor...", "NVIDIA Vision AI tarih, kalkış saati ve detayları Türkçe olarak çıkarıyor...");
+    try {
+      const settings = DataStore.getUserSettings();
+      const apiKey = (settings.nvidiaApiKey || "").trim();
+      if (!apiKey) throw new Error("NVIDIA API anahtarı ayarlanmamış. Ayarlar sekmesinden ekleyin.");
+      const todayStr = DateUtils.toLocalDateStr();
+
+      const response = await fetch("/api/ai/vision", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          imageDataUrl: this.currentImageDataUrl,
+          hint: this.currentHint,
+          context: { today: todayStr },
+        }),
+      });
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        throw new Error(err.error || `HTTP ${response.status}`);
+      }
+      const result = await response.json();
+      if (result.fallback && result.errorReason) {
+        throw new Error(result.errorReason);
+      }
+      this.extractedItems = Array.isArray(result.items) ? result.items : [];
+      this.showConfirmCard(result.summary || "Görselden planlar çıkarıldı.");
+    } catch (err) {
+      console.error("[VisionView] Analysis error:", err);
+      this.showError(err.message);
+    }
+  },
+
+  showLoading(title, text) {
+    const uploadCard = $("visionUploadCard");
+    const loadingCard = $("visionLoadingCard");
+    const confirmCard = $("visionConfirmCard");
+    const errorCard = $("visionErrorCard");
+    const loadingTitle = $("visionLoadingTitle") || loadingCard?.querySelector(".vision-loading-title");
+    const loadingText = $("visionLoadingText");
+    uploadCard?.classList.add("is-hidden");
+    confirmCard?.classList.add("is-hidden");
+    errorCard?.classList.add("is-hidden");
+    loadingCard?.classList.remove("is-hidden");
+    if (loadingTitle) loadingTitle.textContent = title;
+    if (loadingText) loadingText.textContent = text || "";
+  },
+
+  showConfirmCard(summary) {
+    const uploadCard = $("visionUploadCard");
+    const loadingCard = $("visionLoadingCard");
+    const confirmCard = $("visionConfirmCard");
+    const errorCard = $("visionErrorCard");
+    const summaryEl = $("visionConfirmSummary");
+    const itemsEl = $("visionConfirmItems");
+    uploadCard?.classList.add("is-hidden");
+    loadingCard?.classList.add("is-hidden");
+    errorCard?.classList.add("is-hidden");
+    confirmCard?.classList.remove("is-hidden");
+
+    if (summaryEl) {
+      summaryEl.innerHTML = "";
+      if (this.currentImageDataUrl) {
+        const img = document.createElement("img");
+        img.src = this.currentImageDataUrl;
+        img.alt = "Yüklenen görsel önizlemesi";
+        img.className = "vision-confirm-preview";
+        summaryEl.appendChild(img);
+      }
+      const txt = document.createElement("div");
+      txt.className = "vision-confirm-summary-text";
+      txt.textContent = summary;
+      summaryEl.appendChild(txt);
+    }
+
+    if (itemsEl) this.renderConfirmItems(itemsEl);
+  },
+
+  renderConfirmItems(container) {
+    container.innerHTML = "";
+    if (!this.extractedItems.length) {
+      container.innerHTML = `<p class="placeholder-text">Görselde takvime eklenebilecek bir plan bulunamadı.</p>`;
+      return;
+    }
+
+    this.extractedItems.forEach((item, idx) => {
+      const priority = Number(item.priority) || 0;
+      const div = document.createElement("div");
+      div.className = "vision-confirm-item";
+
+      div.innerHTML = `
+        <input type="checkbox" class="vision-item-check" data-index="${idx}" checked aria-label="Seç">
+        <div class="vision-confirm-item-content">
+          <div class="vision-confirm-item-title">
+            <input type="text" class="vision-inline-title" data-index="${idx}" value="${escapeHtml(item.title || "Başlıksız")}" aria-label="Başlık" />
+            <span class="vision-confirm-item-type ${item.type === "note" ? "note" : "event"}">${item.type === "note" ? "Not" : "Etkinlik"}</span>
+            <span class="vision-prio-slot" id="visionPrioSlot-${idx}">${renderPriorityBadge(priority)}</span>
+          </div>
+          <div class="vision-confirm-edit-row">
+            <input type="date" class="vision-inline-date" data-index="${idx}" value="${escapeHtml(item.date || "")}" aria-label="Tarih" />
+            <input type="time" class="vision-inline-time" data-index="${idx}" value="${escapeHtml(item.time || "")}" aria-label="Saat" />
+            <select class="vision-confirm-item-priority-select" data-index="${idx}" aria-label="Önem derecesi">
+              <option value="0" ${priority === 0 ? "selected" : ""}>Önem Yok</option>
+              <option value="1" ${priority === 1 ? "selected" : ""}>★ Düşük</option>
+              <option value="2" ${priority === 2 ? "selected" : ""}>★★ Orta</option>
+              <option value="3" ${priority === 3 ? "selected" : ""}>★★★ Kritik</option>
+            </select>
+          </div>
+          ${item.description ? `<p class="vision-confirm-item-desc">${escapeHtml(item.description)}</p>` : ""}
+          <div class="vision-confirm-item-tags" id="visionTags-${idx}"></div>
+        </div>
+      `;
+      container.appendChild(div);
+
+      const tagsEl = $(`visionTags-${idx}`);
+      if (tagsEl && Array.isArray(item.tags)) {
+        item.tags.slice(0, 2).forEach((t) => {
+          const tag = document.createElement("span");
+          tag.className = "vision-confirm-item-tag";
+          tag.textContent = `#${t}`;
+          tagsEl.appendChild(tag);
+        });
+      }
+
+      div.querySelector(".vision-inline-title")?.addEventListener("input", (e) => {
+        this.extractedItems[idx].title = e.target.value;
+      });
+      div.querySelector(".vision-inline-date")?.addEventListener("change", (e) => {
+        this.extractedItems[idx].date = e.target.value;
+      });
+      div.querySelector(".vision-inline-time")?.addEventListener("change", (e) => {
+        this.extractedItems[idx].time = e.target.value;
+      });
+      div.querySelector(".vision-confirm-item-priority-select")?.addEventListener("change", (e) => {
+        const newP = Number(e.target.value) || 0;
+        this.extractedItems[idx].priority = newP;
+        const slot = $(`visionPrioSlot-${idx}`);
+        if (slot) slot.innerHTML = renderPriorityBadge(newP);
+      });
+    });
+
+    if (typeof PastelPicker !== "undefined") {
+      PastelPicker.enhanceInputs(container);
+    }
+  },
+
+  hideConfirmCard() {
+    const confirmCard = $("visionConfirmCard");
+    const uploadCard = $("visionUploadCard");
+    const fi = $("visionFileInput");
+    const fp = $("vision-page-file-input");
+    const hintInput = $("visionHintInput");
+    confirmCard?.classList.add("is-hidden");
+    uploadCard?.classList.remove("is-hidden");
+    if (fi) fi.value = "";
+    if (fp) fp.value = "";
+    if (hintInput) hintInput.value = "";
+    this.extractedItems = [];
+    this.currentImageDataUrl = null;
+    this.currentHint = "";
+  },
+
+  resetToUpload() {
+    const errorCard = $("visionErrorCard");
+    const uploadCard = $("visionUploadCard");
+    const fi = $("visionFileInput");
+    const fp = $("vision-page-file-input");
+    errorCard?.classList.add("is-hidden");
+    uploadCard?.classList.remove("is-hidden");
+    if (fi) fi.value = "";
+    if (fp) fp.value = "";
+    this.currentImageDataUrl = null;
+    this.currentHint = "";
+    this.extractedItems = [];
+  },
+
+  showError(message) {
+    const loadingCard = $("visionLoadingCard");
+    const errorCard = $("visionErrorCard");
+    const errorText = $("visionErrorText");
+    loadingCard?.classList.add("is-hidden");
+    errorCard?.classList.remove("is-hidden");
+    if (errorText) errorText.textContent = message;
+  },
+
+  async addSelectedToCalendar() {
+    const checkboxes = document.querySelectorAll(".vision-item-check:checked");
+    if (!checkboxes.length) {
+      Toast.show("Lütfen en az bir öğe seçin");
+      return;
+    }
+    const selectedIndices = Array.from(checkboxes).map((cb) => Number(cb.dataset.index));
+    const itemsToAdd = selectedIndices.map((i) => this.extractedItems[i]).filter(Boolean);
+    let addedCount = 0;
+    let firstAddedDate = "";
+
+    for (const item of itemsToAdd) {
+      const payload = {
+        type: item.type || "event",
+        title: (item.title || "").trim() || "Görselden Plan",
+        content: item.description || "",
+        date: item.date || "",
+        time: item.time || "",
+        tags: Array.isArray(item.tags) ? item.tags.slice(0, 2) : [],
+        priority: Number(item.priority) || 0,
+        shortLabel: typeof item.shortLabel === "string" ? item.shortLabel : "",
+        source: "vision",
+      };
+      if (!payload.date || !/^\d{4}-\d{2}-\d{2}$/.test(payload.date)) continue;
+      DataStore.createItem(payload);
+      if (!firstAddedDate) firstAddedDate = payload.date;
+      addedCount++;
+    }
+
+    if (addedCount > 0) {
+      Toast.show(`${addedCount} plan takvime eklendi`);
+      this.hideConfirmCard();
+      if (firstAddedDate) CalendarView.focusDate(firstAddedDate);
+      Router.navigate("calendar");
+    } else {
+      Toast.show("Eklenebilecek geçerli tarihli plan bulunamadı");
+    }
+  },
+
+  escapeHtml(str) {
+    return escapeHtml(str);
+  },
+};
+
+// ==========================================================================
+// Komut Paleti & Hızlı Arama (Ctrl+K / ⌘K) + Global Klavye Kısayolları
+// ==========================================================================
+const CommandPalette = {
+  isOpen: false,
+  selectedIndex: 0,
+  currentResults: [],
+
+  init() {
+    const overlay = $("cmdOverlay");
+    const input = $("cmdInput");
+    if (!overlay || !input) return;
+
+    $("cmdPaletteBtn")?.addEventListener("click", () => this.open());
+    $("homeCmdTriggerBtn")?.addEventListener("click", () => this.open());
+    $("sidebarBrandBtn")?.addEventListener("click", () => Router.navigate("home"));
+
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) this.close();
+    });
+
+    input.addEventListener("input", () => {
+      this.selectedIndex = 0;
+      this.render();
+    });
+
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        this.close();
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (this.currentResults.length) {
+          this.selectedIndex = (this.selectedIndex + 1) % this.currentResults.length;
+          this.highlightSelection();
+        }
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (this.currentResults.length) {
+          this.selectedIndex = (this.selectedIndex - 1 + this.currentResults.length) % this.currentResults.length;
+          this.highlightSelection();
+        }
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        const chosen = this.currentResults[this.selectedIndex];
+        if (chosen && typeof chosen.run === "function") {
+          this.close();
+          chosen.run();
+        }
+      }
+    });
+
+    if (!window.__auroraGlobalShortcutsBound) {
+      window.__auroraGlobalShortcutsBound = true;
+      document.addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+          e.preventDefault();
+          if (this.isOpen) this.close();
+          else this.open();
+          return;
+        }
+        if (e.key === "Escape" && this.isOpen) {
+          this.close();
+          return;
+        }
+        if (e.altKey && !e.ctrlKey && !e.metaKey) {
+          const map = { "1": "home", "2": "calendar", "3": "notes", "4": "holidays", "5": "vision", "6": "settings" };
+          if (map[e.key]) {
+            e.preventDefault();
+            Router.navigate(map[e.key]);
+            return;
+          }
+          if (e.key.toLowerCase() === "t") {
+            e.preventDefault();
+            ThemeManager.toggle();
+          }
+        }
+      });
+    }
+  },
+
+  open() {
+    const overlay = $("cmdOverlay");
+    const input = $("cmdInput");
+    if (!overlay || !input) return;
+    this.isOpen = true;
+    this.selectedIndex = 0;
+    overlay.classList.remove("is-hidden");
+    input.value = "";
+    this.render();
+    requestAnimationFrame(() => input.focus());
+  },
+
+  close() {
+    const overlay = $("cmdOverlay");
+    if (!overlay) return;
+    this.isOpen = false;
+    overlay.classList.add("is-hidden");
+  },
+
+  _buildCommands() {
+    return [
+      { kind: "Sayfa", title: "Ana Sayfa", meta: "Alt+1", run: () => Router.navigate("home") },
+      { kind: "Sayfa", title: "Takvim", meta: "Alt+2", run: () => Router.navigate("calendar") },
+      { kind: "Sayfa", title: "Notlar", meta: "Alt+3", run: () => Router.navigate("notes") },
+      { kind: "Sayfa", title: "Tatil & Mola Fırsatları", meta: "Alt+4", run: () => Router.navigate("holidays") },
+      { kind: "Sayfa", title: "Görsel AI", meta: "Alt+5", run: () => Router.navigate("vision") },
+      { kind: "Sayfa", title: "Ayarlar", meta: "Alt+6", run: () => Router.navigate("settings") },
+      { kind: "Komut", title: "Açık / Koyu Tema Değiştir", meta: "Alt+T", run: () => ThemeManager.toggle() },
+      { kind: "Komut", title: "Yeni Not Oluştur", meta: "Notlar", run: () => { Router.navigate("notes"); NotesView.resetEditor(); $("noteTitleInput")?.focus(); } },
+      { kind: "Komut", title: "Takvimi .ics Olarak Dışa Aktar", meta: "İndir", run: () => { window.location.href = "/api/export/ics"; Toast.show("Takvim (.ics) indiriliyor"); } },
+      { kind: "Komut", title: "JSON Yedek İndir", meta: "Yedek", run: () => { window.location.href = "/api/export"; Toast.show("JSON yedek indiriliyor"); } },
+    ];
+  },
+
+  render() {
+    const listEl = $("cmdList");
+    const input = $("cmdInput");
+    if (!listEl) return;
+
+    const q = DateTimeParser.normalize((input?.value || "").trim());
+    const commands = this._buildCommands();
+
+    const itemEntries = DataStore.getAllItems().map((it) => ({
+      kind: it.type === "event" ? "Etkinlik" : "Not",
+      title: it.title,
+      meta: it.date ? `${DateUtils.formatFriendlyTurkish(it.date)}${it.time ? " • " + it.time : ""}` : "Tarihsiz",
+      completed: Boolean(it.completed),
+      searchHay: DateTimeParser.normalize(`${it.title} ${it.content} ${it.tags.join(" ")} ${it.date}`),
+      run: () => {
+        if (it.date) {
+          CalendarView.focusDate(it.date);
+          Router.navigate("calendar");
+        } else {
+          Router.navigate("notes");
+          NotesView.loadForEdit(it.id);
+        }
+      },
+    }));
+
+    let results = [];
+    if (!q) {
+      results = [...commands.slice(0, 6), ...itemEntries.slice(0, 6)];
+    } else {
+      const matchedItems = itemEntries.filter((x) => x.searchHay.includes(q)).slice(0, 8);
+      const matchedCmds = commands.filter((c) => DateTimeParser.normalize(`${c.title} ${c.kind} ${c.meta}`).includes(q));
+      results = [...matchedItems, ...matchedCmds];
+    }
+
+    this.currentResults = results;
+    if (this.selectedIndex >= results.length) this.selectedIndex = 0;
+
+    listEl.innerHTML = "";
+    if (!results.length) {
+      listEl.innerHTML = `<div class="cmd-empty">Eşleşen kayıt veya komut bulunamadı.</div>`;
+      return;
+    }
+
+    results.forEach((entry, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "cmd-item" + (idx === this.selectedIndex ? " is-selected" : "") + (entry.completed ? " is-completed" : "");
+      btn.innerHTML = `
+        <span class="cmd-item-left">
+          <span class="cmd-kind-pill">${escapeHtml(entry.kind)}</span>
+          <span class="cmd-item-title">${escapeHtml(entry.title)}</span>
+        </span>
+        <span class="cmd-item-meta">${escapeHtml(entry.meta)}</span>
+      `;
+      btn.addEventListener("mouseenter", () => {
+        this.selectedIndex = idx;
+        this.highlightSelection();
+      });
+      btn.addEventListener("click", () => {
+        this.close();
+        entry.run();
+      });
+      listEl.appendChild(btn);
+    });
+  },
+
+  highlightSelection() {
+    const listEl = $("cmdList");
+    if (!listEl) return;
+    listEl.querySelectorAll(".cmd-item").forEach((el, idx) => {
+      el.classList.toggle("is-selected", idx === this.selectedIndex);
+    });
+  },
+};
+
+document.addEventListener("DOMContentLoaded", () => {
+  const safeInit = (name, fn) => {
+    try {
+      fn();
+    } catch (e) {
+      console.error(`[INIT ERROR] ${name}:`, e);
+    }
+  };
+
+  safeInit("PerfManager", () => PerfManager.init());
+  safeInit("DataStore", () => DataStore.init());
+  safeInit("ThemeManager", () => ThemeManager.apply(DataStore.getUserSettings().theme));
+  safeInit("Router", () => Router.init());
+  safeInit("HomeView", () => HomeView.init());
+  safeInit("NotesView", () => NotesView.init());
+  safeInit("CalendarView", () => CalendarView.init());
+  safeInit("SettingsView", () => SettingsView.init());
+  safeInit("ClockManager", () => ClockManager.start());
+  safeInit("VisionView", () => VisionView.init());
+  safeInit("CommandPalette", () => CommandPalette.init());
+
+  $("themeToggleBtn")?.addEventListener("click", () => ThemeManager.toggle());
+
+  DataStore.subscribe((_, type, changedKeys) => {
+    if (type === "items") {
+      ViewScheduler.markDirty("home", "notes", "calendar");
+    } else if (type === "settings") {
+      const keys = Array.isArray(changedKeys) ? changedKeys : null;
+      const roleChanged = !keys || keys.includes("role") || keys.includes("roleConfig");
+      const nameChanged = !keys || keys.includes("name");
+      if (nameChanged) ClockManager.render(Router.currentView === "home");
+      if (roleChanged) {
+        HomeView.renderRoleBadge();
+        ViewScheduler.markDirty("settings", "calendar", "holidays");
+      }
+    }
+  });
+});

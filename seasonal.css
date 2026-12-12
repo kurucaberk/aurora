@@ -1,0 +1,870 @@
+/* ==========================================================================
+   AURORA — SÜREKLİ KUZEY IŞIKLARI, KIŞ ATMOSFERİ & AI SOHBET MASKOTU
+   ========================================================================== */
+
+/* --- 1. Sürekli & Hafif Dinamik Kuzey Işıkları Perdesi (Üst Kenara Sıfır Boşluk) --- */
+#seasonalAuroraTopGlow {
+  position: fixed;
+  top: -54px;
+  left: -10%;
+  right: -10%;
+  height: 410px;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.74;
+  contain: layout style paint;
+  transition: opacity 0.4s ease;
+  background:
+    radial-gradient(ellipse 46% 62% at 18% 12%, rgba(45, 212, 191, 0.2), transparent 72%),
+    radial-gradient(ellipse 54% 66% at 52% 8%, rgba(139, 92, 246, 0.2), transparent 74%),
+    radial-gradient(ellipse 44% 58% at 84% 14%, rgba(56, 189, 248, 0.19), transparent 72%);
+  animation: auroraBaseSway 22s ease-in-out infinite alternate;
+}
+
+#seasonalAuroraTopGlow::before,
+#seasonalAuroraTopGlow::after {
+  content: "";
+  position: absolute;
+  inset: -16px 0 0 0;
+  pointer-events: none;
+}
+
+#seasonalAuroraTopGlow::before {
+  background:
+    radial-gradient(ellipse 36% 56% at 28% 10%, rgba(52, 211, 153, 0.2), transparent 70%),
+    radial-gradient(ellipse 34% 52% at 72% 14%, rgba(56, 189, 248, 0.18), transparent 72%);
+  animation: auroraRibbonA 16s ease-in-out infinite alternate;
+}
+
+#seasonalAuroraTopGlow::after {
+  background:
+    radial-gradient(ellipse 40% 54% at 62% 10%, rgba(168, 85, 247, 0.19), transparent 70%),
+    radial-gradient(ellipse 32% 48% at 16% 16%, rgba(94, 234, 212, 0.16), transparent 72%);
+  animation: auroraRibbonB 20s ease-in-out infinite alternate;
+}
+
+body.season-newyear #seasonalAuroraTopGlow {
+  opacity: 0.96;
+}
+
+:root:not([data-theme="dark"]) #seasonalAuroraTopGlow {
+  opacity: 0.56;
+  background:
+    radial-gradient(ellipse 46% 62% at 18% 12%, rgba(20, 184, 166, 0.15), transparent 72%),
+    radial-gradient(ellipse 54% 66% at 52% 8%, rgba(142, 132, 216, 0.17), transparent 74%),
+    radial-gradient(ellipse 44% 58% at 84% 14%, rgba(56, 189, 248, 0.16), transparent 72%);
+}
+
+:root:not([data-theme="dark"]) body.season-newyear #seasonalAuroraTopGlow {
+  opacity: 0.74;
+}
+
+@keyframes auroraBaseSway {
+  0% { transform: translate3d(-2%, 0, 0); }
+  100% { transform: translate3d(2%, 4px, 0); }
+}
+
+@keyframes auroraRibbonA {
+  0% { opacity: 0.48; transform: translate3d(-3%, 0, 0); }
+  100% { opacity: 0.88; transform: translate3d(3%, 6px, 0); }
+}
+
+@keyframes auroraRibbonB {
+  0% { opacity: 0.84; transform: translate3d(3%, 4px, 0); }
+  100% { opacity: 0.46; transform: translate3d(-3%, 0, 0); }
+}
+
+/* Koyu temada (kış sezonu) üst gökyüzünde zarif kutup yıldızları */
+#seasonalStarfield {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 220px;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  background-image:
+    radial-gradient(1.3px 1.3px at 11% 24%, rgba(224, 242, 254, 0.7), transparent),
+    radial-gradient(1.1px 1.1px at 22% 52%, rgba(196, 181, 253, 0.6), transparent),
+    radial-gradient(1.6px 1.6px at 36% 18%, rgba(255, 255, 255, 0.78), transparent),
+    radial-gradient(1.1px 1.1px at 49% 40%, rgba(165, 243, 252, 0.62), transparent),
+    radial-gradient(1.5px 1.5px at 63% 20%, rgba(255, 255, 255, 0.72), transparent),
+    radial-gradient(1.2px 1.2px at 76% 48%, rgba(196, 181, 253, 0.65), transparent),
+    radial-gradient(1.5px 1.5px at 88% 26%, rgba(224, 242, 254, 0.75), transparent),
+    radial-gradient(1px 1px at 94% 62%, rgba(255, 255, 255, 0.5), transparent);
+  animation: auroraStarsTwinkle 6.5s ease-in-out infinite alternate;
+}
+
+[data-theme="dark"] #seasonalStarfield {
+  opacity: 0.85;
+}
+
+@keyframes auroraStarsTwinkle {
+  0% { opacity: 0.45; }
+  100% { opacity: 0.92; }
+}
+
+#seasonalSnowCanvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.88;
+}
+
+:root:not([data-theme="dark"]) #seasonalSnowCanvas {
+  opacity: 0.66;
+}
+
+/* --- 2. Sol Menü Tam Boy Dolgun Çam Çelengi (GPU-dostu) --- */
+body.season-newyear .sidebar {
+  overflow: visible;
+}
+
+.seasonal-sidebar-garland {
+  position: absolute;
+  top: 0;
+  right: -28px;
+  bottom: 0;
+  width: 56px;
+  pointer-events: none;
+  z-index: 60;
+  overflow: visible;
+  contain: layout style;
+}
+
+.seasonal-sidebar-garland svg,
+.seasonal-sidebar-garland canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.seasonal-led {
+  animation: auroraLedTwinkle 3.6s ease-in-out infinite;
+}
+
+.seasonal-led.led-2 { animation-delay: 0.75s; }
+.seasonal-led.led-3 { animation-delay: 1.5s; }
+.seasonal-led.led-4 { animation-delay: 2.25s; }
+.seasonal-led.led-5 { animation-delay: 3s; }
+
+@keyframes auroraLedTwinkle {
+  0%, 100% { opacity: 0.48; }
+  50% { opacity: 1; }
+}
+
+/* --- 3. Kartlarda Buzlu Kristal Kenar & Sabit Doğal Kar Birikintisi --- */
+body.season-newyear .plan-bubble,
+body.season-newyear .summary-card,
+body.season-newyear .ai-daily-card,
+body.season-newyear .calendar-board,
+body.season-newyear .day-detail-panel,
+body.season-newyear .note-editor-card,
+body.season-newyear .note-card,
+body.season-newyear .holiday-card,
+body.season-newyear .settings-card {
+  position: relative;
+  border-color: rgba(168, 212, 245, 0.24);
+  background-image:
+    radial-gradient(ellipse 46% 24px at 18% 0%, rgba(186, 230, 253, 0.13), transparent 72%),
+    radial-gradient(ellipse 38% 20px at 82% 0%, rgba(196, 181, 253, 0.1), transparent 72%);
+  background-repeat: no-repeat;
+}
+
+body.season-newyear .ai-daily-card {
+  overflow: visible;
+}
+
+:root:not([data-theme="dark"]) body.season-newyear .plan-bubble,
+:root:not([data-theme="dark"]) body.season-newyear .summary-card,
+:root:not([data-theme="dark"]) body.season-newyear .ai-daily-card,
+:root:not([data-theme="dark"]) body.season-newyear .calendar-board,
+:root:not([data-theme="dark"]) body.season-newyear .day-detail-panel,
+:root:not([data-theme="dark"]) body.season-newyear .note-editor-card,
+:root:not([data-theme="dark"]) body.season-newyear .note-card,
+:root:not([data-theme="dark"]) body.season-newyear .holiday-card,
+:root:not([data-theme="dark"]) body.season-newyear .settings-card {
+  border-color: rgba(125, 178, 224, 0.34);
+  background-image:
+    radial-gradient(ellipse 46% 26px at 16% 0%, rgba(186, 230, 253, 0.24), transparent 74%),
+    radial-gradient(ellipse 36% 22px at 84% 0%, rgba(221, 214, 254, 0.2), transparent 74%);
+  background-repeat: no-repeat;
+}
+
+.seasonal-snow-cap {
+  position: absolute;
+  top: -5px;
+  left: 14px;
+  right: 14px;
+  height: 17px;
+  pointer-events: none;
+  z-index: 4;
+  overflow: visible;
+}
+
+.seasonal-snow-cap svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.snow-cap-shadow { fill: rgba(15, 23, 42, 0.28); }
+.snow-cap-base { fill: #DCEEFB; }
+.snow-cap-body { fill: #F2F9FF; }
+.snow-cap-crest { fill: #FFFFFF; opacity: 0.94; }
+.snow-cap-speck { fill: rgba(224, 242, 254, 0.72); }
+
+:root:not([data-theme="dark"]) .snow-cap-shadow { fill: rgba(56, 118, 172, 0.16); }
+:root:not([data-theme="dark"]) .snow-cap-base { fill: #E4F2FC; }
+:root:not([data-theme="dark"]) .snow-cap-body { fill: #F7FBFF; }
+:root:not([data-theme="dark"]) .snow-cap-crest { fill: #FFFFFF; opacity: 0.98; }
+:root:not([data-theme="dark"]) .snow-cap-speck { fill: rgba(186, 230, 253, 0.85); }
+
+/* --- 4. Takvim Kutucukları — Kar Serpintisi & GPU Smooth Hover Katmanı --- */
+body.season-newyear .cal-day-cell {
+  border-color: rgba(165, 210, 245, 0.11);
+}
+
+body.season-newyear .cal-day-cell:not(.is-today):not(.is-past):nth-child(3n + 1) {
+  background-image: radial-gradient(ellipse 30px 4.5px at 26% 0%, rgba(236, 248, 255, 0.32), transparent 74%);
+  background-repeat: no-repeat;
+}
+
+body.season-newyear .cal-day-cell:not(.is-today):not(.is-past):nth-child(3n + 2) {
+  background-image: radial-gradient(ellipse 24px 4.5px at 68% 0%, rgba(236, 248, 255, 0.28), transparent 74%);
+  background-repeat: no-repeat;
+}
+
+body.season-newyear .cal-day-cell:not(.is-today):not(.is-past):nth-child(3n) {
+  background-image: radial-gradient(ellipse 32px 4.5px at 46% 0%, rgba(236, 248, 255, 0.26), transparent 74%);
+  background-repeat: no-repeat;
+}
+
+:root:not([data-theme="dark"]) body.season-newyear .cal-day-cell:not(.is-today):not(.is-past):nth-child(3n + 1),
+:root:not([data-theme="dark"]) body.season-newyear .cal-day-cell:not(.is-today):not(.is-past):nth-child(3n + 2),
+:root:not([data-theme="dark"]) body.season-newyear .cal-day-cell:not(.is-today):not(.is-past):nth-child(3n) {
+  background-image: radial-gradient(ellipse 28px 5px at 32% 0%, rgba(186, 230, 253, 0.52), transparent 75%);
+  background-repeat: no-repeat;
+}
+
+body.season-newyear .cal-day-cell[data-date$="-12-31"],
+body.season-newyear .cal-day-cell[data-date$="-01-01"] {
+  border-color: rgba(251, 191, 36, 0.48);
+  background-image: linear-gradient(155deg, rgba(251, 191, 36, 0.14), rgba(142, 132, 216, 0.1) 60%, transparent);
+}
+
+body.season-newyear .cal-day-cell[data-date$="-12-31"]::after,
+body.season-newyear .cal-day-cell[data-date$="-01-01"]::after {
+  content: "❄";
+  position: absolute;
+  bottom: 4px;
+  right: 5px;
+  font-size: 9.5px;
+  line-height: 1;
+  color: rgba(224, 242, 254, 0.72);
+  pointer-events: none;
+}
+
+:root:not([data-theme="dark"]) body.season-newyear .cal-day-cell[data-date$="-12-31"]::after,
+:root:not([data-theme="dark"]) body.season-newyear .cal-day-cell[data-date$="-01-01"]::after {
+  color: rgba(2, 132, 199, 0.62);
+}
+
+/* Kış temasında buz mavisi hafif opacity hover katmanı */
+body.season-newyear .cal-hover-glow {
+  background-color: rgba(56, 189, 248, 0.13);
+  border-color: rgba(125, 211, 252, 0.85);
+}
+
+:root:not([data-theme="dark"]) body.season-newyear .cal-hover-glow {
+  background-color: rgba(14, 165, 233, 0.1);
+  border-color: rgba(2, 132, 199, 0.72);
+}
+
+body.season-newyear .note-card:hover,
+body.season-newyear .holiday-card:hover {
+  border-color: rgba(165, 214, 252, 0.65);
+  box-shadow: var(--shadow-md);
+}
+
+/* --- 5. Sağ Alt Etkileşimli Maskot (Kar Küresinde Kardan Adam ↔ Aurora Yıldızı) --- */
+.aurora-mascot-wrap {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 460;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.aurora-mascot-bubble {
+  max-width: 230px;
+  padding: 7px 12px;
+  border-radius: 14px 14px 4px 14px;
+  background-color: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  opacity: 0;
+  transform: translateY(6px) scale(0.95);
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  white-space: normal;
+}
+
+.aurora-mascot-wrap:hover .aurora-mascot-bubble,
+.aurora-mascot-wrap.show-greeting .aurora-mascot-bubble {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.aurora-mascot-wrap.is-chat-open .aurora-mascot-bubble {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.aurora-mascot-btn {
+  width: 66px;
+  height: 66px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 30% 25%, rgba(179, 170, 238, 0.24), var(--surface) 76%);
+  border: 1.5px solid var(--border);
+  box-shadow: 0 10px 28px rgba(15, 20, 36, 0.26);
+  cursor: pointer;
+  pointer-events: auto;
+  padding: 0;
+  position: relative;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+body.season-newyear .aurora-mascot-btn {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.aurora-mascot-btn:hover {
+  transform: translateY(-3px) scale(1.05);
+  border-color: var(--accent);
+  box-shadow: 0 14px 32px rgba(142, 132, 216, 0.3);
+}
+
+body.season-newyear .aurora-mascot-btn:hover {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+body.season-newyear .aurora-mascot-btn:hover .snowglobe-svg {
+  animation: globeGentleShake 0.65s ease-in-out;
+  filter: drop-shadow(0 10px 22px rgba(56, 189, 248, 0.34));
+}
+
+@keyframes globeGentleShake {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-4deg); }
+  55% { transform: rotate(4deg); }
+  80% { transform: rotate(-1.5deg); }
+}
+
+.aurora-mascot-btn:active {
+  transform: translateY(0) scale(0.96);
+}
+
+.aurora-mascot-btn.is-hopping {
+  animation: mascotHop 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes mascotHop {
+  0% { transform: translateY(0) scale(1); }
+  40% { transform: translateY(-7px) scale(1.06); }
+  75% { transform: translateY(1px) scale(0.97); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+.snowglobe-svg {
+  width: 66px;
+  height: 66px;
+  overflow: visible;
+  filter: drop-shadow(0 8px 18px rgba(10, 14, 28, 0.34));
+  transition: filter 0.22s ease;
+}
+
+.snowman-hat {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.snowman-arm-right {
+  transform-box: fill-box;
+  transform-origin: left center;
+  transition: transform 0.28s ease;
+}
+
+.aurora-mascot-btn:hover .snowman-hat {
+  transform: translateY(-3px) rotate(-10deg);
+}
+
+.aurora-mascot-btn:hover .snowman-arm-right {
+  animation: snowmanWave 0.65s ease-in-out infinite;
+}
+
+@keyframes snowmanWave {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-20deg); }
+}
+
+.globe-flake {
+  animation: globeFlakeFall 4.2s linear infinite;
+}
+
+.globe-flake.gf-2 { animation-delay: -0.9s; animation-duration: 3.6s; }
+.globe-flake.gf-3 { animation-delay: -1.8s; animation-duration: 4.8s; }
+.globe-flake.gf-4 { animation-delay: -2.6s; animation-duration: 3.9s; }
+.globe-flake.gf-5 { animation-delay: -3.2s; animation-duration: 4.5s; }
+.globe-flake.gf-6 { animation-delay: -1.3s; animation-duration: 3.4s; }
+
+.aurora-mascot-btn:hover .globe-flake {
+  animation-duration: 1.4s;
+}
+
+@keyframes globeFlakeFall {
+  0% { transform: translate(0, -14px); opacity: 0; }
+  20% { opacity: 0.92; }
+  80% { opacity: 0.85; }
+  100% { transform: translate(4px, 28px); opacity: 0; }
+}
+
+.aurora-star-svg {
+  width: 44px;
+  height: 44px;
+  overflow: visible;
+}
+
+.aurora-star-core {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.aurora-star-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: auroraOrbit 11s linear infinite;
+}
+
+.aurora-mascot-btn:hover .aurora-star-core {
+  transform: rotate(22deg) scale(1.08);
+}
+
+@keyframes auroraOrbit {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* --- 6. Aurora AI Sohbet Penceresi --- */
+.aurora-chat-panel {
+  position: fixed;
+  right: 22px;
+  bottom: 98px;
+  width: 376px;
+  max-width: calc(100vw - 28px);
+  height: 500px;
+  max-height: calc(100vh - 126px);
+  z-index: 465;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 22px 54px rgba(15, 17, 28, 0.34);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: viewFadeIn 0.18s ease;
+}
+
+.aurora-chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 15px;
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(135deg, var(--accent-soft), transparent 70%);
+}
+
+.aurora-chat-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.aurora-chat-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.aurora-chat-title-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.aurora-chat-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.2;
+}
+
+.aurora-chat-subtitle {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.aurora-chat-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.aurora-chat-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.aurora-chat-msg {
+  max-width: 88%;
+  padding: 10px 13px;
+  border-radius: 14px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.aurora-chat-msg.is-user {
+  align-self: flex-end;
+  background-color: var(--accent);
+  color: #FFFFFF;
+  border-bottom-right-radius: 4px;
+}
+
+[data-theme="dark"] .aurora-chat-msg.is-user {
+  color: #1A1B22;
+  font-weight: 500;
+}
+
+.aurora-chat-msg.is-assistant {
+  align-self: flex-start;
+  background-color: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-bottom-left-radius: 4px;
+}
+
+.aurora-chat-msg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.aurora-chat-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  background-color: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, opacity 0.14s ease;
+}
+
+.aurora-chat-action-btn:hover {
+  background-color: var(--accent-soft-hover);
+}
+
+.aurora-chat-action-btn.is-primary {
+  background-color: var(--accent);
+  color: #FFFFFF;
+}
+
+[data-theme="dark"] .aurora-chat-action-btn.is-primary {
+  color: #1A1B22;
+}
+
+.aurora-chat-action-btn.is-primary:hover {
+  opacity: 0.9;
+  background-color: var(--accent);
+}
+
+.aurora-chat-action-btn.is-danger {
+  background-color: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid rgba(217, 115, 115, 0.35);
+}
+
+.aurora-chat-action-btn.is-danger:hover {
+  background-color: rgba(217, 115, 115, 0.24);
+}
+
+.aurora-chat-action-btn.is-danger-solid {
+  background-color: var(--danger);
+  color: #FFFFFF;
+}
+
+[data-theme="dark"] .aurora-chat-action-btn.is-danger-solid {
+  color: #1A1B22;
+}
+
+.aurora-chat-action-btn.is-danger-solid:hover {
+  opacity: 0.9;
+}
+
+.aurora-chat-action-btn.is-done {
+  background-color: var(--secondary-soft);
+  color: var(--secondary);
+  border-color: transparent;
+  cursor: default;
+}
+
+.aurora-chat-starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 14px 10px;
+}
+
+.aurora-chat-starter-chip {
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background-color: var(--bg);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+
+.aurora-chat-starter-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background-color: var(--accent-soft);
+}
+
+.aurora-chat-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  background-color: var(--surface);
+}
+
+.aurora-chat-input {
+  flex: 1;
+  min-height: 38px;
+  max-height: 96px;
+  resize: none;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background-color: var(--bg);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.45;
+  outline: none;
+}
+
+.aurora-chat-input:focus {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-focus);
+}
+
+.aurora-chat-send-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background-color: var(--accent);
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+[data-theme="dark"] .aurora-chat-send-btn {
+  color: #1A1B22;
+}
+
+.aurora-chat-send-btn:hover {
+  opacity: 0.92;
+}
+
+.aurora-chat-send-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.aurora-typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 2px;
+}
+
+.aurora-typing-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--accent);
+  opacity: 0.4;
+  animation: auroraTyping 1.1s infinite ease-in-out;
+}
+
+.aurora-typing-dots span:nth-child(2) { animation-delay: 0.18s; }
+.aurora-typing-dots span:nth-child(3) { animation-delay: 0.36s; }
+
+@keyframes auroraTyping {
+  0%, 80%, 100% { opacity: 0.3; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-3px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #seasonalAuroraTopGlow,
+  #seasonalAuroraTopGlow::before,
+  #seasonalAuroraTopGlow::after,
+  #seasonalStarfield,
+  .seasonal-led,
+  .globe-flake,
+  .aurora-star-ring {
+    animation: none !important;
+  }
+}
+
+@media (max-width: 768px) {
+  #seasonalAuroraTopGlow {
+    left: 0;
+    right: 0;
+  }
+
+  .seasonal-sidebar-garland {
+    display: block;
+    top: -13px;
+    left: 0;
+    right: 0;
+    bottom: auto;
+    width: 100%;
+    max-width: 100%;
+    height: 24px;
+    z-index: 60;
+    overflow: hidden;
+  }
+
+  .seasonal-sidebar-garland svg,
+  .seasonal-sidebar-garland canvas {
+    width: 100%;
+    max-width: 100%;
+    height: 100%;
+  }
+
+  body.season-newyear .cal-day-cell[data-date$="-12-31"]::after,
+  body.season-newyear .cal-day-cell[data-date$="-01-01"]::after {
+    font-size: 7px;
+    bottom: 2px;
+    right: 3px;
+  }
+
+  .aurora-mascot-wrap {
+    right: 14px;
+    bottom: calc(var(--mobile-bar-height) + 20px);
+  }
+
+  .aurora-mascot-btn {
+    width: 56px;
+    height: 56px;
+  }
+
+  .snowglobe-svg {
+    width: 56px;
+    height: 56px;
+  }
+
+  .aurora-chat-panel {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    bottom: calc(var(--mobile-bar-height) + 80px);
+    height: 430px;
+  }
+}
+
+/* ==========================================================================
+   Adaptif Performans & Sekme Geçiş Koruması (GPU Yok / Düşük Güçlü PC)
+   ========================================================================== */
+html.is-switching-view #seasonalAuroraTopGlow,
+html.is-switching-view #seasonalAuroraTopGlow::before,
+html.is-switching-view #seasonalAuroraTopGlow::after,
+html.is-switching-view #seasonalStarfield,
+html.is-switching-view .seasonal-led,
+html.is-switching-view .globe-flake,
+html.is-switching-view .aurora-star-ring {
+  animation-play-state: paused !important;
+}
+
+html.perf-lite #seasonalAuroraTopGlow,
+html.perf-lite #seasonalStarfield,
+html.perf-lite .seasonal-led,
+html.perf-lite .globe-flake,
+html.perf-lite .aurora-star-ring {
+  animation: none !important;
+}
+
+html.perf-lite #seasonalAuroraTopGlow::before,
+html.perf-lite #seasonalAuroraTopGlow::after {
+  display: none !important;
+}
+
+html.perf-lite .snowglobe-svg,
+html.perf-lite body.season-newyear .aurora-mascot-btn:hover .snowglobe-svg {
+  filter: none !important;
+  transition: none !important;
+}
+
+html.perf-lite .aurora-chat-panel {
+  animation: none !important;
+}

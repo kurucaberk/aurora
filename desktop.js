@@ -2101,6 +2101,56 @@
     });
   }
 
+  function showStartupUpdateBanner(info) {
+    if (!info || !info.ok || !info.hasUpdate || !info.downloadUrl) return;
+    document.getElementById("auroraUpdateBanner")?.remove();
+
+    const banner = document.createElement("div");
+    banner.id = "auroraUpdateBanner";
+    banner.className = "aurora-clip-banner";
+    banner.innerHTML = `
+      <span class="clip-banner-text"><strong>Yeni sürüm hazır:</strong> Aurora v${esc(info.latestVersion)} (mevcut: v${esc(info.currentVersion)})</span>
+      <button type="button" class="btn-primary" id="updNowBannerBtn" style="padding:5px 12px;font-size:12px;white-space:nowrap;">⬇ Güncelle</button>
+      <button type="button" class="icon-action-btn" id="updLaterBannerBtn" aria-label="Sonra">✕</button>
+    `;
+    document.body.appendChild(banner);
+
+    document.getElementById("updLaterBannerBtn")?.addEventListener("click", () => banner.remove());
+    const btn = document.getElementById("updNowBannerBtn");
+    btn?.addEventListener("click", async () => {
+      const api = getApi();
+      if (!api || !api.apply_update) return;
+      btn.disabled = true;
+      btn.textContent = "İndiriliyor...";
+      showToast("Yeni sürüm indiriliyor ve SHA-256 doğrulanıyor...");
+      const res = await api.apply_update(info.downloadUrl, info.assetName);
+      if (res && res.ok) {
+        btn.textContent = res.restarting ? "Yeniden başlatılıyor..." : "İndirildi ✓";
+        showToast(res.message || "Güncelleme uygulanıyor...");
+      } else {
+        btn.disabled = false;
+        btn.textContent = "⬇ Güncelle";
+        showToast((res && res.error) || "Güncelleme uygulanamadı");
+      }
+    });
+  }
+
+  function scheduleStartupUpdateCheck() {
+    if (window.__auroraAutoUpdateChecked) return;
+    window.__auroraAutoUpdateChecked = true;
+    setTimeout(async () => {
+      const api = getApi();
+      if (!api || typeof api.check_for_updates !== "function") return;
+      if (!_status.githubRepo) return;
+      try {
+        const info = await api.check_for_updates(_status.githubRepo);
+        if (info && info.ok && info.hasUpdate && info.downloadUrl) {
+          showStartupUpdateBanner(info);
+        }
+      } catch (_) {}
+    }, 3500);
+  }
+
   async function syncInitialStatus() {
     const api = getApi();
     if (!api || _apiReady) return;
@@ -2113,6 +2163,7 @@
     } catch (_) {
     } finally {
       revealWindowPainted();
+      scheduleStartupUpdateCheck();
     }
   }
 

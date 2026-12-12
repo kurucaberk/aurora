@@ -53,7 +53,7 @@ else:
 
 import server
 
-APP_VERSION = "2.4.2"
+APP_VERSION = "2.4.4"
 # GitHub deposu varsayılanı: yeni sürüm yayınlandığında tüm kurulumlar buradan güncellenir.
 DEFAULT_GITHUB_REPO = "kurucaberk/aurora"
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -1385,58 +1385,70 @@ class AuroraDesktopApp:
                 "message": f"Geliştirme modundasınız; yeni sürüm {dev_target.name} olarak indirildi. Paketlenmiş Aurora.exe'de otomatik uygulanır.",
             }
 
-        # Paketlenmiş Aurora.exe -> arka plan güncelleyici .bat ile yer değiştir ve yeniden başlat
+        # Paketlenmiş Aurora.exe -> gizli PowerShell güncelleyici ile yer değiştir ve yeniden başlat
         target_exe = Path(sys.executable).resolve()
         backup_exe = update_dir / "Aurora_prev.exe.bak"
-        bat_path = update_dir / "apply_update.bat"
+        ps1_path = update_dir / "apply_update.ps1"
         pid = os.getpid()
 
-        bat_script = (
-            "@echo off\r\n"
-            "chcp 65001 >nul\r\n"
-            f'set "PID={pid}"\r\n'
-            f'set "SRC={new_exe_path}"\r\n'
-            f'set "DST={target_exe}"\r\n'
-            f'set "BAK={backup_exe}"\r\n'
-            f'set "UPDDIR={update_dir}"\r\n'
-            ":waitloop\r\n"
-            'tasklist /FI "PID eq %PID%" 2>nul | find "%PID%" >nul\r\n'
-            "if not errorlevel 1 (\r\n"
-            "    timeout /t 1 /nobreak >nul\r\n"
-            "    goto waitloop\r\n"
-            ")\r\n"
-            "timeout /t 1 /nobreak >nul\r\n"
-            "set /a TRIES=0\r\n"
-            ":copyloop\r\n"
-            'if exist "%DST%" copy /Y "%DST%" "%BAK%" >nul 2>&1\r\n'
-            'move /Y "%SRC%" "%DST%" >nul 2>&1\r\n'
-            "if errorlevel 1 (\r\n"
-            "    set /a TRIES+=1\r\n"
-            "    if %TRIES% LSS 15 (\r\n"
-            "        timeout /t 1 /nobreak >nul\r\n"
-            "        goto copyloop\r\n"
-            "    )\r\n"
-            '    if exist "%BAK%" copy /Y "%BAK%" "%DST%" >nul 2>&1\r\n'
-            "    exit /b 1\r\n"
-            ")\r\n"
-            'if exist "%BAK%" del /f /q "%BAK%" >nul 2>&1\r\n'
-            'start "" "%DST%"\r\n'
-            "ping 127.0.0.1 -n 3 >nul\r\n"
-            'rmdir /s /q "%UPDDIR%" >nul 2>&1\r\n'
-            "exit\r\n"
-        )
-        bat_path.write_text(bat_script, encoding="utf-8")
+        def _ps_quote(val: str) -> str:
+            return "'" + str(val).replace("'", "''") + "'"
 
-        creation_flags = 0x08000000 | 0x00000008  # CREATE_NO_WINDOW | DETACHED_PROCESS
+        ps1_script = (
+            "$ErrorActionPreference = 'SilentlyContinue'\n"
+            f"$pidToWait = {pid}\n"
+            f"$src = {_ps_quote(str(new_exe_path))}\n"
+            f"$dst = {_ps_quote(str(target_exe))}\n"
+            f"$bak = {_ps_quote(str(backup_exe))}\n"
+            f"$updDir = {_ps_quote(str(update_dir))}\n"
+            "try { Wait-Process -Id $pidToWait -Timeout 10 -ErrorAction SilentlyContinue } catch {}\n"
+            "Start-Sleep -Milliseconds 900\n"
+            "$replaced = $false\n"
+            "for ($i = 0; $i -lt 25; $i++) {\n"
+            "    try {\n"
+            "        if (Test-Path -LiteralPath $dst) { Copy-Item -LiteralPath $dst -Destination $bak -Force }\n"
+            "        Move-Item -LiteralPath $src -Destination $dst -Force\n"
+            "        $replaced = $true\n"
+            "        break\n"
+            "    } catch {\n"
+            "        Start-Sleep -Milliseconds 400\n"
+            "    }\n"
+            "}\n"
+            "if (-not $replaced) {\n"
+            "    if (Test-Path -LiteralPath $bak) { Copy-Item -LiteralPath $bak -Destination $dst -Force }\n"
+            "    exit 1\n"
+            "}\n"
+            "if (Test-Path -LiteralPath $bak) { Remove-Item -LiteralPath $bak -Force }\n"
+            "Start-Process -FilePath $dst -WorkingDirectory (Split-Path -Parent $dst)\n"
+            "Start-Sleep -Seconds 2\n"
+            "Remove-Item -LiteralPath $updDir -Recurse -Force\n"
+        )
+        ps1_path.write_text(ps1_script, encoding="utf-8")
+
+        si = subprocess.STARTUPINFO()
+        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        si.wShowWindow = 0  # SW_HIDE
         subprocess.Popen(
-            ["cmd.exe", "/c", str(bat_path)],
-            creationflags=creation_flags,
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle", "Hidden",
+                "-ExecutionPolicy", "Bypass",
+                "-File", str(ps1_path),
+            ],
+            creationflags=0x08000000,  # CREATE_NO_WINDOW
+            startupinfo=si,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
             close_fds=True,
         )
 
         def _delayed_exit():
-            time.sleep(0.35)
-            self.quit_app()
+            time.sleep(0.45)
+            self._cleanup_resources()
+            os._exit(0)
 
         threading.Thread(target=_delayed_exit, name="AuroraUpdateQuit", daemon=True).start()
         verify_note = " (SHA-256 doğrulandı)" if checksum_verified else ""

@@ -93,10 +93,48 @@ jobs:
           pip install pyinstaller pywebview pillow pystray
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Aurora.exe derle ve SHA-256 üret
+      - name: Aurora.exe derle, imzala (sertifika varsa) ve SHA-256 üret
         if: steps.ver.outputs.should_build == 'true'
         shell: pwsh
+        env:
+          SIGN_CERT_BASE64: ${{ secrets.SIGN_CERT_BASE64 }}
+          SIGN_CERT_PASSWORD: ${{ secrets.SIGN_CERT_PASSWORD }}
         run: |
+          $ver = "${{ steps.ver.outputs.version }}"
+          $parts = ($ver -replace '[^0-9.]', '').Split('.')
+          while ($parts.Count -lt 4) { $parts += '0' }
+          $vTuple = "$($parts[0]), $($parts[1]), $($parts[2]), $($parts[3])"
+          $vStr   = "$($parts[0]).$($parts[1]).$($parts[2]).$($parts[3])"
+
+          @"
+          VSVersionInfo(
+            ffi=FixedFileInfo(
+              filevers=($vTuple),
+              prodvers=($vTuple),
+              mask=0x3f,
+              flags=0x0,
+              OS=0x40004,
+              fileType=0x1,
+              subtype=0x0,
+              date=(0, 0)
+            ),
+            kids=[
+              StringFileInfo([
+                StringTable('041f04b0', [
+                  StringStruct('CompanyName', 'Aurora'),
+                  StringStruct('FileDescription', 'Aurora Kişisel Planlama'),
+                  StringStruct('FileVersion', '$vStr'),
+                  StringStruct('InternalName', 'Aurora'),
+                  StringStruct('OriginalFilename', 'Aurora.exe'),
+                  StringStruct('ProductName', 'Aurora'),
+                  StringStruct('ProductVersion', '$ver')
+                ])
+              ]),
+              VarFileInfo([VarStruct('Translation', [1055, 1200])])
+            ]
+          )
+          "@ | Set-Content -Encoding utf8 version_info.txt
+
           $assets = @(
             "index.html", "style.css", "app.js", "ai.js", "holidays.js", "picker.js",
             "seasonal.css", "seasonal.js", "desktop.css", "desktop.js",
@@ -105,6 +143,7 @@ jobs:
           $argsList = @(
             "--noconfirm", "--clean", "--onefile", "--windowed",
             "--name", "Aurora",
+            "--version-file", "version_info.txt",
             "--collect-all", "webview",
             "--hidden-import", "pystray._win32"
           )
@@ -119,6 +158,27 @@ jobs:
           $argsList += "desktop_app.py"
           pyinstaller @argsList
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # GitHub Secrets içinde kod imzalama sertifikası tanımlıysa Authenticode ile imzala
+          if ($env:SIGN_CERT_BASE64 -and $env:SIGN_CERT_PASSWORD) {
+            $pfxPath = Join-Path $env:RUNNER_TEMP "aurora_sign.pfx"
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:SIGN_CERT_BASE64))
+            $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+              Sort-Object FullName -Descending | Select-Object -First 1
+            if ($signtool) {
+              & $signtool.FullName sign /f $pfxPath /p $env:SIGN_CERT_PASSWORD /fd SHA256 /tr "http://timestamp.digicert.com" /td SHA256 "dist\Aurora.exe"
+              if ($LASTEXITCODE -ne 0) {
+                Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+                exit $LASTEXITCODE
+              }
+              Write-Host "Aurora.exe Authenticode ile başarıyla imzalandı."
+            } else {
+              Write-Warning "signtool.exe bulunamadı, imzalama atlandı."
+            }
+            Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+          } else {
+            Write-Host "SIGN_CERT_BASE64 tanımlı değil — imzasız derleme devam ediyor."
+          }
 
           $hash = (Get-FileHash dist\Aurora.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  Aurora.exe" | Set-Content -Encoding ascii dist\SHA256SUMS.txt

@@ -11,9 +11,22 @@ html.desktop-app .sidebar {
   bottom: var(--desktop-statusbar-h);
 }
 
+html.desktop-app,
+html.desktop-app body {
+  height: 100vh;
+  overflow: hidden !important;
+}
+
 html.desktop-app .main-content {
-  padding-top: calc(28px + var(--desktop-titlebar-h));
-  padding-bottom: calc(46px + var(--desktop-statusbar-h));
+  margin-top: var(--desktop-titlebar-h) !important;
+  height: calc(100vh - var(--desktop-titlebar-h) - var(--desktop-statusbar-h)) !important;
+  min-height: 0 !important;
+  padding-top: 24px !important;
+  padding-bottom: 42px !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  box-sizing: border-box !important;
+  overscroll-behavior: contain;
 }
 
 html.desktop-app #seasonalAuroraTopGlow {
@@ -1305,7 +1318,7 @@ button.sb-item:hover {
 
 .aurora-resize-handle.edge-n { top: 0; left: 8px; right: 8px; height: 5px; cursor: ns-resize; }
 .aurora-resize-handle.edge-s { bottom: 0; left: 8px; right: 8px; height: 6px; cursor: ns-resize; }
-.aurora-resize-handle.edge-e { top: 8px; bottom: 8px; right: 0; width: 6px; cursor: ew-resize; }
+.aurora-resize-handle.edge-e { top: 8px; bottom: 8px; right: 0; width: 4px; cursor: ew-resize; }
 .aurora-resize-handle.edge-w { top: 8px; bottom: 8px; left: 0; width: 6px; cursor: ew-resize; }
 .aurora-resize-handle.edge-nw { top: 0; left: 0; width: 9px; height: 9px; cursor: nwse-resize; }
 .aurora-resize-handle.edge-ne { top: 0; right: 0; width: 7px; height: 7px; cursor: nesw-resize; }
@@ -1349,8 +1362,10 @@ html.desktop-sleeping .cal-today-dot {
   }
 
   html.desktop-app .main-content {
-    padding-top: calc(16px + var(--desktop-titlebar-h));
-    padding-bottom: calc(var(--mobile-bar-height) + var(--desktop-statusbar-h) + 28px);
+    margin-top: var(--desktop-titlebar-h) !important;
+    height: calc(100vh - var(--desktop-titlebar-h) - var(--desktop-statusbar-h) - var(--mobile-bar-height, 64px)) !important;
+    padding-top: 16px !important;
+    padding-bottom: 24px !important;
   }
 
   html.desktop-app .aurora-mascot-wrap {
@@ -1499,4 +1514,282 @@ html.aurora-booting body {
   background-color: var(--accent-soft);
   color: var(--accent);
   border-color: var(--accent);
+}
+
+/* ==========================================================================
+   v2.4.4 — TAM GÖRSEL, YENİ ÇEKMECE, MODERN KAYDIRMA ÇUBUĞU, SÜRÜM & ÇIKIŞ
+   ========================================================================== */
+
+/* Item 1: Tam Görsel modunda animasyonlar arka planda da kesintisiz çalışır */
+html.perf-full #seasonalAuroraTopGlow,
+html.perf-full #seasonalAuroraTopGlow::before,
+html.perf-full #seasonalAuroraTopGlow::after,
+html.perf-full #seasonalStarfield,
+html.perf-full .seasonal-led,
+html.perf-full .globe-flake,
+html.perf-full .aurora-star-ring,
+html.perf-full .cal-today-dot {
+  animation-play-state: running !important;
+}
+
+/* Item 7: Sol üstte Aurora yazısının altında küçük gri sürüm etiketi */
+.tb-brand-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  line-height: 1.05;
+  gap: 1px;
+}
+
+.tb-brand-text .tb-app-name {
+  font-size: 12px;
+  line-height: 1.05;
+}
+
+.tb-app-ver {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--muted);
+  opacity: 0.72;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+
+/* Item 3: Kapatma çarpısının altında başlayan kompakt, modern kaydırma çubuğu */
+html.desktop-app .main-content::-webkit-scrollbar,
+html.desktop-app .drawer-body::-webkit-scrollbar,
+html.desktop-app .aurora-chat-messages::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+
+html.desktop-app .main-content::-webkit-scrollbar-track,
+html.desktop-app .drawer-body::-webkit-scrollbar-track,
+html.desktop-app .aurora-chat-messages::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 6px 0;
+}
+
+html.desktop-app .main-content::-webkit-scrollbar-thumb,
+html.desktop-app .drawer-body::-webkit-scrollbar-thumb,
+html.desktop-app .aurora-chat-messages::-webkit-scrollbar-thumb {
+  background-color: rgba(142, 132, 216, 0.28);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  border-right-width: 4px;
+  background-clip: content-box;
+  min-height: 36px;
+}
+
+html.desktop-app .main-content::-webkit-scrollbar-thumb:hover,
+html.desktop-app .drawer-body::-webkit-scrollbar-thumb:hover,
+html.desktop-app .aurora-chat-messages::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(142, 132, 216, 0.56);
+  border: 2px solid transparent;
+  border-right-width: 3px;
+  background-clip: content-box;
+}
+
+html.desktop-app .main-content::-webkit-scrollbar-thumb:active,
+html.desktop-app .drawer-body::-webkit-scrollbar-thumb:active,
+html.desktop-app .aurora-chat-messages::-webkit-scrollbar-thumb:active {
+  background-color: var(--accent);
+}
+
+html.desktop-app .main-content::-webkit-scrollbar-button,
+html.desktop-app .drawer-body::-webkit-scrollbar-button,
+html.desktop-app .aurora-chat-messages::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Item 4: Ayarlarda "Sezon Aktif" rozetinde etkileşimli fare imlecini kaldır */
+.settings-season-info .card-badge,
+.settings-season-info .season-badge,
+.settings-season-info .season-status,
+.settings-season-info [data-static-badge="1"] {
+  cursor: default !important;
+  pointer-events: none !important;
+  user-select: none !important;
+}
+
+/* Item 8: Tüm eklentilerde metin seçimi, Ctrl+X / Ctrl+C / Ctrl+V / Ctrl+Z garantisi */
+.aurora-workspace-drawer input,
+.aurora-workspace-drawer textarea,
+.tb-pomo-popover input,
+.aurora-chat-panel input,
+.aurora-chat-panel textarea,
+.cmd-overlay input {
+  user-select: text !important;
+  -webkit-user-select: text !important;
+}
+
+/* Item 2: Yeniden Tasarlanmış Sade & Hızlı Çekmece */
+.aurora-workspace-drawer {
+  width: 396px;
+  box-shadow: -6px 0 20px rgba(0, 0, 0, 0.16);
+  contain: layout style;
+}
+
+.drawer-count-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+
+.drawer-tabs.drawer-tabs-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.drawer-tabs.drawer-tabs-4 .drawer-tab-btn {
+  height: 30px;
+  padding: 0 5px;
+  font-size: 11.5px;
+  gap: 4px;
+}
+
+.drawer-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  transition: border-color 0.14s ease;
+}
+
+.drawer-composer:focus-within {
+  border-color: var(--accent);
+}
+
+.drawer-composer-title {
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 0 0 5px 0;
+  outline: none;
+}
+
+.drawer-composer-title::placeholder {
+  color: var(--muted);
+  font-weight: 500;
+  opacity: 0.72;
+}
+
+.drawer-composer .drawer-capture-input {
+  min-height: 54px;
+  max-height: 130px;
+  resize: vertical;
+  font-size: 12.5px;
+  line-height: 1.48;
+  padding: 2px 0;
+}
+
+.drawer-save-btn {
+  padding: 5px 12px;
+  font-size: 11.5px;
+}
+
+.drawer-plat-badge.is-text {
+  background-color: var(--secondary-soft);
+  color: var(--secondary);
+}
+
+.drawer-plat-badge.is-image {
+  background-color: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+}
+
+.drawer-item-card.is-editing {
+  border-color: var(--accent);
+  background-color: var(--surface);
+}
+
+.drawer-edit-form textarea {
+  width: 100%;
+  min-height: 78px;
+  max-height: 220px;
+  resize: vertical;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background-color: var(--bg);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.48;
+  font-family: inherit;
+  outline: none;
+}
+
+.drawer-edit-form textarea:focus,
+.drawer-edit-form input:focus {
+  border-color: var(--accent);
+}
+
+.drawer-edit-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.drawer-edit-hint {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+/* Item 9: Ayarlar — Kırmızı "Uygulamadan Çık" Alanı */
+.desktop-danger-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+  padding: 12px 13px;
+  border-radius: var(--radius-sm);
+  background-color: rgba(225, 29, 72, 0.08);
+  border: 1px solid rgba(225, 29, 72, 0.34);
+}
+
+.desktop-danger-title {
+  color: #f43f5e !important;
+}
+
+.btn-danger-solid {
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  background-color: #e11d48;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color 0.14s ease, transform 0.1s ease;
+}
+
+.btn-danger-solid:hover {
+  background-color: #be123c;
+}
+
+.btn-danger-solid:active {
+  transform: scale(0.98);
+}
+
+@media (max-width: 600px) {
+  .desktop-danger-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }

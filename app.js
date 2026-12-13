@@ -1045,6 +1045,8 @@ const Router = {
     if (!isInitial) {
       ViewScheduler.flush(view);
       if (view === "home") ClockManager.render(true);
+      const mainEl = document.querySelector(".main-content");
+      if (mainEl && mainEl.scrollTop > 0) mainEl.scrollTop = 0;
       if (window.scrollY > 0) window.scrollTo(0, 0);
     }
   },
@@ -1597,7 +1599,12 @@ const NotesView = {
     if ($("noteCancelEditBtn")) $("noteCancelEditBtn").classList.remove("is-hidden");
     this.updatePreview();
     $("noteTitleInput")?.focus();
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    const mainEl = document.querySelector(".main-content");
+    if (mainEl && mainEl.scrollHeight > mainEl.clientHeight) {
+      mainEl.scrollTo({ top: 0, behavior: "smooth" });
+    } else {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
   },
 
   bindEditor() {
@@ -3623,6 +3630,22 @@ document.addEventListener("DOMContentLoaded", () => {
   safeInit("SidebarCleanup", () => {
     ["sidebarBrandBtn", "cmdPaletteBtn", "themeToggleBtn"].forEach((id) => $(id)?.remove());
     document.querySelectorAll(".sidebar-brand, .sidebar-footer").forEach((el) => el.remove());
+    const lockSeasonBadge = () => {
+      const root = $("view-settings");
+      if (!root) return;
+      root.querySelectorAll("span, div, p, strong, small, button").forEach((el) => {
+        if (el.children.length > 1) return;
+        const txt = (el.textContent || "").trim().toLocaleLowerCase("tr-TR");
+        if (txt.includes("sezon aktif")) {
+          el.dataset.staticBadge = "1";
+          el.style.cursor = "default";
+          el.style.pointerEvents = "none";
+          el.style.userSelect = "none";
+        }
+      });
+    };
+    lockSeasonBadge();
+    setTimeout(lockSeasonBadge, 600);
   });
   safeInit("Router", () => Router.init());
   safeInit("HomeView", () => HomeView.init());

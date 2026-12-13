@@ -49,6 +49,7 @@ SCRATCHPAD_VAULT_FILE = VAULT_DIR / "Karalama.md"
 BACKUP_DIR = VAULT_DIR / "Yedekler"
 
 _VAULT_LOCK = threading.RLock()
+_VAULT_INITIALIZED = False
 
 DESKTOP_MODE = os.environ.get("AURORA_DESKTOP_MODE") == "1"
 DESKTOP_TOKEN = ""
@@ -873,8 +874,11 @@ def _safe_filename(name: str, max_len: int = 68) -> str:
     return cleaned[:max_len].strip(". ")
 
 
-def ensure_vault_structure() -> None:
+def ensure_vault_structure(force: bool = False) -> None:
     """Obsidian ile doğrudan açılabilen AuroraKasa klasör yapısını oluşturur."""
+    global _VAULT_INITIALIZED
+    if _VAULT_INITIALIZED and not force and VAULT_META_DIR.exists():
+        return
     with _VAULT_LOCK:
         for d in (
             VAULT_DIR,
@@ -911,6 +915,7 @@ def ensure_vault_structure() -> None:
                 readme.write_text(readme_text, encoding="utf-8")
             except OSError:
                 pass
+        _VAULT_INITIALIZED = True
 
 
 def _yaml_escape(val: str) -> str:
@@ -1205,7 +1210,8 @@ def save_drawer_items(items: list[dict]) -> None:
     ensure_vault_structure()
     with _VAULT_LOCK:
         DRAWER_INDEX_FILE.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
-        export_drawer_markdown(items)
+    snapshot = list(items)
+    threading.Thread(target=export_drawer_markdown, args=(snapshot,), name="AuroraDrawerMd", daemon=True).start()
 
 
 def export_drawer_markdown(items: list[dict]) -> None:
@@ -1274,13 +1280,14 @@ def _detect_platform(url: str) -> tuple[str, str, str]:
 
 
 def _extract_auto_keywords(text: str, extra: list[str] | None = None) -> list[str]:
+    """Yalnızca kullanıcının açıkça yazdığı #etiket veya etiket alanını korur (otomatik kelime karmaşası yok)."""
     tags: list[str] = []
     seen: set[str] = set()
 
     def _add(t: str) -> None:
         clean = _tr_fold(t).strip("# ").replace(" ", "-")
         clean = re.sub(r"[^a-z0-9-]", "", clean)
-        if clean and len(clean) >= 2 and clean not in seen and clean not in TR_STOPWORDS:
+        if clean and len(clean) >= 2 and clean not in seen:
             seen.add(clean)
             tags.append(clean[:18])
 
@@ -1288,15 +1295,7 @@ def _extract_auto_keywords(text: str, extra: list[str] | None = None) -> list[st
         _add(t)
     for m in HASHTAG_RE.findall(text or ""):
         _add(m)
-
-    words = re.findall(r"[a-zA-ZçğıöşüÇĞİÖŞÜ0-9]+", text or "")
-    for w in words:
-        wf = _tr_fold(w)
-        if len(wf) >= 4 and not wf.isdigit() and wf not in TR_STOPWORDS and not wf.startswith("http"):
-            _add(wf)
-        if len(tags) >= 5:
-            break
-    return tags[:6]
+    return tags[:4]
 
 
 def _fetch_url_title_async(item_id: str, url: str) -> None:
@@ -1377,7 +1376,7 @@ def add_drawer_item(payload: dict) -> dict:
         (VAULT_IMAGES_DIR / img_name).write_bytes(img_bytes)
 
         title = explicit_title or (raw_text[:72] if raw_text else f"Görsel ({created_time})")
-        tags = _extract_auto_keywords(f"{title} {explicit_note} {raw_text}", ["gorsel", *user_tags])
+        tags = _extract_auto_keywords(f"{title} {explicit_note} {raw_text}", user_tags)
         item = {
             "id": item_id,
             "category": "image",
@@ -1420,7 +1419,7 @@ def add_drawer_item(payload: dict) -> dict:
             auto_title_pending = True
 
         note = explicit_note or (surrounding_clean if explicit_title and surrounding_clean else "")
-        tags = _extract_auto_keywords(f"{title} {note} {domain}", [plat_tag, *user_tags])
+        tags = _extract_auto_keywords(f"{title} {note}", user_tags)
         item = {
             "id": item_id,
             "category": "link",
@@ -1450,8 +1449,6 @@ def add_drawer_item(payload: dict) -> dict:
     first_line = raw_text.splitlines()[0].strip() if raw_text else "Metin Kaydı"
     title = explicit_title or first_line[:76]
     tags = _extract_auto_keywords(f"{raw_text} {explicit_note}", user_tags)
-    if not tags:
-        tags = ["metin"]
     item = {
         "id": item_id,
         "category": "text",
@@ -1479,9 +1476,11 @@ def update_drawer_item(item_id: str, partial: dict) -> dict | None:
         items = load_drawer_items()
         for it in items:
             if it.get("id") == item_id:
-                if "title" in partial and str(partial["title"]).strip():
-                    it["title"] = str(partial["title"]).strip()[:120]
-                    it.pop("_autoTitlePending", None)
+                if "title" in partial:
+                    new_t = str(partial["title"] or "").strip()[:120]
+                    if new_t:
+                        it["title"] = new_t
+                        it.pop("_autoTitlePending", None)
                 if "note" in partial:
                     it["note"] = str(partial["note"] or "").strip()
                 if "content" in partial:
@@ -2243,6 +2242,8 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 "#themeSelector{grid-template-columns:repeat(3,minmax(0,1fr))!important;}"
                 ".theme-preview-system{background:linear-gradient(135deg,#FAF8F5 0%,#FAF8F5 49%,#1A1B22 51%,#1A1B22 100%)!important;border:1px solid var(--border)!important;}"
                 "@media (max-width:520px){#themeSelector{grid-template-columns:1fr!important;}}"
+                ".settings-season-info .card-badge,.settings-season-info [data-static-badge='1']{cursor:default!important;user-select:none!important;pointer-events:none!important;}"
+                "input,textarea,[contenteditable='true']{user-select:text!important;-webkit-user-select:text!important;}"
                 "</style>"
             )
 

@@ -20,7 +20,7 @@
   let _apiReady = false;
   let _isSleeping = false;
   let _status = {
-    version: "2.4.2",
+    version: "2.4.4",
     githubRepo: "kurucaberk/aurora",
     isFrozen: false,
     alwaysOnTop: false,
@@ -71,9 +71,19 @@
       .replace(/ç/g, "c");
   }
 
-  /* --- 0. Uyku & Eco Yönetimi --- */
+  /* --- 0. Uyku & Görsel Performans Yönetimi --- */
+  function getPerfModePref() {
+    try {
+      return localStorage.getItem("auroraPerfMode") || "auto";
+    } catch {
+      return "auto";
+    }
+  }
+
   function setSleepState(sleeping) {
-    const next = Boolean(sleeping);
+    const mode = getPerfModePref();
+    // Tam Görsel modunda arka planda bile uyku moduna geçme (kar, ışıklar hep çalışsın)
+    const next = mode === "full" ? false : Boolean(sleeping);
     if (next === _isSleeping) return;
     _isSleeping = next;
     document.documentElement.classList.toggle("desktop-sleeping", next);
@@ -81,14 +91,6 @@
       window.dispatchEvent(new CustomEvent("aurora:wake"));
       updateStatusBar();
       updateNextEventPill();
-    }
-  }
-
-  function getPerfModePref() {
-    try {
-      return localStorage.getItem("auroraPerfMode") || "auto";
-    } catch {
-      return "auto";
     }
   }
 
@@ -104,17 +106,24 @@
       document.documentElement.classList.toggle("perf-lite", isLite);
       window.dispatchEvent(new CustomEvent("aurora:perfchange", { detail: { isLite, mode } }));
     }
+    document.documentElement.classList.toggle("perf-full", mode === "full");
+    if (mode === "full") {
+      setSleepState(false);
+    } else if (mode === "auto" && (!document.hasFocus() || document.hidden)) {
+      setSleepState(true);
+    }
     syncEcoUi();
   }
 
   function syncEcoUi() {
     const mode = getPerfModePref();
+    document.documentElement.classList.toggle("perf-full", mode === "full");
     const isLite = document.documentElement.classList.contains("perf-lite");
     const sbEco = document.getElementById("sbEcoBtn");
     if (sbEco) {
-      sbEco.textContent = isLite ? "⚡ Eco Modu" : "✦ Tam Görsel";
+      sbEco.textContent = mode === "full" ? "✦ Tam Görsel" : isLite ? "⚡ Eco Modu" : "✦ Otomatik";
       sbEco.classList.toggle("is-eco", isLite);
-      sbEco.title = `Performans Modu: ${mode === "auto" ? "Otomatik" : isLite ? "Tasarruf (Eco)" : "Tam Görsel"} — Değiştirmek için tıkla`;
+      sbEco.title = `Performans Modu: ${mode === "auto" ? "Otomatik (Açıkken Çalışır)" : mode === "full" ? "Tam Görsel (Her Zaman)" : "Tasarruf (Eco)"} — Değiştirmek için tıkla`;
     }
     const sel = document.getElementById("desktopPerfModeSelect");
     if (sel) sel.value = mode;
@@ -224,7 +233,10 @@
       <div class="tb-left" data-win-drag="1">
         <div class="tb-brand" data-win-drag="1">
           <img src="aurora-logo.png" alt="Aurora" class="tb-logo" draggable="false" />
-          <span class="tb-app-name">Aurora</span>
+          <div class="tb-brand-text" data-win-drag="1">
+            <span class="tb-app-name">Aurora</span>
+            <span class="tb-app-ver" id="tbAppVersion">v2.4.4</span>
+          </div>
         </div>
         <div class="tb-nav-history">
           <button type="button" class="tb-nav-btn" id="tbBackBtn" title="Geri (Alt+←)" aria-label="Geri" disabled>
@@ -258,7 +270,7 @@
             <span class="tb-pomo-time" id="tbPomoBtnText">25:00</span>
           </button>
 
-          <button type="button" class="tb-tool-btn" id="tbDrawerBtn" title="Akıllı Çekmece: Link, Görsel, Metin (Ctrl+Shift+D / Ctrl+Alt+D)">
+          <button type="button" class="tb-tool-btn" id="tbDrawerBtn" title="Çekmece (Ctrl+Shift+D / Ctrl+Alt+D)">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="3" y1="10" x2="21" y2="10"></line><line x1="9" y1="15" x2="15" y2="15"></line></svg>
             <span class="tb-tool-label">Çekmece</span>
           </button>
@@ -958,13 +970,17 @@
     },
   };
 
-  /* --- 8. Akıllı Çekmece (Link | Görsel | Metin + Oto Sınıflandırma + Arama + Kısayollar) --- */
+  /* --- 8. Çekmece (Sade, Hızlı, Donmasız, Kolay Metin/Link/Görsel Yönetimi) --- */
   const WorkspaceDrawer = {
     isOpen: false,
-    activeTab: "link", // "link" | "image" | "text"
+    activeTab: "all", // "all" | "text" | "link" | "image"
     searchQuery: "",
     items: [],
     editingId: "",
+    _loaded: false,
+    _loading: false,
+    _dirty: true,
+    _scratchLoaded: false,
     _saveTimer: null,
 
     mount() {
@@ -972,56 +988,60 @@
       const drawer = document.createElement("aside");
       drawer.id = "auroraWorkspaceDrawer";
       drawer.className = "aurora-workspace-drawer is-hidden";
-      drawer.setAttribute("aria-label", "Akıllı Çekmece");
+      drawer.setAttribute("aria-label", "Çekmece");
       drawer.innerHTML = `
         <header class="drawer-header">
           <div class="drawer-title-wrap">
-            <span class="drawer-title">Akıllı Çekmece</span>
-            <span class="drawer-kbd-hint" title="Ctrl+1 Link • Ctrl+2 Görsel • Ctrl+3 Metin • Ctrl+V Yapıştır">Ctrl+1/2/3 • Ctrl+V</span>
+            <span class="drawer-title">Çekmece</span>
+            <span class="drawer-count-pill" id="drwTotalBadge">0</span>
           </div>
-          <button type="button" class="icon-action-btn" id="drawerCloseBtn" aria-label="Kapat">✕</button>
+          <button type="button" class="icon-action-btn" id="drawerCloseBtn" aria-label="Kapat" title="Kapat (Esc)">✕</button>
         </header>
 
         <div class="drawer-top-controls">
           <div class="drawer-search-wrap">
             <svg class="drawer-search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-            <input type="text" id="drawerSearchInput" class="drawer-search-input" placeholder="Anahtar kelime, platform, #etiket ara... (Ctrl+F)" />
+            <input type="text" id="drawerSearchInput" class="drawer-search-input" placeholder="Çekmecede ara... (Ctrl+F)" />
             <button type="button" id="drawerSearchClearBtn" class="drawer-search-clear is-hidden" aria-label="Temizle">✕</button>
           </div>
 
-          <div class="drawer-tabs" role="tablist">
-            <button type="button" class="drawer-tab-btn is-active" data-drawer-tab="link" title="Linkler (Ctrl+1)">
-              <span>🔗 Link</span><span class="drawer-tab-count" id="drwCountLink">0</span>
+          <div class="drawer-tabs drawer-tabs-4" role="tablist">
+            <button type="button" class="drawer-tab-btn is-active" data-drawer-tab="all" title="Tümü">
+              <span>Tümü</span><span class="drawer-tab-count" id="drwCountAll">0</span>
             </button>
-            <button type="button" class="drawer-tab-btn" data-drawer-tab="image" title="Görseller (Ctrl+2)">
-              <span>🖼️ Görsel</span><span class="drawer-tab-count" id="drwCountImage">0</span>
+            <button type="button" class="drawer-tab-btn" data-drawer-tab="text" title="Metinler (Ctrl+1)">
+              <span>Metin</span><span class="drawer-tab-count" id="drwCountText">0</span>
             </button>
-            <button type="button" class="drawer-tab-btn" data-drawer-tab="text" title="Metinler (Ctrl+3)">
-              <span>📝 Metin</span><span class="drawer-tab-count" id="drwCountText">0</span>
+            <button type="button" class="drawer-tab-btn" data-drawer-tab="link" title="Linkler (Ctrl+2)">
+              <span>Link</span><span class="drawer-tab-count" id="drwCountLink">0</span>
+            </button>
+            <button type="button" class="drawer-tab-btn" data-drawer-tab="image" title="Görseller (Ctrl+3)">
+              <span>Görsel</span><span class="drawer-tab-count" id="drwCountImage">0</span>
             </button>
           </div>
 
-          <div class="drawer-capture-box" id="drawerCaptureBox">
-            <textarea id="drawerCaptureInput" class="drawer-capture-input" rows="2" placeholder="Link, metin veya ekran görüntüsü yapıştır (Ctrl+V) — sistem otomatik sınıflandırır..."></textarea>
+          <div class="drawer-composer" id="drawerCaptureBox">
+            <input type="text" id="drawerTitleInput" class="drawer-composer-title" placeholder="Başlık (isteğe bağlı)" />
+            <textarea id="drawerCaptureInput" class="drawer-capture-input" rows="3" placeholder="Yeni metin yaz, link veya görsel yapıştır..."></textarea>
             <input type="file" id="drawerImageFileInput" accept="image/*" class="is-hidden" />
             <div class="drawer-capture-actions">
               <div class="drawer-capture-left">
-                <button type="button" class="drawer-mini-btn" id="drawerSmartPasteBtn" title="Windows Pano Geçmişini (Win + V) açar — seçtiğin öğe otomatik sınıflandırılıp eklenir">📋 Panodan Yapıştır (Win+V)</button>
                 <button type="button" class="drawer-mini-btn" id="drawerPickImageBtn" title="Bilgisayardan görsel ekle">🖼️ Görsel</button>
+                <button type="button" class="drawer-mini-btn" id="drawerSmartPasteBtn" title="Windows Pano Geçmişini (Win + V) aç">📋 Win+V</button>
               </div>
-              <button type="button" class="btn-primary" id="drawerAddBtn" style="padding:4px 11px;font-size:11.5px;">Ekle</button>
+              <button type="button" class="btn-primary drawer-save-btn" id="drawerAddBtn" title="Kaydet (Ctrl+Enter)">Kaydet</button>
             </div>
           </div>
         </div>
 
         <div class="drawer-body" id="drawerItemsList"></div>
 
-        <details class="drawer-footer-extras">
-          <summary><span>📌 Karalama (Karalama.md) & Sabit Dosyalar</span><span>▾</span></summary>
+        <details class="drawer-footer-extras" id="drawerExtrasDetails">
+          <summary><span>📌 Karalama & Sabit Dosyalar</span><span>▾</span></summary>
           <textarea id="drawerScratchInput" class="drawer-scratchpad" placeholder="Hızlı karalama (AuroraKasa/Karalama.md)..."></textarea>
           <div style="display:flex;gap:6px;">
-            <button type="button" class="drawer-mini-btn" id="drawerPinFileBtn">+ Dosya Sabitle</button>
-            <button type="button" class="drawer-mini-btn" id="drawerPinFolderBtn">+ Klasör Sabitle</button>
+            <button type="button" class="drawer-mini-btn" id="drawerPinFileBtn">+ Dosya</button>
+            <button type="button" class="drawer-mini-btn" id="drawerPinFolderBtn">+ Klasör</button>
           </div>
           <div id="drawerPinList" class="drawer-pin-list"></div>
         </details>
@@ -1050,24 +1070,22 @@
         searchEl?.focus();
       });
 
+      const titleInp = document.getElementById("drawerTitleInput");
       const capInput = document.getElementById("drawerCaptureInput");
-      capInput?.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" && !e.shiftKey) {
+      titleInp?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
           e.preventDefault();
-          this.submitTextFromInput();
+          capInput?.focus();
         }
       });
-      // Win+V bazı durumlarda DOM paste yerine insertFromPaste input olayı gönderirse yakala
-      capInput?.addEventListener("input", (e) => {
-        if (e.inputType === "insertFromPaste") {
-          const val = (capInput.value || "").trim();
-          if (val) {
-            capInput.value = "";
-            this.savePayload({ text: val });
-          }
+      // Normal Enter yeni satır açar; Ctrl+Enter kaydeder (çok satırlı metin yazmak kolay)
+      capInput?.addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+          e.preventDefault();
+          this.submitFromComposer();
         }
       });
-      document.getElementById("drawerAddBtn")?.addEventListener("click", () => this.submitTextFromInput());
+      document.getElementById("drawerAddBtn")?.addEventListener("click", () => this.submitFromComposer());
 
       document.getElementById("drawerSmartPasteBtn")?.addEventListener("click", () => this.openWindowsClipboardHistory());
       document.getElementById("drawerPickImageBtn")?.addEventListener("click", () => {
@@ -1097,18 +1115,17 @@
         if (txt.trim()) this.savePayload({ text: txt.trim() });
       });
 
-      // Capture-phase Ctrl+V dinleyicisi: Çekmece açıkken Görsel AI ile çakışmadan yakalar
+      // Akıllı ama müdahalesiz Ctrl+V: Input/textarea içindeyken normal metin yapıştırmaya (ve Ctrl+Z/X'e) ASLA engel olmaz;
+      // yalnızca görselleri doğrudan yakalar veya odak metin kutusu dışındayken hızlı ekler.
       document.addEventListener(
         "paste",
         (e) => {
           if (!this.isOpen) return;
           const active = document.activeElement;
-          if (active && !drawer.contains(active) && ["INPUT", "TEXTAREA"].includes(active.tagName)) {
-            return;
-          }
-          if (active && (active.id === "drawerSearchInput" || active.id === "drawerScratchInput" || active.closest(".drawer-edit-form"))) {
-            return;
-          }
+          const isEditingField = Boolean(
+            active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.isContentEditable)
+          );
+          if (isEditingField && !drawer.contains(active)) return;
 
           const items = e.clipboardData?.items;
           if (items) {
@@ -1123,6 +1140,9 @@
             }
           }
 
+          // Input/textarea içindeyken normal Ctrl+V doğal biçimde çalışsın!
+          if (isEditingField) return;
+
           const pastedText = e.clipboardData?.getData("text/plain") || "";
           if (pastedText.trim()) {
             e.preventDefault();
@@ -1132,6 +1152,16 @@
         },
         true
       );
+
+      // Karalama & Sabit Dosyalar yalnızca açıldığında yüklenir (ilk açılış donmasını sıfırlar)
+      const extrasEl = document.getElementById("drawerExtrasDetails");
+      extrasEl?.addEventListener("toggle", () => {
+        if (extrasEl.open && !this._scratchLoaded) {
+          this._scratchLoaded = true;
+          this.loadScratchpad();
+          this.renderPins();
+        }
+      });
 
       const scratch = document.getElementById("drawerScratchInput");
       scratch?.addEventListener("input", () => {
@@ -1155,11 +1185,17 @@
         }
       });
 
-      this.fetchItems();
+      // Açılışı bloklamadan arka planda ön-yükleme yap
+      setTimeout(() => this.prefetch(), 700);
+    },
+
+    prefetch() {
+      if (this._loaded || this._loading) return;
+      this.fetchItems(false);
     },
 
     setTab(tab) {
-      if (!["link", "image", "text"].includes(tab)) return;
+      if (!["all", "text", "link", "image"].includes(tab)) return;
       this.activeTab = tab;
       document.querySelectorAll("[data-drawer-tab]").forEach((b) => {
         b.classList.toggle("is-active", b.getAttribute("data-drawer-tab") === tab);
@@ -1167,22 +1203,39 @@
       this.renderItems();
     },
 
-    async fetchItems() {
+    async fetchItems(renderNow = true) {
+      if (this._loading) return;
+      this._loading = true;
       try {
         const res = await fetch("/api/drawer");
         if (!res.ok) return;
         const data = await res.json();
         this.items = Array.isArray(data.items) ? data.items : [];
-        this.renderItems();
-      } catch (_) {}
+        this._loaded = true;
+        this._dirty = true;
+        if (renderNow && this.isOpen) {
+          this._dirty = false;
+          this.renderItems();
+        }
+      } catch (_) {
+      } finally {
+        this._loading = false;
+      }
     },
 
-    async submitTextFromInput() {
-      const inp = document.getElementById("drawerCaptureInput");
-      const text = (inp?.value || "").trim();
-      if (!text) return this.openWindowsClipboardHistory();
-      inp.value = "";
-      await this.savePayload({ text });
+    async submitFromComposer() {
+      const titleInp = document.getElementById("drawerTitleInput");
+      const capInp = document.getElementById("drawerCaptureInput");
+      const title = (titleInp?.value || "").trim();
+      const text = (capInp?.value || "").trim();
+      if (!text && !title) {
+        capInp?.focus();
+        return;
+      }
+      if (titleInp) titleInp.value = "";
+      if (capInp) capInp.value = "";
+      await this.savePayload({ title, text: text || title });
+      capInp?.focus();
     },
 
     async openWindowsClipboardHistory() {
@@ -1199,12 +1252,10 @@
     async pasteFromWindowsClipboard() {
       const api = getApi();
       if (!api || !api.read_clipboard_smart) {
-        return showToast("Pano okumak için Ctrl+V kullanabilirsin");
+        return showToast("Yapıştırmak için Ctrl+V kullanabilirsin");
       }
       const res = await api.read_clipboard_smart();
-      if (!res || !res.ok) {
-        return showToast((res && res.error) || "Pano boş");
-      }
+      if (!res || !res.ok) return showToast((res && res.error) || "Pano boş");
       if (res.kind === "image" && res.imageDataUrl) {
         await this.savePayload({ imageDataUrl: res.imageDataUrl });
       } else if (res.text) {
@@ -1236,15 +1287,19 @@
         }
         const saved = data.item;
         this.items.unshift(saved);
-        this.setTab(saved.category);
-        const catNames = { link: "Link", image: "Görsel", text: "Metin" };
-        showToast(`${catNames[saved.category] || "Kayıt"} sekmesine otomatik eklendi ✓`);
+        this._loaded = true;
+        if (this.activeTab !== "all" && this.activeTab !== saved.category) {
+          this.setTab(saved.category);
+        } else {
+          this.renderItems();
+        }
+        showToast("Çekmeceye kaydedildi ✓");
 
         if (saved.category === "link" && saved._autoTitlePending) {
-          setTimeout(() => this.fetchItems(), 3500);
+          setTimeout(() => this.fetchItems(true), 3500);
         }
       } catch (_) {
-        showToast("Çekmeceye kaydederken bağlantı hatası");
+        showToast("Kaydedilirken bağlantı hatası");
       }
     },
 
@@ -1255,7 +1310,6 @@
         item.content,
         item.note,
         item.url,
-        item.domain,
         item.platform,
         item.createdDate,
         (item.tags || []).join(" "),
@@ -1268,8 +1322,8 @@
       if (typeof DateUtils !== "undefined") {
         const today = DateUtils.toLocalDateStr();
         const yest = DateUtils.toLocalDateStr(DateUtils.addDays(new Date(), -1));
-        if (dateStr === today) return `Bugün • ${DateUtils.formatFriendlyTurkish(dateStr)}`;
-        if (dateStr === yest) return `Dün • ${DateUtils.formatFriendlyTurkish(dateStr)}`;
+        if (dateStr === today) return "Bugün";
+        if (dateStr === yest) return "Dün";
         return DateUtils.formatShortTurkish(dateStr) || dateStr;
       }
       return dateStr;
@@ -1302,32 +1356,33 @@
       if (!list) return;
 
       const qFolded = foldTr(this.searchQuery);
-      const counts = { link: 0, image: 0, text: 0 };
+      const counts = { all: 0, text: 0, link: 0, image: 0 };
       const filteredActive = [];
 
       this.items.forEach((it) => {
         if (!this._matchesSearch(it, qFolded)) return;
+        counts.all += 1;
         if (it.category in counts) counts[it.category] += 1;
-        if (it.category === this.activeTab) filteredActive.push(it);
+        if (this.activeTab === "all" || it.category === this.activeTab) {
+          filteredActive.push(it);
+        }
       });
 
-      const cLink = document.getElementById("drwCountLink");
-      const cImg = document.getElementById("drwCountImage");
-      const cTxt = document.getElementById("drwCountText");
-      if (cLink) cLink.textContent = String(counts.link);
-      if (cImg) cImg.textContent = String(counts.image);
-      if (cTxt) cTxt.textContent = String(counts.text);
+      const setTxt = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = String(val);
+      };
+      setTxt("drwTotalBadge", counts.all);
+      setTxt("drwCountAll", counts.all);
+      setTxt("drwCountText", counts.text);
+      setTxt("drwCountLink", counts.link);
+      setTxt("drwCountImage", counts.image);
 
       if (!filteredActive.length) {
-        const emptyMsgs = {
-          link: "Henüz link yok. Sosyal medyadan veya webden bir link kopyalayıp Ctrl+V yapabilirsin.",
-          image: "Henüz görsel yok. Ekran görüntüsü (Win+Shift+S) alıp burada Ctrl+V yapabilirsin.",
-          text: "Henüz metin yok. Beğendiğin bir alıntıyı veya fikri kopyalayıp Ctrl+V yapabilirsin.",
-        };
         const msg = qFolded
-          ? `"${esc(this.searchQuery)}" için bu sekmede eşleşme bulunamadı.`
-          : emptyMsgs[this.activeTab];
-        list.innerHTML = `<p class="placeholder-text" style="font-size:12.5px;text-align:center;margin-top:24px;">${msg}</p>`;
+          ? `"${esc(this.searchQuery)}" için eşleşme bulunamadı.`
+          : "Çekmece boş. Yukarıya metin yazabilir, link ya da görsel ekleyebilirsin.";
+        list.innerHTML = `<p class="placeholder-text" style="font-size:12.5px;text-align:center;margin-top:28px;">${msg}</p>`;
         return;
       }
 
@@ -1338,8 +1393,8 @@
         byDate.get(d).push(it);
       });
 
-      list.innerHTML = "";
       const frag = document.createDocumentFragment();
+      const catBadges = { text: "Metin", link: "Link", image: "Görsel" };
 
       byDate.forEach((groupItems, dateStr) => {
         const sec = document.createElement("section");
@@ -1348,57 +1403,38 @@
 
         groupItems.forEach((it) => {
           const card = document.createElement("article");
-          card.className = "drawer-item-card";
+          card.className = "drawer-item-card" + (this.editingId === it.id ? " is-editing" : "");
           const imgUrl = it.imageFile ? `/api/vault/image/${encodeURIComponent(it.imageFile)}` : "";
-
-          card.innerHTML = `
-            <div class="drawer-item-top">
-              <div class="drawer-item-meta">
-                <span class="drawer-plat-badge">${esc(it.platform || (it.category === "link" ? "Web" : it.category === "image" ? "Görsel" : "Metin"))}</span>
-                <span class="drawer-time-lbl">${esc(it.createdTime || "")}</span>
-              </div>
-              <div class="drawer-item-actions">
-                ${it.category === "link" ? `<button type="button" class="icon-action-btn" data-act="open" title="Tarayıcıda Aç">↗</button>` : ""}
-                ${it.category === "image" ? `<button type="button" class="icon-action-btn" data-act="vision" title="Görsel AI'a Gönder">✦</button>` : ""}
-                <button type="button" class="icon-action-btn" data-act="copy" title="Kopyala">📋</button>
-                <button type="button" class="icon-action-btn" data-act="edit" title="Başlık / Etiket Düzenle">✎</button>
-                <button type="button" class="icon-action-btn is-danger" data-act="delete" title="Sil">✕</button>
-              </div>
-            </div>
-            <div class="drawer-item-title">${esc(it.title || "Kayıt")}</div>
-            ${it.category === "link" && it.url ? `<button type="button" class="drawer-link-url" data-act="open" title="${esc(it.url)}">${esc(it.url)}</button>` : ""}
-            ${it.category === "image" && imgUrl ? `<img src="${esc(imgUrl)}" alt="${esc(it.title)}" class="drawer-img-thumb" loading="lazy" />` : ""}
-            ${it.category === "text" && it.content && it.content !== it.title ? `<div class="drawer-text-body">${esc(it.content)}</div>` : ""}
-            ${it.note ? `<div class="drawer-item-note">${esc(it.note)}</div>` : ""}
-            <div class="drawer-tags-row">
-              ${(it.tags || []).map((t) => `<button type="button" class="drawer-tag-chip" data-tag="${esc(t)}">#${esc(t)}</button>`).join("")}
-            </div>
-          `;
+          const badgeLabel = it.category === "link" && it.platform ? it.platform : (catBadges[it.category] || "Kayıt");
 
           if (this.editingId === it.id) {
-            const ef = document.createElement("div");
-            ef.className = "drawer-edit-form";
-            ef.innerHTML = `
-              <input type="text" data-ef="title" value="${esc(it.title || "")}" placeholder="Başlık" />
-              <input type="text" data-ef="note" value="${esc(it.note || "")}" placeholder="Kısa not..." />
-              <input type="text" data-ef="tags" value="${esc((it.tags || []).join(", "))}" placeholder="Anahtar kelimeler (virgülle)" />
-              <div style="display:flex;gap:6px;justify-content:flex-end;">
-                <button type="button" class="btn-soft" data-ef-cancel style="padding:4px 9px;font-size:11.5px;">İptal</button>
-                <button type="button" class="btn-primary" data-ef-save style="padding:4px 10px;font-size:11.5px;">Kaydet</button>
+            const currentBody = it.category === "link" ? (it.note || "") : (it.content || "");
+            card.innerHTML = `
+              <div class="drawer-edit-form">
+                <input type="text" data-ef="title" value="${esc(it.title || "")}" placeholder="Başlık" />
+                <textarea data-ef="content" rows="4" placeholder="${it.category === "link" ? "Kısa not..." : "Metin içeriği..."}">${esc(currentBody)}</textarea>
+                <input type="text" data-ef="tags" value="${esc((it.tags || []).join(", "))}" placeholder="Etiket (isteğe bağlı, örn: iş, fikir)" />
+                <div class="drawer-edit-footer">
+                  <span class="drawer-edit-hint">Ctrl+Enter kaydet • Esc iptal</span>
+                  <div style="display:flex;gap:6px;">
+                    <button type="button" class="btn-soft" data-ef-cancel style="padding:5px 10px;font-size:11.5px;">İptal</button>
+                    <button type="button" class="btn-primary" data-ef-save style="padding:5px 12px;font-size:11.5px;">Kaydet</button>
+                  </div>
+                </div>
               </div>
             `;
-            ef.querySelector("[data-ef-cancel]")?.addEventListener("click", () => {
-              this.editingId = "";
-              this.renderItems();
-            });
-            ef.querySelector("[data-ef-save]")?.addEventListener("click", async () => {
-              const title = ef.querySelector('[data-ef="title"]')?.value.trim() || it.title;
-              const note = ef.querySelector('[data-ef="note"]')?.value.trim() || "";
-              const tags = ef.querySelector('[data-ef="tags"]')?.value || "";
+
+            const doSave = async () => {
+              const title = card.querySelector('[data-ef="title"]')?.value.trim() || it.title;
+              const bodyVal = card.querySelector('[data-ef="content"]')?.value ?? "";
+              const tags = card.querySelector('[data-ef="tags"]')?.value || "";
+              const patch = it.category === "link"
+                ? { title, note: bodyVal.trim(), tags }
+                : { title, content: bodyVal.trim(), tags };
               const res = await fetch(`/api/drawer/${encodeURIComponent(it.id)}`, {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ title, note, tags }),
+                body: JSON.stringify(patch),
               });
               if (res.ok) {
                 const d = await res.json();
@@ -1406,74 +1442,133 @@
                 if (idx >= 0 && d.item) this.items[idx] = d.item;
                 this.editingId = "";
                 this.renderItems();
-                showToast("Çekmece kaydı güncellendi");
+                showToast("Güncellendi ✓");
+              }
+            };
+
+            card.querySelector("[data-ef-cancel]")?.addEventListener("click", () => {
+              this.editingId = "";
+              this.renderItems();
+            });
+            card.querySelector("[data-ef-save]")?.addEventListener("click", doSave);
+            card.querySelectorAll("input, textarea").forEach((el) => {
+              el.addEventListener("keydown", (e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                  e.preventDefault();
+                  doSave();
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  this.editingId = "";
+                  this.renderItems();
+                }
+              });
+            });
+
+            requestAnimationFrame(() => {
+              const ta = card.querySelector('[data-ef="content"]');
+              if (ta) {
+                ta.focus();
+                ta.selectionStart = ta.selectionEnd = ta.value.length;
               }
             });
-            card.appendChild(ef);
+          } else {
+            const tagsList = Array.isArray(it.tags) ? it.tags.filter(Boolean) : [];
+            const showBody = it.category === "text" && it.content && it.content.trim() !== (it.title || "").trim();
+            card.innerHTML = `
+              <div class="drawer-item-top">
+                <div class="drawer-item-meta">
+                  <span class="drawer-plat-badge is-${esc(it.category || "text")}">${esc(badgeLabel)}</span>
+                  <span class="drawer-time-lbl">${esc(it.createdTime || "")}</span>
+                </div>
+                <div class="drawer-item-actions">
+                  ${it.category === "link" ? `<button type="button" class="icon-action-btn" data-act="open" title="Tarayıcıda Aç">↗</button>` : ""}
+                  ${it.category === "image" ? `<button type="button" class="icon-action-btn" data-act="vision" title="Görsel AI'a Gönder">✦</button>` : ""}
+                  <button type="button" class="icon-action-btn" data-act="copy" title="Kopyala">📋</button>
+                  <button type="button" class="icon-action-btn" data-act="edit" title="Düzenle">✎</button>
+                  <button type="button" class="icon-action-btn is-danger" data-act="delete" title="Sil">✕</button>
+                </div>
+              </div>
+              <div class="drawer-item-title">${esc(it.title || "Kayıt")}</div>
+              ${it.category === "link" && it.url ? `<button type="button" class="drawer-link-url" data-act="open" title="${esc(it.url)}">${esc(it.url)}</button>` : ""}
+              ${it.category === "image" && imgUrl ? `<img src="${esc(imgUrl)}" alt="${esc(it.title)}" class="drawer-img-thumb" loading="lazy" decoding="async" />` : ""}
+              ${showBody ? `<div class="drawer-text-body">${esc(it.content)}</div>` : ""}
+              ${it.note ? `<div class="drawer-item-note">${esc(it.note)}</div>` : ""}
+              ${tagsList.length ? `<div class="drawer-tags-row">${tagsList.map((t) => `<button type="button" class="drawer-tag-chip" data-tag="${esc(t)}">#${esc(t)}</button>`).join("")}</div>` : ""}
+            `;
+
+            // Metin kartına çift tıklayınca doğrudan düzenlemeye geç
+            if (it.category === "text") {
+              card.addEventListener("dblclick", (e) => {
+                if (e.target.closest("button")) return;
+                this.editingId = it.id;
+                this.renderItems();
+              });
+            }
+
+            card.querySelectorAll('[data-act="open"]').forEach((b) => {
+              b.addEventListener("click", () => {
+                if (it.url) getApi()?.open_external_url(it.url);
+              });
+            });
+
+            card.querySelector(".drawer-img-thumb")?.addEventListener("click", () => {
+              this.openLightbox(imgUrl, it.imageFile, it.title);
+            });
+
+            card.querySelector('[data-act="vision"]')?.addEventListener("click", async () => {
+              if (!imgUrl) return;
+              try {
+                const r = await fetch(imgUrl);
+                const blob = await r.blob();
+                const fr = new FileReader();
+                fr.onload = () => {
+                  if (typeof fr.result === "string") {
+                    this.close();
+                    receiveCapturedScreen(fr.result);
+                  }
+                };
+                fr.readAsDataURL(blob);
+              } catch (_) {
+                showToast("Görsel AI'a aktarılamadı");
+              }
+            });
+
+            card.querySelector('[data-act="copy"]')?.addEventListener("click", async () => {
+              const copyVal = it.category === "link" ? it.url : (it.content || it.title);
+              try {
+                await navigator.clipboard.writeText(copyVal || "");
+                showToast("Kopyalandı ✓");
+              } catch (_) {
+                showToast("Kopyalanamadı");
+              }
+            });
+
+            card.querySelector('[data-act="edit"]')?.addEventListener("click", () => {
+              this.editingId = it.id;
+              this.renderItems();
+            });
+
+            card.querySelector('[data-act="delete"]')?.addEventListener("click", async () => {
+              const res = await fetch(`/api/drawer/${encodeURIComponent(it.id)}`, { method: "DELETE" });
+              if (res.ok) {
+                this.items = this.items.filter((x) => x.id !== it.id);
+                this.renderItems();
+                showToast("Silindi");
+              }
+            });
+
+            card.querySelectorAll(".drawer-tag-chip").forEach((chip) => {
+              chip.addEventListener("click", () => {
+                const tg = chip.getAttribute("data-tag") || "";
+                const sEl = document.getElementById("drawerSearchInput");
+                if (sEl) sEl.value = tg;
+                this.searchQuery = tg;
+                document.getElementById("drawerSearchClearBtn")?.classList.remove("is-hidden");
+                this.renderItems();
+              });
+            });
           }
-
-          card.querySelectorAll('[data-act="open"]').forEach((b) => {
-            b.addEventListener("click", () => {
-              if (it.url) getApi()?.open_external_url(it.url);
-            });
-          });
-
-          card.querySelector(".drawer-img-thumb")?.addEventListener("click", () => {
-            this.openLightbox(imgUrl, it.imageFile, it.title);
-          });
-
-          card.querySelector('[data-act="vision"]')?.addEventListener("click", async () => {
-            if (!imgUrl) return;
-            try {
-              const r = await fetch(imgUrl);
-              const blob = await r.blob();
-              const fr = new FileReader();
-              fr.onload = () => {
-                if (typeof fr.result === "string") {
-                  this.close();
-                  receiveCapturedScreen(fr.result);
-                }
-              };
-              fr.readAsDataURL(blob);
-            } catch (_) {
-              showToast("Görsel AI'a aktarılamadı");
-            }
-          });
-
-          card.querySelector('[data-act="copy"]')?.addEventListener("click", async () => {
-            const copyVal = it.category === "link" ? it.url : (it.content || it.title);
-            try {
-              await navigator.clipboard.writeText(copyVal || "");
-              showToast("Panoya kopyalandı");
-            } catch (_) {
-              showToast("Kopyalanamadı");
-            }
-          });
-
-          card.querySelector('[data-act="edit"]')?.addEventListener("click", () => {
-            this.editingId = this.editingId === it.id ? "" : it.id;
-            this.renderItems();
-          });
-
-          card.querySelector('[data-act="delete"]')?.addEventListener("click", async () => {
-            const res = await fetch(`/api/drawer/${encodeURIComponent(it.id)}`, { method: "DELETE" });
-            if (res.ok) {
-              this.items = this.items.filter((x) => x.id !== it.id);
-              this.renderItems();
-              showToast("Çekmeceden silindi");
-            }
-          });
-
-          card.querySelectorAll(".drawer-tag-chip").forEach((chip) => {
-            chip.addEventListener("click", () => {
-              const tg = chip.getAttribute("data-tag") || "";
-              const sEl = document.getElementById("drawerSearchInput");
-              if (sEl) sEl.value = tg;
-              this.searchQuery = tg;
-              document.getElementById("drawerSearchClearBtn")?.classList.remove("is-hidden");
-              this.renderItems();
-            });
-          });
 
           sec.appendChild(card);
         });
@@ -1481,6 +1576,7 @@
         frag.appendChild(sec);
       });
 
+      list.innerHTML = "";
       list.appendChild(frag);
     },
 
@@ -1497,7 +1593,7 @@
       if (!list) return;
       const pins = Array.isArray(_status.pinnedFiles) ? _status.pinnedFiles : [];
       if (!pins.length) {
-        list.innerHTML = `<span style="font-size:11px;color:var(--muted);">Sabitlenmiş yerel dosya/klasör yok.</span>`;
+        list.innerHTML = `<span style="font-size:11px;color:var(--muted);">Sabitlenmiş dosya/klasör yok.</span>`;
         return;
       }
       list.innerHTML = "";
@@ -1536,13 +1632,18 @@
       this.isOpen = true;
       document.getElementById("auroraWorkspaceDrawer")?.classList.remove("is-hidden");
       document.getElementById("tbDrawerBtn")?.classList.add("is-active");
-      this.fetchItems();
-      this.renderPins();
+      if (!this._loaded) {
+        this.fetchItems(true);
+      } else if (this._dirty) {
+        this._dirty = false;
+        this.renderItems();
+      }
       requestAnimationFrame(() => document.getElementById("drawerCaptureInput")?.focus());
     },
 
     close() {
       this.isOpen = false;
+      this.editingId = "";
       document.getElementById("auroraWorkspaceDrawer")?.classList.add("is-hidden");
       document.getElementById("tbDrawerBtn")?.classList.remove("is-active");
     },
@@ -1719,7 +1820,7 @@
         <div class="desktop-toggle-row">
           <span class="desktop-toggle-info">
             <strong>Görsel Performans Profili</strong>
-            <small>Düşük kaynak kullanımı için Tasarruf (Eco) modunu seçebilirsin.</small>
+            <small>Tam Görsel: arka planda da kar ve ışıklar çalışır • Otomatik: yalnızca uygulama açıkken çalışır.</small>
           </span>
           <select id="desktopPerfModeSelect" class="field-input" style="width:155px;padding:6px 28px 6px 10px;font-size:12.5px;">
             <option value="auto">Otomatik (GPU)</option>
@@ -1743,7 +1844,7 @@
             <small>Yeni sürüm varsa SHA-256 doğrulamasıyla tek tıkla indirip günceller.</small>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-            <span class="desktop-ver-badge" id="desktopAppVersionBadge">v2.4.2</span>
+            <span class="desktop-ver-badge" id="desktopAppVersionBadge">v2.4.4</span>
             <button type="button" class="btn-primary" id="desktopCheckUpdateBtn" style="white-space:nowrap;padding:7px 13px;font-size:12px;">
               🔄 Güncellemeleri Denetle
             </button>
@@ -1755,8 +1856,16 @@
       <div class="desktop-hotkeys-strip">
         <div class="desktop-hk-pill"><kbd>Ctrl + Alt + A</kbd><span>Aurora Göster / Gizle</span></div>
         <div class="desktop-hk-pill"><kbd>Ctrl + Alt + N</kbd><span>Anında Hızlı Plan</span></div>
-        <div class="desktop-hk-pill"><kbd>Ctrl + Alt + D</kbd><span>Akıllı Çekmeceyi Aç</span></div>
+        <div class="desktop-hk-pill"><kbd>Ctrl + Alt + D</kbd><span>Çekmeceyi Aç</span></div>
         <div class="desktop-hk-pill"><kbd>Ctrl + Alt + S</kbd><span>Ekran Tara → Görsel AI</span></div>
+      </div>
+
+      <div class="desktop-danger-row">
+        <div class="desktop-toggle-info">
+          <strong class="desktop-danger-title">Uygulamadan Çık</strong>
+          <small>Arka planda da çalışmaz, tamamen kapatılır.</small>
+        </div>
+        <button type="button" class="btn-danger-solid" id="desktopQuitAppBtn">Uygulamadan Çık</button>
       </div>
     `;
 
@@ -1816,6 +1925,10 @@
 
     document.getElementById("desktopTestNotifyBtn")?.addEventListener("click", () => {
       getApi()?.send_notification("Aurora Bildirim Testi", "Masaüstü bildirimleri sorunsuz çalışıyor ✨");
+    });
+
+    document.getElementById("desktopQuitAppBtn")?.addEventListener("click", () => {
+      getApi()?.quit_app();
     });
 
     const checkBtn = document.getElementById("desktopCheckUpdateBtn");
@@ -1921,10 +2034,11 @@
       vaultText.textContent = `Obsidian Kasa Klasörü: ${_status.vaultDir}`;
     }
 
+    const formattedVer = _status.version ? `v${String(_status.version).replace(/^v/i, "")}` : "";
     const verBadge = document.getElementById("desktopAppVersionBadge");
-    if (verBadge && _status.version) {
-      verBadge.textContent = `v${String(_status.version).replace(/^v/i, "")}`;
-    }
+    if (verBadge && formattedVer) verBadge.textContent = formattedVer;
+    const tbVer = document.getElementById("tbAppVersion");
+    if (tbVer && formattedVer) tbVer.textContent = formattedVer;
 
     const slider = document.getElementById("tbOpacitySlider");
     const valEl = document.getElementById("tbOpacityVal");
@@ -1950,7 +2064,36 @@
   }
 
   function bindDesktopShortcuts() {
+    // Tüm eklentilerde Ctrl+Z, Ctrl+Y, Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+A kısayollarının kesintisiz çalışmasını garanti et
+    document.addEventListener(
+      "keydown",
+      (e) => {
+        const t = e.target;
+        const isEditable = Boolean(
+          t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)
+        );
+        if (isEditable && (e.ctrlKey || e.metaKey) && !e.altKey) {
+          const k = (e.key || "").toLowerCase();
+          if (k === "z" || k === "y" || k === "x" || k === "c" || k === "v" || k === "a") {
+            return;
+          }
+        }
+      },
+      true
+    );
+
     document.addEventListener("keydown", (e) => {
+      const t = e.target;
+      const isEditable = Boolean(
+        t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)
+      );
+      if (isEditable && (e.ctrlKey || e.metaKey) && !e.altKey) {
+        const k = (e.key || "").toLowerCase();
+        if (k === "z" || k === "y" || k === "x" || k === "c" || k === "v" || k === "a") {
+          return;
+        }
+      }
+
       const lb = document.getElementById("drawerLightbox");
       if (e.key === "Escape" && lb) {
         e.preventDefault();
@@ -1972,9 +2115,9 @@
 
       if (WorkspaceDrawer.isOpen) {
         if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
-          if (e.key === "1") { e.preventDefault(); WorkspaceDrawer.setTab("link"); return; }
-          if (e.key === "2") { e.preventDefault(); WorkspaceDrawer.setTab("image"); return; }
-          if (e.key === "3") { e.preventDefault(); WorkspaceDrawer.setTab("text"); return; }
+          if (e.key === "1") { e.preventDefault(); WorkspaceDrawer.setTab("text"); return; }
+          if (e.key === "2") { e.preventDefault(); WorkspaceDrawer.setTab("link"); return; }
+          if (e.key === "3") { e.preventDefault(); WorkspaceDrawer.setTab("image"); return; }
           if (e.key.toLowerCase() === "f") {
             e.preventDefault();
             const s = document.getElementById("drawerSearchInput");
@@ -2010,10 +2153,15 @@
     });
 
     window.addEventListener("blur", () => {
-      if (_status.ecoSleepOnBlur) setSleepState(true);
+      const mode = getPerfModePref();
+      if (mode === "full") return;
+      if (mode === "auto" || _status.ecoSleepOnBlur) setSleepState(true);
     });
     window.addEventListener("focus", () => setSleepState(false));
-    document.addEventListener("visibilitychange", () => setSleepState(document.hidden));
+    document.addEventListener("visibilitychange", () => {
+      if (getPerfModePref() === "full") setSleepState(false);
+      else setSleepState(document.hidden);
+    });
   }
 
   function onGlobalQuickCapture() {
@@ -2123,7 +2271,6 @@
     try {
       const st = await api.get_desktop_status();
       applyStatusToUi(st);
-      await WorkspaceDrawer.loadScratchpad();
       observeThemeForDwm();
     } catch (_) {
     } finally {

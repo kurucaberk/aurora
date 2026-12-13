@@ -53,7 +53,7 @@ else:
 
 import server
 
-APP_VERSION = "2.4.3"
+APP_VERSION = "2.4.4"
 # GitHub deposu varsayılanı: yeni sürüm yayınlandığında tüm kurulumlar buradan güncellenir.
 DEFAULT_GITHUB_REPO = "kurucaberk/aurora"
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -1674,15 +1674,19 @@ class AuroraDesktopApp:
         # Tepsi ve global kısayolları arka planda durdur (UI/JS thread'ini kilitleme)
         threading.Thread(target=self._stop_background_services, name="AuroraStopBg", daemon=True).start()
 
-        if destroy_window and self.window:
+        if destroy_window:
             win = self.window
-            def _destroy_win():
-                time.sleep(0.05)
-                try:
-                    win.destroy()
-                except Exception:
-                    pass
-            threading.Thread(target=_destroy_win, name="AuroraDestroyWin", daemon=True).start()
+            def _destroy_and_exit():
+                time.sleep(0.06)
+                if win:
+                    try:
+                        win.destroy()
+                    except Exception:
+                        pass
+                time.sleep(0.35)
+                self._cleanup_resources()
+                os._exit(0)
+            threading.Thread(target=_destroy_and_exit, name="AuroraDestroyWin", daemon=True).start()
 
     # --- Arka Plan Görevleri (Ultra Düşük CPU & Otomatik Bellek Koruyucu) ---
     def _start_auto_memory_guardian_thread(self) -> None:
@@ -1713,7 +1717,7 @@ class AuroraDesktopApp:
         menu = pystray.Menu(
             pystray.MenuItem("Aurora'yı Aç", lambda *_: self.show_window(), default=True),
             pystray.MenuItem("Hızlı Plan Ekle (Ctrl+Alt+N)", lambda *_: threading.Thread(target=self.trigger_quick_capture, daemon=True).start()),
-            pystray.MenuItem("Akıllı Çekmece (Ctrl+Alt+D)", lambda *_: threading.Thread(target=self.trigger_open_drawer, daemon=True).start()),
+            pystray.MenuItem("Çekmece (Ctrl+Alt+D)", lambda *_: threading.Thread(target=self.trigger_open_drawer, daemon=True).start()),
             pystray.MenuItem("Ekranı Tara → Görsel AI (Ctrl+Alt+S)", lambda *_: threading.Thread(target=self.trigger_global_vision_capture, daemon=True).start()),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem(

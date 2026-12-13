@@ -20,7 +20,7 @@
   let _apiReady = false;
   let _isSleeping = false;
   let _status = {
-    version: "2.4.4",
+    version: "2.4.5",
     githubRepo: "kurucaberk/aurora",
     isFrozen: false,
     alwaysOnTop: false,
@@ -31,6 +31,7 @@
     autoBackup: true,
     clipboardWatch: true,
     ecoSleepOnBlur: true,
+    autoUpdateCheck: false,
     opacity: 100,
     autoStart: false,
     hasTray: true,
@@ -69,6 +70,39 @@
       .replace(/ş/g, "s")
       .replace(/ö/g, "o")
       .replace(/ç/g, "c");
+  }
+
+  function formatUpdateDateTr(info) {
+    if (!info) return "";
+    const iso = info.publishedAtIso || info.publishedAt || "";
+    if (iso && iso.includes("T")) {
+      const dt = new Date(iso);
+      if (!Number.isNaN(dt.getTime())) {
+        try {
+          return new Intl.DateTimeFormat("tr-TR", {
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+          }).format(dt);
+        } catch (_) {}
+      }
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(info.publishedAt || "")) && typeof DateUtils !== "undefined") {
+      return DateUtils.formatShortTurkish(info.publishedAt) || info.publishedAt;
+    }
+    return String(info.publishedAt || "").trim();
+  }
+
+  function cleanUpdateNotes(rawNotes) {
+    const raw = String(rawNotes || "").trim();
+    if (!raw) return "";
+    return raw
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !/^\*{0,2}\s*full\s+changelog\s*\*{0,2}\s*:/i.test(l) && !/^#{1,4}\s*what'?s\s+changed\s*$/i.test(l))
+      .map((l) => l.replace(/^#{1,4}\s*/, "").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1"))
+      .join("\n")
+      .trim();
   }
 
   /* --- 0. Uyku & Görsel Performans Yönetimi --- */
@@ -235,7 +269,7 @@
           <img src="aurora-logo.png" alt="Aurora" class="tb-logo" draggable="false" />
           <div class="tb-brand-text" data-win-drag="1">
             <span class="tb-app-name">Aurora</span>
-            <span class="tb-app-ver" id="tbAppVersion">v2.4.4</span>
+            <span class="tb-app-ver" id="tbAppVersion">v2.4.5</span>
           </div>
         </div>
         <div class="tb-nav-history">
@@ -249,7 +283,7 @@
       </div>
 
       <div class="tb-center" id="tbDragCenter" data-win-drag="1">
-        <button type="button" class="tb-spotlight-btn" id="tbSpotlightBtn" title="Hızlı Ara veya Komut Çalıştır (Ctrl+K)">
+        <button type="button" class="tb-spotlight-btn" id="tbSpotlightBtn" tabindex="-1" title="Hızlı Ara veya Komut Çalıştır (Ctrl+K)">
           <span class="tb-spotlight-left">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
             <span>Ara veya komut çalıştır...</span>
@@ -257,7 +291,7 @@
           <kbd>Ctrl+K</kbd>
         </button>
 
-        <button type="button" class="tb-next-event is-hidden" id="tbNextEventBtn" title="Sıradaki kaydı Takvim'de aç">
+        <button type="button" class="tb-next-event is-hidden" id="tbNextEventBtn" tabindex="-1" title="Sıradaki kaydı Takvim'de aç">
           <span class="tb-next-dot"></span>
           <span class="tb-next-text" id="tbNextEventText"></span>
         </button>
@@ -265,42 +299,42 @@
 
       <div class="tb-right">
         <div class="tb-tools">
-          <button type="button" class="tb-tool-btn" id="tbPomoBtn" title="Odak Stüdyosu (Pomodoro + Ortam Sesleri + Zen)">
+          <button type="button" class="tb-tool-btn" tabindex="-1" id="tbPomoBtn" title="Odak Stüdyosu (Pomodoro + Ortam Sesleri + Zen)">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"></circle><polyline points="12 9 12 13 15 15"></polyline><line x1="9" y1="2" x2="15" y2="2"></line></svg>
             <span class="tb-pomo-time" id="tbPomoBtnText">25:00</span>
           </button>
 
-          <button type="button" class="tb-tool-btn" id="tbDrawerBtn" title="Çekmece (Ctrl+Shift+D / Ctrl+Alt+D)">
+          <button type="button" class="tb-tool-btn" tabindex="-1" id="tbDrawerBtn" title="Çekmece (Ctrl+Shift+D / Ctrl+Alt+D)">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="3" y1="10" x2="21" y2="10"></line><line x1="9" y1="15" x2="15" y2="15"></line></svg>
             <span class="tb-tool-label">Çekmece</span>
           </button>
 
-          <button type="button" class="tb-tool-btn" id="tbVisionSnapBtn" title="Ekranı Tara → Görsel AI (Ctrl+Alt+S) • Sağ tık: Panodaki görseli tara">
+          <button type="button" class="tb-tool-btn" tabindex="-1" id="tbVisionSnapBtn" title="Ekranı Tara → Görsel AI (Ctrl+Alt+S) • Sağ tık: Panodaki görseli tara">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
             <span class="tb-tool-label">Tara</span>
           </button>
 
-          <button type="button" class="tb-tool-btn" id="tbOpacityBtn" title="Pencere Şeffaflığı (Ghost Mode)">
+          <button type="button" class="tb-tool-btn" tabindex="-1" id="tbOpacityBtn" title="Pencere Şeffaflığı (Ghost Mode)">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" opacity="0.35"></path></svg>
           </button>
 
-          <button type="button" class="tb-tool-btn" id="tbMiniBtn" title="Mini Kompakt Mod">
+          <button type="button" class="tb-tool-btn" tabindex="-1" id="tbMiniBtn" title="Mini Kompakt Mod">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><rect x="12" y="10" width="7" height="9" rx="1"></rect></svg>
           </button>
 
-          <button type="button" class="tb-tool-btn" id="tbPinBtn" title="Her Zaman Üstte Tut">
+          <button type="button" class="tb-tool-btn" tabindex="-1" id="tbPinBtn" title="Her Zaman Üstte Tut">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="17" x2="12" y2="22"></line><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"></path></svg>
           </button>
         </div>
 
         <div class="tb-win-controls">
-          <button type="button" class="tb-win-btn" id="tbMinBtn" title="Simge Durumuna Küçült" aria-label="Küçült">
+          <button type="button" class="tb-win-btn" tabindex="-1" id="tbMinBtn" title="Simge Durumuna Küçült" aria-label="Küçült">
             <svg width="12" height="12" viewBox="0 0 12 12"><line x1="2" y1="6.5" x2="10" y2="6.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
           </button>
-          <button type="button" class="tb-win-btn" id="tbMaxBtn" title="Tam Ekran / Geri Yükle" aria-label="Büyüt">
+          <button type="button" class="tb-win-btn" tabindex="-1" id="tbMaxBtn" title="Tam Ekran / Geri Yükle" aria-label="Büyüt">
             ${ICON_MAX}
           </button>
-          <button type="button" class="tb-win-btn is-close" id="tbCloseBtn" title="Kapat" aria-label="Kapat">
+          <button type="button" class="tb-win-btn is-close" tabindex="-1" id="tbCloseBtn" title="Kapat" aria-label="Kapat">
             <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5 L9.5 9.5 M9.5 2.5 L2.5 9.5" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/></svg>
           </button>
         </div>
@@ -970,7 +1004,7 @@
     },
   };
 
-  /* --- 8. Çekmece (Sade, Hızlı, Donmasız, Kolay Metin/Link/Görsel Yönetimi) --- */
+  /* --- 8. Çekmece (Anında Açılan, Etiketsiz, Yerel Tarih/Saatli, Arama Çubuğu Senkronlu) --- */
   const WorkspaceDrawer = {
     isOpen: false,
     activeTab: "all", // "all" | "text" | "link" | "image"
@@ -979,16 +1013,69 @@
     editingId: "",
     _loaded: false,
     _loading: false,
-    _dirty: true,
+    _renderedOnce: false,
     _scratchLoaded: false,
     _saveTimer: null,
+    _highlightTimer: null,
+
+    _syncGlobalSearch() {
+      window.__AURORA_DRAWER_ITEMS__ = this.items;
+      window.dispatchEvent(new CustomEvent("aurora:drawerchange"));
+    },
+
+    _resolveLocalDateTime(it) {
+      let dateStr = "";
+      let timeStr = "";
+      let sortMs = 0;
+
+      if (it && it.createdAt) {
+        const dt = new Date(it.createdAt);
+        if (!Number.isNaN(dt.getTime())) {
+          sortMs = dt.getTime();
+          if (typeof DateUtils !== "undefined") {
+            dateStr = DateUtils.toLocalDateStr(dt);
+            timeStr = `${DateUtils.pad(dt.getHours())}:${DateUtils.pad(dt.getMinutes())}`;
+          } else {
+            const p = (n) => String(n).padStart(2, "0");
+            dateStr = `${dt.getFullYear()}-${p(dt.getMonth() + 1)}-${p(dt.getDate())}`;
+            timeStr = `${p(dt.getHours())}:${p(dt.getMinutes())}`;
+          }
+        }
+      }
+
+      if (!dateStr && it && typeof it.createdDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(it.createdDate)) {
+        dateStr = it.createdDate;
+      }
+      if (!timeStr && it && typeof it.createdTime === "string" && /^\d{2}:\d{2}$/.test(it.createdTime)) {
+        timeStr = it.createdTime;
+      }
+      if (!sortMs && dateStr) {
+        const parsed = new Date(`${dateStr}T${timeStr || "00:00"}:00`);
+        if (!Number.isNaN(parsed.getTime())) sortMs = parsed.getTime();
+      }
+      return { dateStr, timeStr, sortMs };
+    },
+
+    _sortItemsInPlace() {
+      this.items.sort((a, b) => this._resolveLocalDateTime(b).sortMs - this._resolveLocalDateTime(a).sortMs);
+    },
 
     mount() {
       if (document.getElementById("auroraWorkspaceDrawer")) return;
+
+      // Sunucu ön yüklemesinden 0 ms'de veriyi al (ilk açılışta ağ beklemesi ve donma sıfır)
+      if (Array.isArray(window.__AURORA_PRELOAD__?.drawerItems)) {
+        this.items = window.__AURORA_PRELOAD__.drawerItems.slice();
+        this._sortItemsInPlace();
+        this._loaded = true;
+        this._syncGlobalSearch();
+      }
+
       const drawer = document.createElement("aside");
       drawer.id = "auroraWorkspaceDrawer";
-      drawer.className = "aurora-workspace-drawer is-hidden";
+      drawer.className = "aurora-workspace-drawer";
       drawer.setAttribute("aria-label", "Çekmece");
+      drawer.setAttribute("aria-hidden", "true");
       drawer.innerHTML = `
         <header class="drawer-header">
           <div class="drawer-title-wrap">
@@ -1027,7 +1114,7 @@
             <div class="drawer-capture-actions">
               <div class="drawer-capture-left">
                 <button type="button" class="drawer-mini-btn" id="drawerPickImageBtn" title="Bilgisayardan görsel ekle">🖼️ Görsel</button>
-                <button type="button" class="drawer-mini-btn" id="drawerSmartPasteBtn" title="Windows Pano Geçmişini (Win + V) aç">📋 Win+V</button>
+                <button type="button" class="drawer-mini-btn" id="drawerSmartPasteBtn" title="Pano Geçmişini Aç (Win+V) veya Panodan Yapıştır">📋 Pano</button>
               </div>
               <button type="button" class="btn-primary drawer-save-btn" id="drawerAddBtn" title="Kaydet (Ctrl+Enter)">Kaydet</button>
             </div>
@@ -1078,7 +1165,6 @@
           capInput?.focus();
         }
       });
-      // Normal Enter yeni satır açar; Ctrl+Enter kaydeder (çok satırlı metin yazmak kolay)
       capInput?.addEventListener("keydown", (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
           e.preventDefault();
@@ -1115,8 +1201,7 @@
         if (txt.trim()) this.savePayload({ text: txt.trim() });
       });
 
-      // Akıllı ama müdahalesiz Ctrl+V: Input/textarea içindeyken normal metin yapıştırmaya (ve Ctrl+Z/X'e) ASLA engel olmaz;
-      // yalnızca görselleri doğrudan yakalar veya odak metin kutusu dışındayken hızlı ekler.
+      // Input/textarea içindeyken normal Ctrl+V/Z/X doğal çalışır; görsel yapıştırılırsa doğrudan yakalanır
       document.addEventListener(
         "paste",
         (e) => {
@@ -1140,7 +1225,6 @@
             }
           }
 
-          // Input/textarea içindeyken normal Ctrl+V doğal biçimde çalışsın!
           if (isEditingField) return;
 
           const pastedText = e.clipboardData?.getData("text/plain") || "";
@@ -1153,7 +1237,6 @@
         true
       );
 
-      // Karalama & Sabit Dosyalar yalnızca açıldığında yüklenir (ilk açılış donmasını sıfırlar)
       const extrasEl = document.getElementById("drawerExtrasDetails");
       extrasEl?.addEventListener("toggle", () => {
         if (extrasEl.open && !this._scratchLoaded) {
@@ -1185,13 +1268,19 @@
         }
       });
 
-      // Açılışı bloklamadan arka planda ön-yükleme yap
-      setTimeout(() => this.prefetch(), 700);
-    },
-
-    prefetch() {
-      if (this._loaded || this._loading) return;
-      this.fetchItems(false);
+      // DOM ve listeyi uygulama boşta iken önceden ısıt -> ilk açılış anında sıfır donma
+      const warmRender = () => {
+        if (this._loaded) {
+          this.renderItems();
+        } else {
+          this.fetchItems(true);
+        }
+      };
+      if (typeof requestIdleCallback === "function") {
+        requestIdleCallback(warmRender, { timeout: 350 });
+      } else {
+        setTimeout(warmRender, 120);
+      }
     },
 
     setTab(tab) {
@@ -1211,10 +1300,10 @@
         if (!res.ok) return;
         const data = await res.json();
         this.items = Array.isArray(data.items) ? data.items : [];
+        this._sortItemsInPlace();
         this._loaded = true;
-        this._dirty = true;
-        if (renderNow && this.isOpen) {
-          this._dirty = false;
+        this._syncGlobalSearch();
+        if (renderNow) {
           this.renderItems();
         }
       } catch (_) {
@@ -1276,10 +1365,19 @@
 
     async savePayload(payload) {
       try {
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, "0");
+        const enriched = {
+          ...payload,
+          createdDate: typeof DateUtils !== "undefined"
+            ? DateUtils.toLocalDateStr(now)
+            : `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
+          createdTime: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
+        };
         const res = await fetch("/api/drawer", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
+          body: JSON.stringify(enriched),
         });
         const data = await res.json();
         if (!res.ok || !data.item) {
@@ -1287,7 +1385,9 @@
         }
         const saved = data.item;
         this.items.unshift(saved);
+        this._sortItemsInPlace();
         this._loaded = true;
+        this._syncGlobalSearch();
         if (this.activeTab !== "all" && this.activeTab !== saved.category) {
           this.setTab(saved.category);
         } else {
@@ -1305,14 +1405,15 @@
 
     _matchesSearch(item, qFolded) {
       if (!qFolded) return true;
+      const dtInfo = this._resolveLocalDateTime(item);
       const hay = foldTr([
         item.title,
         item.content,
         item.note,
         item.url,
         item.platform,
-        item.createdDate,
-        (item.tags || []).join(" "),
+        dtInfo.dateStr,
+        dtInfo.timeStr,
       ].join(" "));
       return qFolded.split(/\s+/).filter(Boolean).every((tok) => hay.includes(tok));
     },
@@ -1322,8 +1423,8 @@
       if (typeof DateUtils !== "undefined") {
         const today = DateUtils.toLocalDateStr();
         const yest = DateUtils.toLocalDateStr(DateUtils.addDays(new Date(), -1));
-        if (dateStr === today) return "Bugün";
-        if (dateStr === yest) return "Dün";
+        if (dateStr === today) return `Bugün • ${DateUtils.formatFriendlyTurkish(dateStr)}`;
+        if (dateStr === yest) return `Dün • ${DateUtils.formatFriendlyTurkish(dateStr)}`;
         return DateUtils.formatShortTurkish(dateStr) || dateStr;
       }
       return dateStr;
@@ -1354,6 +1455,7 @@
     renderItems() {
       const list = document.getElementById("drawerItemsList");
       if (!list) return;
+      this._renderedOnce = true;
 
       const qFolded = foldTr(this.searchQuery);
       const counts = { all: 0, text: 0, link: 0, image: 0 };
@@ -1388,24 +1490,29 @@
 
       const byDate = new Map();
       filteredActive.forEach((it) => {
-        const d = it.createdDate || "";
+        const dtInfo = this._resolveLocalDateTime(it);
+        const d = dtInfo.dateStr || "";
         if (!byDate.has(d)) byDate.set(d, []);
-        byDate.get(d).push(it);
+        byDate.get(d).push({ it, dtInfo });
       });
 
+      const sortedDates = Array.from(byDate.keys()).sort((a, b) => b.localeCompare(a));
       const frag = document.createDocumentFragment();
       const catBadges = { text: "Metin", link: "Link", image: "Görsel" };
 
-      byDate.forEach((groupItems, dateStr) => {
+      sortedDates.forEach((dateStr) => {
+        const groupEntries = byDate.get(dateStr) || [];
         const sec = document.createElement("section");
         sec.className = "drawer-date-group";
-        sec.innerHTML = `<div class="drawer-date-heading"><span>${esc(this._formatDateHeader(dateStr))}</span><span>${groupItems.length}</span></div>`;
+        sec.innerHTML = `<div class="drawer-date-heading"><span>${esc(this._formatDateHeader(dateStr))}</span><span>${groupEntries.length}</span></div>`;
 
-        groupItems.forEach((it) => {
+        groupEntries.forEach(({ it, dtInfo }) => {
           const card = document.createElement("article");
           card.className = "drawer-item-card" + (this.editingId === it.id ? " is-editing" : "");
+          card.dataset.drawerId = it.id;
           const imgUrl = it.imageFile ? `/api/vault/image/${encodeURIComponent(it.imageFile)}` : "";
           const badgeLabel = it.category === "link" && it.platform ? it.platform : (catBadges[it.category] || "Kayıt");
+          const timeDisplay = dtInfo.timeStr || "";
 
           if (this.editingId === it.id) {
             const currentBody = it.category === "link" ? (it.note || "") : (it.content || "");
@@ -1413,7 +1520,6 @@
               <div class="drawer-edit-form">
                 <input type="text" data-ef="title" value="${esc(it.title || "")}" placeholder="Başlık" />
                 <textarea data-ef="content" rows="4" placeholder="${it.category === "link" ? "Kısa not..." : "Metin içeriği..."}">${esc(currentBody)}</textarea>
-                <input type="text" data-ef="tags" value="${esc((it.tags || []).join(", "))}" placeholder="Etiket (isteğe bağlı, örn: iş, fikir)" />
                 <div class="drawer-edit-footer">
                   <span class="drawer-edit-hint">Ctrl+Enter kaydet • Esc iptal</span>
                   <div style="display:flex;gap:6px;">
@@ -1427,10 +1533,9 @@
             const doSave = async () => {
               const title = card.querySelector('[data-ef="title"]')?.value.trim() || it.title;
               const bodyVal = card.querySelector('[data-ef="content"]')?.value ?? "";
-              const tags = card.querySelector('[data-ef="tags"]')?.value || "";
               const patch = it.category === "link"
-                ? { title, note: bodyVal.trim(), tags }
-                : { title, content: bodyVal.trim(), tags };
+                ? { title, note: bodyVal.trim() }
+                : { title, content: bodyVal.trim() };
               const res = await fetch(`/api/drawer/${encodeURIComponent(it.id)}`, {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
@@ -1441,6 +1546,7 @@
                 const idx = this.items.findIndex((x) => x.id === it.id);
                 if (idx >= 0 && d.item) this.items[idx] = d.item;
                 this.editingId = "";
+                this._syncGlobalSearch();
                 this.renderItems();
                 showToast("Güncellendi ✓");
               }
@@ -1473,13 +1579,12 @@
               }
             });
           } else {
-            const tagsList = Array.isArray(it.tags) ? it.tags.filter(Boolean) : [];
             const showBody = it.category === "text" && it.content && it.content.trim() !== (it.title || "").trim();
             card.innerHTML = `
               <div class="drawer-item-top">
                 <div class="drawer-item-meta">
                   <span class="drawer-plat-badge is-${esc(it.category || "text")}">${esc(badgeLabel)}</span>
-                  <span class="drawer-time-lbl">${esc(it.createdTime || "")}</span>
+                  ${timeDisplay ? `<span class="drawer-time-lbl">${esc(timeDisplay)}</span>` : ""}
                 </div>
                 <div class="drawer-item-actions">
                   ${it.category === "link" ? `<button type="button" class="icon-action-btn" data-act="open" title="Tarayıcıda Aç">↗</button>` : ""}
@@ -1494,10 +1599,8 @@
               ${it.category === "image" && imgUrl ? `<img src="${esc(imgUrl)}" alt="${esc(it.title)}" class="drawer-img-thumb" loading="lazy" decoding="async" />` : ""}
               ${showBody ? `<div class="drawer-text-body">${esc(it.content)}</div>` : ""}
               ${it.note ? `<div class="drawer-item-note">${esc(it.note)}</div>` : ""}
-              ${tagsList.length ? `<div class="drawer-tags-row">${tagsList.map((t) => `<button type="button" class="drawer-tag-chip" data-tag="${esc(t)}">#${esc(t)}</button>`).join("")}</div>` : ""}
             `;
 
-            // Metin kartına çift tıklayınca doğrudan düzenlemeye geç
             if (it.category === "text") {
               card.addEventListener("dblclick", (e) => {
                 if (e.target.closest("button")) return;
@@ -1553,20 +1656,10 @@
               const res = await fetch(`/api/drawer/${encodeURIComponent(it.id)}`, { method: "DELETE" });
               if (res.ok) {
                 this.items = this.items.filter((x) => x.id !== it.id);
+                this._syncGlobalSearch();
                 this.renderItems();
                 showToast("Silindi");
               }
-            });
-
-            card.querySelectorAll(".drawer-tag-chip").forEach((chip) => {
-              chip.addEventListener("click", () => {
-                const tg = chip.getAttribute("data-tag") || "";
-                const sEl = document.getElementById("drawerSearchInput");
-                if (sEl) sEl.value = tg;
-                this.searchQuery = tg;
-                document.getElementById("drawerSearchClearBtn")?.classList.remove("is-hidden");
-                this.renderItems();
-              });
             });
           }
 
@@ -1622,29 +1715,65 @@
       });
     },
 
+    focusItem(itemId) {
+      if (!itemId) return this.open();
+      this.searchQuery = "";
+      const sEl = document.getElementById("drawerSearchInput");
+      if (sEl) sEl.value = "";
+      document.getElementById("drawerSearchClearBtn")?.classList.add("is-hidden");
+      this.activeTab = "all";
+      document.querySelectorAll("[data-drawer-tab]").forEach((b) => {
+        b.classList.toggle("is-active", b.getAttribute("data-drawer-tab") === "all");
+      });
+      this.open({ skipInputFocus: true });
+      this.renderItems();
+
+      requestAnimationFrame(() => {
+        const list = document.getElementById("drawerItemsList");
+        const target = list?.querySelector(`[data-drawer-id="${CSS.escape(itemId)}"]`);
+        if (target) {
+          target.scrollIntoView({ behavior: "smooth", block: "center" });
+          target.classList.remove("is-search-highlight");
+          void target.offsetWidth;
+          target.classList.add("is-search-highlight");
+          clearTimeout(this._highlightTimer);
+          this._highlightTimer = setTimeout(() => target.classList.remove("is-search-highlight"), 2200);
+        }
+      });
+    },
+
     toggle() {
       if (this.isOpen) this.close();
       else this.open();
     },
 
-    open() {
+    open(opts = {}) {
       PluginManager.closeAll("drawer");
       this.isOpen = true;
-      document.getElementById("auroraWorkspaceDrawer")?.classList.remove("is-hidden");
+      const drawerEl = document.getElementById("auroraWorkspaceDrawer");
+      drawerEl?.classList.add("is-open");
+      drawerEl?.setAttribute("aria-hidden", "false");
       document.getElementById("tbDrawerBtn")?.classList.add("is-active");
       if (!this._loaded) {
         this.fetchItems(true);
-      } else if (this._dirty) {
-        this._dirty = false;
+      } else if (!this._renderedOnce) {
         this.renderItems();
       }
-      requestAnimationFrame(() => document.getElementById("drawerCaptureInput")?.focus());
+      if (!opts.skipInputFocus) {
+        setTimeout(() => {
+          if (this.isOpen && !this.editingId) {
+            document.getElementById("drawerCaptureInput")?.focus({ preventScroll: true });
+          }
+        }, 75);
+      }
     },
 
     close() {
       this.isOpen = false;
       this.editingId = "";
-      document.getElementById("auroraWorkspaceDrawer")?.classList.add("is-hidden");
+      const drawerEl = document.getElementById("auroraWorkspaceDrawer");
+      drawerEl?.classList.remove("is-open");
+      drawerEl?.setAttribute("aria-hidden", "true");
       document.getElementById("tbDrawerBtn")?.classList.remove("is-active");
     },
   };
@@ -1817,6 +1946,17 @@
           </span>
         </label>
 
+        <label class="desktop-toggle-row">
+          <span class="desktop-toggle-info">
+            <strong>Açılışta Otomatik Güncelleme Kontrolü</strong>
+            <small>Açık olduğunda her başlatmada yeni sürüm taranır ve güncelleme varsa önüne pencere çıkar.</small>
+          </span>
+          <span class="desktop-switch">
+            <input type="checkbox" id="desktopPrefAutoUpdate" />
+            <span class="desktop-switch-slider"></span>
+          </span>
+        </label>
+
         <div class="desktop-toggle-row">
           <span class="desktop-toggle-info">
             <strong>Görsel Performans Profili</strong>
@@ -1844,7 +1984,7 @@
             <small>Yeni sürüm varsa SHA-256 doğrulamasıyla tek tıkla indirip günceller.</small>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-            <span class="desktop-ver-badge" id="desktopAppVersionBadge">v2.4.4</span>
+            <span class="desktop-ver-badge" id="desktopAppVersionBadge">v2.4.5</span>
             <button type="button" class="btn-primary" id="desktopCheckUpdateBtn" style="white-space:nowrap;padding:7px 13px;font-size:12px;">
               🔄 Güncellemeleri Denetle
             </button>
@@ -1896,6 +2036,7 @@
     bindPref("desktopPrefNotify", "notifyEnabled", "Masaüstü bildirimleri açıldı", "Masaüstü bildirimleri kapatıldı");
     bindPref("desktopPrefPin", "alwaysOnTop", "Pencere üstte sabitlendi", "Üstte tutma kapatıldı");
     bindPref("desktopPrefBackup", "autoBackup", "Otomatik günlük yedekleme açıldı", "Otomatik günlük yedekleme kapatıldı");
+    bindPref("desktopPrefAutoUpdate", "autoUpdateCheck", "Açılışta otomatik güncelleme kontrolü açıldı", "Açılışta otomatik güncelleme kontrolü kapatıldı");
 
     document.getElementById("desktopPerfModeSelect")?.addEventListener("change", (e) => {
       applyPerfMode(e.target.value);
@@ -1961,13 +2102,15 @@
 
         statusBox.classList.add("is-avail");
         const sizeBadge = info.assetSizeMb ? ` • ${info.assetSizeMb} MB` : "";
-        const notesHtml = info.notes
-          ? `<div class="desktop-update-notes">${esc(info.notes)}</div>`
+        const pubDateTr = formatUpdateDateTr(info);
+        const cleanedNotes = cleanUpdateNotes(info.notes);
+        const notesHtml = cleanedNotes
+          ? `<div class="desktop-update-notes">${esc(cleanedNotes)}</div>`
           : "";
         statusBox.innerHTML = `
           <div class="desktop-update-avail-head">
             <strong>🎉 Yeni sürüm mevcut: v${esc(info.latestVersion)}</strong>
-            <small>Mevcut: v${esc(info.currentVersion)}${info.publishedAt ? " • " + esc(info.publishedAt) : ""}${sizeBadge}</small>
+            <small>Mevcut: v${esc(info.currentVersion)}${pubDateTr ? " • " + esc(pubDateTr) : ""}${sizeBadge}</small>
           </div>
           ${notesHtml}
           <div class="backup-actions-row" style="margin-top:6px;">
@@ -2028,6 +2171,7 @@
     setCheck("desktopPrefNotify", _status.notifyEnabled);
     setCheck("desktopPrefPin", _status.alwaysOnTop);
     setCheck("desktopPrefBackup", _status.autoBackup);
+    setCheck("desktopPrefAutoUpdate", _status.autoUpdateCheck);
 
     const vaultText = document.getElementById("desktopVaultPathText");
     if (vaultText && _status.vaultDir) {
@@ -2157,7 +2301,12 @@
       if (mode === "full") return;
       if (mode === "auto" || _status.ecoSleepOnBlur) setSleepState(true);
     });
-    window.addEventListener("focus", () => setSleepState(false));
+    window.addEventListener("focus", () => {
+      setSleepState(false);
+      if (document.activeElement && document.activeElement.id === "tbSpotlightBtn") {
+        document.activeElement.blur();
+      }
+    });
     document.addEventListener("visibilitychange", () => {
       if (getPerfModePref() === "full") setSleepState(false);
       else setSleepState(document.hidden);
@@ -2190,9 +2339,15 @@
     VisionView.analyzeImage();
   }
 
+  function openDrawerItem(itemId) {
+    setSleepState(false);
+    WorkspaceDrawer.focusItem(itemId);
+  }
+
   window.AuroraDesktop = {
     onGlobalQuickCapture,
     onGlobalOpenDrawer,
+    openDrawerItem,
     receiveCapturedScreen,
     onSmartClipboard,
     syncPinState,
@@ -2205,6 +2360,9 @@
   function revealWindowPainted() {
     requestAnimationFrame(() => {
       document.documentElement.classList.remove("aurora-booting");
+      if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === "function") {
+        document.activeElement.blur();
+      }
       requestAnimationFrame(() => {
         const api = getApi();
         if (api && typeof api.notify_app_ready === "function") {
@@ -2214,35 +2372,69 @@
     });
   }
 
-  function showStartupUpdateBanner(info) {
+  function showStartupUpdatePopup(info) {
     if (!info || !info.ok || !info.hasUpdate || !info.downloadUrl) return;
-    document.getElementById("auroraUpdateBanner")?.remove();
+    document.getElementById("auroraUpdateModalBackdrop")?.remove();
 
-    const banner = document.createElement("div");
-    banner.id = "auroraUpdateBanner";
-    banner.className = "aurora-clip-banner";
-    banner.innerHTML = `
-      <span class="clip-banner-text"><strong>Yeni sürüm hazır:</strong> Aurora v${esc(info.latestVersion)} (mevcut: v${esc(info.currentVersion)})</span>
-      <button type="button" class="btn-primary" id="updNowBannerBtn" style="padding:5px 12px;font-size:12px;white-space:nowrap;">⬇ Güncelle</button>
-      <button type="button" class="icon-action-btn" id="updLaterBannerBtn" aria-label="Sonra">✕</button>
+    const pubDateTr = formatUpdateDateTr(info);
+    const cleanedNotes = cleanUpdateNotes(info.notes);
+    const sizeBadge = info.assetSizeMb ? ` • ${info.assetSizeMb} MB` : "";
+
+    const backdrop = document.createElement("div");
+    backdrop.id = "auroraUpdateModalBackdrop";
+    backdrop.className = "aurora-update-modal-backdrop";
+    backdrop.innerHTML = `
+      <div class="aurora-update-modal" role="dialog" aria-modal="true" aria-label="Yeni Güncelleme Mevcut">
+        <div class="upd-modal-head">
+          <div class="upd-modal-title-wrap">
+            <span class="upd-modal-pill">Yeni Sürüm</span>
+            <h3>Aurora v${esc(info.latestVersion)} Hazır</h3>
+          </div>
+          <button type="button" class="icon-action-btn" id="updModalCloseBtn" aria-label="Kapat">✕</button>
+        </div>
+        <p class="upd-modal-meta">Mevcut sürüm: v${esc(info.currentVersion)}${pubDateTr ? " • " + esc(pubDateTr) : ""}${sizeBadge}</p>
+        ${cleanedNotes ? `<div class="desktop-update-notes">${esc(cleanedNotes)}</div>` : `<p class="upd-modal-desc">Yeni iyileştirmeler ve hata düzeltmeleri SHA-256 doğrulamasıyla güvenle indirilecek.</p>`}
+        <div class="upd-modal-actions">
+          <button type="button" class="btn-soft" id="updModalLaterBtn">Daha Sonra</button>
+          <button type="button" class="btn-soft" id="updModalGithubBtn">GitHub'da Gör</button>
+          <button type="button" class="btn-primary" id="updModalInstallBtn">⬇ İndir ve Güncelle</button>
+        </div>
+      </div>
     `;
-    document.body.appendChild(banner);
+    document.body.appendChild(backdrop);
 
-    document.getElementById("updLaterBannerBtn")?.addEventListener("click", () => banner.remove());
-    const btn = document.getElementById("updNowBannerBtn");
-    btn?.addEventListener("click", async () => {
+    const closeModal = () => {
+      document.removeEventListener("keydown", onEsc);
+      backdrop.remove();
+    };
+    const onEsc = (e) => {
+      if (e.key === "Escape") closeModal();
+    };
+    document.addEventListener("keydown", onEsc);
+
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) closeModal();
+    });
+    document.getElementById("updModalCloseBtn")?.addEventListener("click", closeModal);
+    document.getElementById("updModalLaterBtn")?.addEventListener("click", closeModal);
+    document.getElementById("updModalGithubBtn")?.addEventListener("click", () => {
+      if (info.htmlUrl) getApi()?.open_external_url(info.htmlUrl);
+    });
+
+    const installBtn = document.getElementById("updModalInstallBtn");
+    installBtn?.addEventListener("click", async () => {
       const api = getApi();
       if (!api || !api.apply_update) return;
-      btn.disabled = true;
-      btn.textContent = "İndiriliyor...";
+      installBtn.disabled = true;
+      installBtn.innerHTML = `<span class="inline-spinner"></span>İndiriliyor...`;
       showToast("Yeni sürüm indiriliyor ve SHA-256 doğrulanıyor...");
       const res = await api.apply_update(info.downloadUrl, info.assetName);
       if (res && res.ok) {
-        btn.textContent = res.restarting ? "Yeniden başlatılıyor..." : "İndirildi ✓";
+        installBtn.textContent = res.restarting ? "✓ Yeniden Başlatılıyor..." : "✓ İndirildi";
         showToast(res.message || "Güncelleme uygulanıyor...");
       } else {
-        btn.disabled = false;
-        btn.textContent = "⬇ Güncelle";
+        installBtn.disabled = false;
+        installBtn.textContent = "⬇ İndir ve Güncelle";
         showToast((res && res.error) || "Güncelleme uygulanamadı");
       }
     });
@@ -2251,17 +2443,19 @@
   function scheduleStartupUpdateCheck() {
     if (window.__auroraAutoUpdateChecked) return;
     window.__auroraAutoUpdateChecked = true;
+    // Yalnızca Ayarlar'dan "Açılışta Otomatik Güncelleme Kontrolü" açık olan kullanıcılarda çalışır
+    if (!_status.autoUpdateCheck) return;
     setTimeout(async () => {
+      if (!_status.autoUpdateCheck) return;
       const api = getApi();
       if (!api || typeof api.check_for_updates !== "function") return;
-      if (!_status.githubRepo) return;
       try {
-        const info = await api.check_for_updates(_status.githubRepo);
+        const info = await api.check_for_updates("");
         if (info && info.ok && info.hasUpdate && info.downloadUrl) {
-          showStartupUpdateBanner(info);
+          showStartupUpdatePopup(info);
         }
       } catch (_) {}
-    }, 3500);
+    }, 2200);
   }
 
   async function syncInitialStatus() {

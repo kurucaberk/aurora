@@ -53,7 +53,7 @@ else:
 
 import server
 
-APP_VERSION = "2.4.4"
+APP_VERSION = "2.4.5"
 # GitHub deposu varsayılanı: yeni sürüm yayınlandığında tüm kurulumlar buradan güncellenir.
 DEFAULT_GITHUB_REPO = "kurucaberk/aurora"
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -72,8 +72,10 @@ DEFAULT_DESKTOP_CONFIG = {
     "clipboardWatch": True,
     "ecoSleepOnBlur": True,
     "opacity": 100,
-    "windowWidth": 1340,
-    "windowHeight": 840,
+    "autoUpdateCheck": False,
+    "windowSizeCustomized": False,
+    "windowWidth": 1380,
+    "windowHeight": 900,
     "githubRepo": DEFAULT_GITHUB_REPO,
     "pinnedFiles": [],
     "focusStats": {"date": "", "minutes": 0, "sessions": 0},
@@ -321,6 +323,91 @@ def _get_window_dpi(hwnd: int) -> int:
         return dpi if dpi >= 96 else 96
     except Exception:
         return 96
+
+
+def _get_system_dpi() -> int:
+    if sys.platform != "win32":
+        return 96
+    try:
+        fn = ctypes.windll.user32.GetDpiForSystem
+        fn.restype = ctypes.c_uint
+        dpi = int(fn())
+        return dpi if dpi >= 96 else 96
+    except Exception:
+        return 96
+
+
+def _compute_default_window_geometry(hwnd: int | None = None) -> tuple[int, int, int, int, int, int]:
+    """
+    Ekran çalışma alanına orantılı ideal pencere boyutunu ve ortalanmış konumunu döndürür.
+    Dönüş: (logical_w, logical_h, phys_x, phys_y, phys_w, phys_h)
+    """
+    wl, wt, wr, wb = _get_monitor_work_area(hwnd=hwnd)
+    work_w = max(800, wr - wl)
+    work_h = max(600, wb - wt)
+    dpi = _get_window_dpi(hwnd) if hwnd else _get_system_dpi()
+    scale = dpi / 96.0
+    work_w_log = work_w / scale
+    work_h_log = work_h / scale
+
+    log_w = max(1160, min(1420, int(round(work_w_log * 0.72))))
+    log_h = max(760, min(920, int(round(work_h_log * 0.87))))
+    if log_w > int(work_w_log - 32):
+        log_w = max(900, int(work_w_log - 32))
+    if log_h > int(work_h_log - 24):
+        log_h = max(620, int(work_h_log - 24))
+
+    phys_w = min(work_w - 20, int(round(log_w * scale)))
+    phys_h = min(work_h - 16, int(round(log_h * scale)))
+    phys_x = wl + max(8, (work_w - phys_w) // 2)
+    phys_y = wt + max(8, (work_h - phys_h) // 2)
+    return log_w, log_h, phys_x, phys_y, phys_w, phys_h
+
+
+_TR_MONTHS_LIST = [
+    "", "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
+    "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık",
+]
+
+
+def _format_release_date_tr(iso_str: str) -> str:
+    """GitHub UTC ISO tarihini kullanıcının yerel saat dilimine çevirip Türkçe yazar."""
+    raw = str(iso_str or "").strip()
+    if not raw:
+        return ""
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00")).astimezone()
+        return f"{dt.day} {_TR_MONTHS_LIST[dt.month]} {dt.year}"
+    except Exception:
+        m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", raw)
+        if m:
+            y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            if 1 <= mo <= 12:
+                return f"{d} {_TR_MONTHS_LIST[mo]} {y}"
+        return raw[:10]
+
+
+def _clean_release_notes(raw_notes: str) -> str:
+    """GitHub'ın otomatik ürettiği ham Full Changelog ve Markdown kalıntılarını temizler."""
+    text = str(raw_notes or "").strip()
+    if not text:
+        return ""
+    cleaned_lines = []
+    for line in text.splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        if re.match(r"^\*{0,2}\s*full\s+changelog\s*\*{0,2}\s*:", s, re.IGNORECASE):
+            continue
+        if re.match(r"^#{1,4}\s*what'?s\s+changed\s*$", s, re.IGNORECASE):
+            continue
+        s = re.sub(r"^#{1,4}\s*", "", s)
+        s = re.sub(r"\*\*([^*]+)\*\*", r"", s)
+        s = re.sub(r"`([^`]+)`", r"", s)
+        s = re.sub(r"\s+in\s+https?://github\.com/\S+$", "", s)
+        if s:
+            cleaned_lines.append(s)
+    return "\n".join(cleaned_lines)[:1200]
 
 
 def _get_monitor_work_area(hwnd: int | None = None, pt: _WIN_POINT | None = None) -> tuple[int, int, int, int]:
@@ -995,13 +1082,25 @@ class AuroraDesktopApp:
                 return True
             self._window_revealed = True
         try:
+            hwnd = _find_window_hwnd("Aurora")
+            if hwnd and not self.config.get("miniMode", False) and not self.is_maximized and not self.is_snapped:
+                wl, wt, wr, wb = _get_monitor_work_area(hwnd=hwnd)
+                if not self.config.get("windowSizeCustomized", False):
+                    _, _, px, py, pw, ph = _compute_default_window_geometry(hwnd=hwnd)
+                    _set_window_pos(hwnd, px, py, pw, ph)
+                else:
+                    dpi = _get_window_dpi(hwnd)
+                    scale = dpi / 96.0
+                    pw = min(wr - wl - 20, int(round(int(self.config.get("windowWidth", 1380)) * scale)))
+                    ph = min(wb - wt - 16, int(round(int(self.config.get("windowHeight", 900)) * scale)))
+                    px = wl + max(8, (wr - wl - pw) // 2)
+                    py = wt + max(8, (wb - wt - ph) // 2)
+                    _set_window_pos(hwnd, px, py, pw, ph)
             self._sync_theme_dwm()
             apply_window_icon("Aurora")
             saved_opacity = int(self.config.get("opacity", 100))
-            if saved_opacity < 100:
-                hwnd = _find_window_hwnd("Aurora")
-                if hwnd:
-                    _set_window_opacity_win32(hwnd, saved_opacity)
+            if saved_opacity < 100 and hwnd:
+                _set_window_opacity_win32(hwnd, saved_opacity)
             self.window.show()
             self._bring_to_front()
         except Exception:
@@ -1263,6 +1362,7 @@ class AuroraDesktopApp:
         notes_raw = str(data.get("body") or "").strip()
         expected_sha256 = _extract_sha256_from_text(notes_raw, asset_name)
 
+        published_iso = str(data.get("published_at") or "").strip()
         info = {
             "ok": True,
             "repo": repo,
@@ -1271,8 +1371,9 @@ class AuroraDesktopApp:
             "tagName": tag,
             "hasUpdate": has_update,
             "releaseName": str(data.get("name") or tag or latest_ver).strip(),
-            "notes": notes_raw[:1200],
-            "publishedAt": str(data.get("published_at") or "")[:10],
+            "notes": _clean_release_notes(notes_raw),
+            "publishedAt": _format_release_date_tr(published_iso),
+            "publishedAtIso": published_iso,
             "htmlUrl": str(data.get("html_url") or f"https://github.com/{repo}/releases"),
             "downloadUrl": download_url,
             "assetName": asset_name,
@@ -1419,11 +1520,28 @@ class AuroraDesktopApp:
             "    exit 1\n"
             "}\n"
             "if (Test-Path -LiteralPath $bak) { Remove-Item -LiteralPath $bak -Force }\n"
+            "Get-ChildItem Env: | Where-Object { $_.Name -match '^(_PYI_|_MEIPASS|PYTHON)' } | Remove-Item -ErrorAction SilentlyContinue\n"
             "Start-Process -FilePath $dst -WorkingDirectory (Split-Path -Parent $dst)\n"
             "Start-Sleep -Seconds 2\n"
             "Remove-Item -LiteralPath $updDir -Recurse -Force\n"
         )
         ps1_path.write_text(ps1_script, encoding="utf-8")
+
+        # PyInstaller --onefile ortam değişkenlerini (_PYI_*, _MEIPASS*, PATH içindeki _MEI) temizle
+        # Böylece yeni başlatılan Aurora.exe eski silinmiş _MEI klasöründeki python312.dll'yi aramaz
+        clean_env = {
+            k: v for k, v in os.environ.items()
+            if not k.upper().startswith(("_PYI_", "_MEIPASS", "PYTHON"))
+        }
+        meipass = str(getattr(sys, "_MEIPASS", "") or "")
+        if meipass:
+            meipass_norm = os.path.normcase(os.path.normpath(meipass))
+            for pk in list(clean_env.keys()):
+                if pk.upper() == "PATH":
+                    clean_env[pk] = os.pathsep.join(
+                        p for p in clean_env[pk].split(os.pathsep)
+                        if os.path.normcase(os.path.normpath(p)) != meipass_norm
+                    )
 
         si = subprocess.STARTUPINFO()
         si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
@@ -1437,6 +1555,7 @@ class AuroraDesktopApp:
                 "-ExecutionPolicy", "Bypass",
                 "-File", str(ps1_path),
             ],
+            env=clean_env,
             creationflags=0x08000000,  # CREATE_NO_WINDOW
             startupinfo=si,
             stdin=subprocess.DEVNULL,
@@ -1568,6 +1687,7 @@ class AuroraDesktopApp:
                     self._saved_normal_bounds = (final_w, final_h)
                     self.config["windowWidth"] = final_w
                     self.config["windowHeight"] = final_h
+                    self.config["windowSizeCustomized"] = True
                     if self.config.get("miniMode"):
                         self.config["miniMode"] = False
                         self.eval_js_safe("window.AuroraDesktop && window.AuroraDesktop.syncMiniState(false);")
@@ -1924,6 +2044,7 @@ class AuroraDesktopApp:
                     "autoBackup": bool(app.config.get("autoBackup", True)),
                     "clipboardWatch": bool(app.config.get("clipboardWatch", True)),
                     "ecoSleepOnBlur": bool(app.config.get("ecoSleepOnBlur", True)),
+                    "autoUpdateCheck": bool(app.config.get("autoUpdateCheck", False)),
                     "opacity": int(app.config.get("opacity", 100)),
                     "autoStart": get_autostart_enabled(),
                     "hasTray": app.tray_icon is not None,
@@ -1955,7 +2076,7 @@ class AuroraDesktopApp:
                     app.config["githubRepo"] = norm
                     save_desktop_config(app.config)
                     return {"ok": True, "value": norm}
-                if key in ("closeToTray", "notifyEnabled", "autoBackup", "clipboardWatch", "ecoSleepOnBlur"):
+                if key in ("closeToTray", "notifyEnabled", "autoBackup", "clipboardWatch", "ecoSleepOnBlur", "autoUpdateCheck"):
                     app.config[key] = bool(value)
                     save_desktop_config(app.config)
                     return {"ok": True, "value": bool(value)}
@@ -2176,8 +2297,13 @@ class AuroraDesktopApp:
         bg_hex = "#1A1B22" if is_dark else "#FAF8F5"
 
         start_mini = bool(self.config.get("miniMode", False))
-        init_w = 412 if start_mini else int(self.config.get("windowWidth", 1340))
-        init_h = 700 if start_mini else int(self.config.get("windowHeight", 840))
+        if start_mini:
+            init_w, init_h = 412, 700
+        elif self.config.get("windowSizeCustomized", False):
+            init_w = int(self.config.get("windowWidth", 1380))
+            init_h = int(self.config.get("windowHeight", 900))
+        else:
+            init_w, init_h, _, _, _, _ = _compute_default_window_geometry()
 
         self.window = webview.create_window(
             title="Aurora",

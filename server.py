@@ -50,6 +50,8 @@ BACKUP_DIR = VAULT_DIR / "Yedekler"
 
 _VAULT_LOCK = threading.RLock()
 _VAULT_INITIALIZED = False
+_DRAWER_LOCK = threading.RLock()
+_DRAWER_CACHE: list[dict] | None = None
 
 DESKTOP_MODE = os.environ.get("AURORA_DESKTOP_MODE") == "1"
 DESKTOP_TOKEN = ""
@@ -1191,26 +1193,80 @@ def sync_vault_with_db() -> dict:
     }
 
 
-# --- Akıllı Çekmece (Link / Görsel / Metin) ---
-def load_drawer_items() -> list[dict]:
+# --- Çekmece (Link / Görsel / Metin — Hızlı Önbellekli, Etiketsiz, Yerel Tarih/Saat) ---
+def _normalize_drawer_item(raw: dict) -> dict:
+    it = dict(raw) if isinstance(raw, dict) else {}
+    created_at = str(it.get("createdAt") or "").strip()
+    local_dt = None
+    if created_at:
+        try:
+            local_dt = datetime.fromisoformat(created_at.replace("Z", "+00:00")).astimezone()
+        except ValueError:
+            local_dt = None
+
+    c_date = normalize_date_str(it.get("createdDate"))
+    c_time = normalize_time_str(it.get("createdTime"))
+    if local_dt is not None:
+        if not c_date:
+            c_date = local_dt.strftime("%Y-%m-%d")
+        if not c_time:
+            c_time = local_dt.strftime("%H:%M")
+    else:
+        now_local = datetime.now().astimezone()
+        if not c_date:
+            c_date = now_local.strftime("%Y-%m-%d")
+        if not c_time:
+            c_time = now_local.strftime("%H:%M")
+        created_at = utc_now_iso()
+
+    it["createdDate"] = c_date
+    it["createdTime"] = c_time
+    it["createdAt"] = created_at
+    it.pop("tags", None)
+    return it
+
+
+def _sort_drawer_items(items: list[dict]) -> list[dict]:
+    return sorted(
+        items,
+        key=lambda x: (
+            str(x.get("createdAt") or ""),
+            str(x.get("createdDate") or ""),
+            str(x.get("createdTime") or ""),
+        ),
+        reverse=True,
+    )
+
+
+def load_drawer_items(force_reload: bool = False) -> list[dict]:
+    global _DRAWER_CACHE
     ensure_vault_structure()
-    with _VAULT_LOCK:
+    with _DRAWER_LOCK:
+        if _DRAWER_CACHE is not None and not force_reload:
+            return [dict(x) for x in _DRAWER_CACHE]
         if not DRAWER_INDEX_FILE.exists():
+            _DRAWER_CACHE = []
             return []
         try:
             raw = json.loads(DRAWER_INDEX_FILE.read_text(encoding="utf-8"))
             if isinstance(raw, list):
-                return raw
+                cleaned = _sort_drawer_items([_normalize_drawer_item(x) for x in raw if isinstance(x, dict)])
+                _DRAWER_CACHE = cleaned
+                return [dict(x) for x in cleaned]
         except (OSError, json.JSONDecodeError):
             pass
+        _DRAWER_CACHE = []
         return []
 
 
 def save_drawer_items(items: list[dict]) -> None:
+    global _DRAWER_CACHE
     ensure_vault_structure()
-    with _VAULT_LOCK:
-        DRAWER_INDEX_FILE.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
-    snapshot = list(items)
+    normalized = _sort_drawer_items([_normalize_drawer_item(x) for x in items if isinstance(x, dict)])
+    with _DRAWER_LOCK:
+        _DRAWER_CACHE = normalized
+        DRAWER_INDEX_FILE.write_text(json.dumps(normalized, ensure_ascii=False, indent=2), encoding="utf-8")
+    snapshot = [dict(x) for x in normalized]
     threading.Thread(target=export_drawer_markdown, args=(snapshot,), name="AuroraDrawerMd", daemon=True).start()
 
 
@@ -1238,25 +1294,24 @@ def export_drawer_markdown(items: list[dict]) -> None:
                 lines.append("")
                 for it in by_date[d]:
                     t = it.get("createdTime") or ""
-                    tags_str = " ".join(f"#{tg}" for tg in (it.get("tags") or []))
                     title = str(it.get("title") or "Kayıt").strip()
                     note = str(it.get("note") or "").strip()
                     if cat == "link":
                         url = it.get("url") or it.get("content") or ""
                         plat = it.get("platform") or it.get("domain") or "Web"
-                        lines.append(f"- **{t}** [{title}]({url}) `{plat}` {tags_str}".rstrip())
+                        lines.append(f"- **{t}** [{title}]({url}) `{plat}`".rstrip())
                         if note:
                             lines.append(f"  - {note}")
                     elif cat == "image":
                         img_file = it.get("imageFile") or ""
-                        lines.append(f"- **{t}** **{title}** {tags_str}".rstrip())
+                        lines.append(f"- **{t}** **{title}**".rstrip())
                         if img_file:
                             lines.append(f"  ![[Gorseller/{img_file}]]")
                         if note:
                             lines.append(f"  - {note}")
                     else:
                         content = str(it.get("content") or "").strip()
-                        lines.append(f"- **{t}** **{title}** {tags_str}".rstrip())
+                        lines.append(f"- **{t}** **{title}**".rstrip())
                         if content and content != title:
                             for cl in content.splitlines():
                                 lines.append(f"  > {cl}")
@@ -1277,25 +1332,6 @@ def _detect_platform(url: str) -> tuple[str, str, str]:
             return host, label, tag
     base = host.split(".")[0] if host else "web"
     return host or "web", host or "Web", re.sub(r"[^a-z0-9]", "", base)[:14] or "link"
-
-
-def _extract_auto_keywords(text: str, extra: list[str] | None = None) -> list[str]:
-    """Yalnızca kullanıcının açıkça yazdığı #etiket veya etiket alanını korur (otomatik kelime karmaşası yok)."""
-    tags: list[str] = []
-    seen: set[str] = set()
-
-    def _add(t: str) -> None:
-        clean = _tr_fold(t).strip("# ").replace(" ", "-")
-        clean = re.sub(r"[^a-z0-9-]", "", clean)
-        if clean and len(clean) >= 2 and clean not in seen:
-            seen.add(clean)
-            tags.append(clean[:18])
-
-    for t in (extra or []):
-        _add(t)
-    for m in HASHTAG_RE.findall(text or ""):
-        _add(m)
-    return tags[:4]
 
 
 def _fetch_url_title_async(item_id: str, url: str) -> None:
@@ -1327,14 +1363,13 @@ def _fetch_url_title_async(item_id: str, url: str) -> None:
             if not title or len(title) < 3:
                 return
             title = title[:110]
-            with _VAULT_LOCK:
+            with _DRAWER_LOCK:
                 items = load_drawer_items()
                 for it in items:
                     if it.get("id") == item_id:
                         if it.get("_autoTitlePending"):
                             it["title"] = title
                             it.pop("_autoTitlePending", None)
-                            it["tags"] = _extract_auto_keywords(title, it.get("tags") or [])
                             save_drawer_items(items)
                         break
         except Exception:
@@ -1346,19 +1381,16 @@ def _fetch_url_title_async(item_id: str, url: str) -> None:
 def add_drawer_item(payload: dict) -> dict:
     """Yapıştırılan içeriği otomatik olarak Link / Görsel / Metin şeklinde sınıflandırır ve kaydeder."""
     ensure_vault_structure()
-    now = datetime.now()
-    created_date = now.strftime("%Y-%m-%d")
-    created_time = now.strftime("%H:%M")
+    now = datetime.now().astimezone()
+    created_date = normalize_date_str(payload.get("createdDate")) or now.strftime("%Y-%m-%d")
+    created_time = normalize_time_str(payload.get("createdTime")) or now.strftime("%H:%M")
+    created_at = utc_now_iso()
     item_id = f"drw_{int(time.time() * 1000)}_{secrets.token_hex(2)}"
 
     image_data_url = str(payload.get("imageDataUrl") or "").strip()
     raw_text = str(payload.get("text") or payload.get("content") or "").strip()
     explicit_note = str(payload.get("note") or "").strip()
     explicit_title = str(payload.get("title") or "").strip()
-    raw_tags = payload.get("tags")
-    user_tags = [str(t).strip() for t in raw_tags if str(t).strip()] if isinstance(raw_tags, list) else (
-        [t.strip() for t in str(raw_tags or "").split(",") if t.strip()]
-    )
 
     # 1. GÖRSEL SINIFLANDIRMA
     if image_data_url.startswith("data:image/"):
@@ -1376,7 +1408,6 @@ def add_drawer_item(payload: dict) -> dict:
         (VAULT_IMAGES_DIR / img_name).write_bytes(img_bytes)
 
         title = explicit_title or (raw_text[:72] if raw_text else f"Görsel ({created_time})")
-        tags = _extract_auto_keywords(f"{title} {explicit_note} {raw_text}", user_tags)
         item = {
             "id": item_id,
             "category": "image",
@@ -1387,12 +1418,11 @@ def add_drawer_item(payload: dict) -> dict:
             "domain": "",
             "platform": "Görsel",
             "imageFile": img_name,
-            "tags": tags,
             "createdDate": created_date,
             "createdTime": created_time,
-            "createdAt": utc_now_iso(),
+            "createdAt": created_at,
         }
-        with _VAULT_LOCK:
+        with _DRAWER_LOCK:
             items = load_drawer_items()
             items.insert(0, item)
             save_drawer_items(items)
@@ -1403,7 +1433,7 @@ def add_drawer_item(payload: dict) -> dict:
     if url_match:
         raw_url = url_match.group(1).rstrip(".,);!?'\"")
         url = raw_url if raw_url.lower().startswith(("http://", "https://")) else f"https://{raw_url}"
-        domain, platform, plat_tag = _detect_platform(url)
+        domain, platform, _ = _detect_platform(url)
 
         surrounding = (raw_text[:url_match.start()] + " " + raw_text[url_match.end():]).strip()
         surrounding_clean = re.sub(r"\s+", " ", surrounding).strip(" -–:|")
@@ -1419,7 +1449,6 @@ def add_drawer_item(payload: dict) -> dict:
             auto_title_pending = True
 
         note = explicit_note or (surrounding_clean if explicit_title and surrounding_clean else "")
-        tags = _extract_auto_keywords(f"{title} {note}", user_tags)
         item = {
             "id": item_id,
             "category": "link",
@@ -1430,14 +1459,13 @@ def add_drawer_item(payload: dict) -> dict:
             "domain": domain,
             "platform": platform,
             "imageFile": "",
-            "tags": tags,
             "createdDate": created_date,
             "createdTime": created_time,
-            "createdAt": utc_now_iso(),
+            "createdAt": created_at,
         }
         if auto_title_pending:
             item["_autoTitlePending"] = True
-        with _VAULT_LOCK:
+        with _DRAWER_LOCK:
             items = load_drawer_items()
             items.insert(0, item)
             save_drawer_items(items)
@@ -1448,7 +1476,6 @@ def add_drawer_item(payload: dict) -> dict:
     # 3. METİN SINIFLANDIRMA
     first_line = raw_text.splitlines()[0].strip() if raw_text else "Metin Kaydı"
     title = explicit_title or first_line[:76]
-    tags = _extract_auto_keywords(f"{raw_text} {explicit_note}", user_tags)
     item = {
         "id": item_id,
         "category": "text",
@@ -1459,12 +1486,11 @@ def add_drawer_item(payload: dict) -> dict:
         "domain": "",
         "platform": "Metin",
         "imageFile": "",
-        "tags": tags,
         "createdDate": created_date,
         "createdTime": created_time,
-        "createdAt": utc_now_iso(),
+        "createdAt": created_at,
     }
-    with _VAULT_LOCK:
+    with _DRAWER_LOCK:
         items = load_drawer_items()
         items.insert(0, item)
         save_drawer_items(items)
@@ -1472,7 +1498,8 @@ def add_drawer_item(payload: dict) -> dict:
 
 
 def update_drawer_item(item_id: str, partial: dict) -> dict | None:
-    with _VAULT_LOCK:
+    now = datetime.now().astimezone()
+    with _DRAWER_LOCK:
         items = load_drawer_items()
         for it in items:
             if it.get("id") == item_id:
@@ -1487,19 +1514,17 @@ def update_drawer_item(item_id: str, partial: dict) -> dict | None:
                     it["content"] = str(partial["content"] or "").strip()
                 if "category" in partial and partial["category"] in ("link", "image", "text"):
                     it["category"] = partial["category"]
-                if "tags" in partial:
-                    raw_t = partial["tags"]
-                    if isinstance(raw_t, str):
-                        it["tags"] = [t.strip().lstrip("#").lower() for t in raw_t.split(",") if t.strip()][:8]
-                    elif isinstance(raw_t, list):
-                        it["tags"] = [str(t).strip().lstrip("#").lower() for t in raw_t if str(t).strip()][:8]
+                it.pop("tags", None)
+                it["updatedAt"] = utc_now_iso()
+                it["updatedDate"] = now.strftime("%Y-%m-%d")
+                it["updatedTime"] = now.strftime("%H:%M")
                 save_drawer_items(items)
                 return it
     return None
 
 
 def delete_drawer_item(item_id: str) -> bool:
-    with _VAULT_LOCK:
+    with _DRAWER_LOCK:
         items = load_drawer_items()
         removed = None
         kept = []
@@ -1520,8 +1545,6 @@ def delete_drawer_item(item_id: str) -> bool:
                     pass
         save_drawer_items(kept)
         return True
-
-
 
 
 # --- Gizli Anahtarlar & Eski Veritabanını AuroraKasa'ya Taşıma ---
@@ -1716,6 +1739,7 @@ def get_full_state_dict() -> dict:
         "items": items,
         "habitProfile": habit_profile,
         "dailyAiCache": daily_ai_cache,
+        "drawerItems": load_drawer_items(),
     }
 
 

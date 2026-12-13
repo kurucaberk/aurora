@@ -3473,6 +3473,13 @@ const CommandPalette = {
       }
     });
 
+    if (Array.isArray(window.__AURORA_PRELOAD__?.drawerItems) && !Array.isArray(window.__AURORA_DRAWER_ITEMS__)) {
+      window.__AURORA_DRAWER_ITEMS__ = window.__AURORA_PRELOAD__.drawerItems;
+    }
+    window.addEventListener("aurora:drawerchange", () => {
+      if (this.isOpen) this.render();
+    });
+
     if (!window.__auroraGlobalShortcutsBound) {
       window.__auroraGlobalShortcutsBound = true;
       document.addEventListener("keydown", (e) => {
@@ -3511,6 +3518,17 @@ const CommandPalette = {
     overlay.classList.remove("is-hidden");
     input.value = "";
     this.render();
+    if (!Array.isArray(window.__AURORA_DRAWER_ITEMS__)) {
+      fetch("/api/drawer")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d && Array.isArray(d.items)) {
+            window.__AURORA_DRAWER_ITEMS__ = d.items;
+            if (this.isOpen) this.render();
+          }
+        })
+        .catch(() => {});
+    }
     requestAnimationFrame(() => input.focus());
   },
 
@@ -3561,13 +3579,51 @@ const CommandPalette = {
       },
     }));
 
+    const drawerRaw = Array.isArray(window.__AURORA_DRAWER_ITEMS__) ? window.__AURORA_DRAWER_ITEMS__ : [];
+    const drawerCatMap = { text: "Çekmece • Metin", link: "Çekmece • Link", image: "Çekmece • Görsel" };
+    const drawerEntries = drawerRaw.map((drw) => {
+      let metaStr = "";
+      if (drw.createdAt) {
+        const dt = new Date(drw.createdAt);
+        if (!Number.isNaN(dt.getTime())) {
+          const dStr = DateUtils.toLocalDateStr(dt);
+          const tStr = `${DateUtils.pad(dt.getHours())}:${DateUtils.pad(dt.getMinutes())}`;
+          metaStr = `${DateUtils.formatFriendlyTurkish(dStr)} • ${tStr}`;
+        }
+      }
+      if (!metaStr) {
+        metaStr = drw.createdDate
+          ? `${DateUtils.formatFriendlyTurkish(drw.createdDate)}${drw.createdTime ? " • " + drw.createdTime : ""}`
+          : (drw.createdTime || "Çekmece");
+      }
+      return {
+        kind: drawerCatMap[drw.category] || "Çekmece",
+        title: drw.title || (drw.content ? String(drw.content).slice(0, 64) : "Çekmece Kaydı"),
+        meta: metaStr,
+        completed: false,
+        searchHay: DateTimeParser.normalize(
+          `${drw.title || ""} ${drw.content || ""} ${drw.note || ""} ${drw.url || ""} ${drw.platform || ""} ${drw.createdDate || ""} cekmece`
+        ),
+        run: () => {
+          if (window.AuroraDesktop && typeof window.AuroraDesktop.openDrawerItem === "function") {
+            window.AuroraDesktop.openDrawerItem(drw.id);
+          } else if (drw.category === "link" && drw.url) {
+            window.open(drw.url, "_blank", "noopener");
+          } else if (drw.content || drw.title) {
+            navigator.clipboard?.writeText(drw.content || drw.title).then(() => Toast.show("Çekmece kaydı panoya kopyalandı"));
+          }
+        },
+      };
+    });
+
     let results = [];
     if (!q) {
-      results = [...commands.slice(0, 6), ...itemEntries.slice(0, 6)];
+      results = [...commands.slice(0, 5), ...itemEntries.slice(0, 4), ...drawerEntries.slice(0, 4)];
     } else {
-      const matchedItems = itemEntries.filter((x) => x.searchHay.includes(q)).slice(0, 8);
+      const matchedItems = itemEntries.filter((x) => x.searchHay.includes(q)).slice(0, 6);
+      const matchedDrawer = drawerEntries.filter((x) => x.searchHay.includes(q)).slice(0, 6);
       const matchedCmds = commands.filter((c) => DateTimeParser.normalize(`${c.title} ${c.kind} ${c.meta}`).includes(q));
-      results = [...matchedItems, ...matchedCmds];
+      results = [...matchedItems, ...matchedDrawer, ...matchedCmds];
     }
 
     this.currentResults = results;

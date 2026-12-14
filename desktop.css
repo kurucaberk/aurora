@@ -3966,3 +3966,140 @@ button.cal-tl-allday-chip:disabled {
   color: var(--accent);
   background-color: var(--accent-soft);
 }
+
+/* Web viewport parity & copyable fixed model button */
+html.web-app {
+  --desktop-titlebar-h: 0px;
+  --desktop-statusbar-h: 0px;
+}
+
+html.web-app.is-aurora-ai-view .main-content {
+  overflow: hidden !important;
+  padding: 14px 16px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100vh !important;
+  box-sizing: border-box !important;
+}
+
+html.web-app.is-aurora-ai-view #view-aurora-ai.is-active {
+  flex: 1 1 auto !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+}
+
+html.web-app .ai-hub-shell {
+  max-width: none !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  border-radius: 16px !important;
+}
+
+html.web-app .ai-hub-prefs-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 625 !important;
+  padding: 16px !important;
+  box-sizing: border-box !important;
+  background: rgba(10, 12, 18, 0.50);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: flex;
+  justify-content: flex-end;
+}
+
+html.web-app .ai-hub-prefs-drawer {
+  width: min(600px, 100%) !important;
+  height: 100% !important;
+  border-radius: 16px !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: -14px 12px 38px rgba(0, 0, 0, 0.36);
+  overflow: hidden;
+}
+
+html.web-app .ai-hub-prefs-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 16px 18px 32px !important;
+}
+
+html.is-aurora-ai-view .aurora-mascot-wrap,
+html.is-aurora-ai-view .aurora-chat-panel {
+  display: none !important;
+}
+
+.ai-model-pill-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ai-model-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+
+.ai-model-copy-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background-color: var(--accent-soft);
+}
+
+.role-sub-item-actions .icon-action-btn {
+  width: 32px !important;
+  height: 32px !important;
+  flex-shrink: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+.quick-voice-btn,
+.ai-hub-mic-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background-color: var(--bg);
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.quick-voice-btn:hover,
+.ai-hub-mic-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background-color: var(--accent-soft);
+}
+
+.quick-voice-btn.is-listening,
+.ai-hub-mic-btn.is-listening {
+  border-color: #f43f5e;
+  color: #f43f5e;
+  background-color: rgba(244, 63, 94, 0.12);
+}
+
+@media (max-width: 560px) {
+  .role-sub-item {
+    flex-wrap: wrap !important;
+  }
+}

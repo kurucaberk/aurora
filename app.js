@@ -855,7 +855,7 @@ class DataStoreClass {
     const s = ex.startDate || ex.date || "";
     const e = ex.endDate || s;
     const onExamDate = Boolean(item.date && s && item.date >= s && item.date <= e);
-    const hasExamWord = /(vize|final|sinav|quiz|butunleme)\w*/.test(itemBlob) ||
+    const hasExamWord = /\b(vize|final|sinav|quiz|butunleme)\w*/.test(itemBlob) ||
       (Array.isArray(item.tags) && item.tags.some((t) => DateTimeParser.normalize(t) === "sinav"));
     return onExamDate || hasExamWord;
   }
@@ -3851,13 +3851,13 @@ const CalendarView = {
     if (!it || it.completed || !it.date) return null;
     const title = String(it.title || "").trim();
     const folded = DateTimeParser.normalize(title);
-    if (!folded || /(calis|hazirlik|tekrar|ozet|plan|not)\w*/.test(folded)) return null;
-    const isExamWord = /(vize|final|sinav|quiz|butunleme)\w*/.test(folded);
+    if (!folded || /\b(calis|hazirlik|tekrar|ozet|plan|not)\w*/.test(folded)) return null;
+    const isExamWord = /\b(vize|final|sinav|quiz|butunleme)\w*/.test(folded);
     const hasExamTag = Array.isArray(it.tags) && it.tags.some((t) => DateTimeParser.normalize(t) === "sinav");
     if (!isExamWord && !hasExamTag) return null;
     const exType = folded.includes("final") ? "Final" : (folded.includes("vize") ? "Vize" : "Sınav");
     const cleanCourse = title
-      .replace(/(vize\w*|final\w*|sınav\w*|sinav\w*|quiz\w*|bütünleme\w*|butunleme\w*)/gi, "")
+      .replace(/\b(vize\w*|final\w*|sınav\w*|sinav\w*|quiz\w*|bütünleme\w*|butunleme\w*)\b/gi, "")
       .replace(/[\s:\-–—]+/g, " ")
       .trim() || title;
     return {
@@ -4186,51 +4186,6 @@ const CalendarView = {
   },
 
   renderTimelineSelectionOverlay() {
-    // Interactive day-note strip handlers (exam prep prefill, all-day item edit, quick note)
-    const prefillExamPrep = (ex) => {
-      if (!ex || isPastDay) return;
-      this.resetForm();
-      if ($("calItemType")) $("calItemType").value = "event";
-      if ($("calItemTitle")) $("calItemTitle").value = `${ex.course} ${ex.type || "Sınav"} Hazırlık`;
-      if ($("calItemDate")) {
-        $("calItemDate").value = this.selectedDate;
-        this.syncPickerDisplay($("calItemDate"));
-      }
-      const p = Number(ex.priority) || 0;
-      if ($("calItemPriority")) $("calItemPriority").value = String(p > 0 ? p : 2);
-      if ($("calItemTags")) $("calItemTags").value = "sınav, hazırlık";
-      $("calItemTitle")?.focus();
-      Toast.show(`"${ex.course}" hazırlık planı forma dolduruldu — saat seçip ekleyebilirsin`);
-    };
-
-    pane.querySelectorAll("[data-tl-exam-idx]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const ex = exams[Number(btn.dataset.tlExamIdx)];
-        if (ex) prefillExamPrep(ex);
-      });
-    });
-
-    pane.querySelectorAll("[data-tl-allday-id]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const id = btn.dataset.tlAlldayId;
-        if (id) this.loadForEdit(id);
-      });
-    });
-
-    $("calTlQuickPrepBtn")?.addEventListener("click", () => {
-      if (exams[0]) prefillExamPrep(exams[0]);
-    });
-
-    $("calTlQuickNoteBtn")?.addEventListener("click", () => {
-      this.resetForm();
-      if ($("calItemType")) $("calItemType").value = "note";
-      if ($("calItemTime")) {
-        $("calItemTime").value = "";
-        this.syncPickerDisplay($("calItemTime"));
-      }
-      $("calItemTitle")?.focus();
-    });
-
     const track = $("calTlTrack");
     if (!track) return;
     $("calTlSelectionBand")?.remove();
@@ -4429,7 +4384,7 @@ const CalendarView = {
       );
     });
 
-    const hasPrepBlock = exams.length > 0 && blocks.some((b) => !b.completed && /(calis|hazirlik|tekrar|ozet)\w*/.test(DateTimeParser.normalize(b.title || "")));
+    const hasPrepBlock = exams.length > 0 && blocks.some((b) => !b.completed && /\b(calis|hazirlik|tekrar|ozet)\w*/.test(DateTimeParser.normalize(b.title || "")));
     let quickStripActionHtml = "";
     if (!isPastDay && topChips.length) {
       if (exams.length && !hasPrepBlock) {
@@ -4465,6 +4420,51 @@ const CalendarView = {
         </div>
       </div>
     `;
+
+    // Interactive day-note strip handlers (exam prep prefill, all-day item edit, quick note)
+    const prefillExamPrep = (ex) => {
+      if (!ex || isPastDay) return;
+      this.resetForm();
+      if ($("calItemType")) $("calItemType").value = "event";
+      if ($("calItemTitle")) $("calItemTitle").value = `${ex.course} ${ex.type || "Sınav"} Hazırlık`;
+      if ($("calItemDate")) {
+        $("calItemDate").value = this.selectedDate;
+        this.syncPickerDisplay($("calItemDate"));
+      }
+      const p = Number(ex.priority) || 0;
+      if ($("calItemPriority")) $("calItemPriority").value = String(p > 0 ? p : 2);
+      if ($("calItemTags")) $("calItemTags").value = "sınav, hazırlık";
+      $("calItemTitle")?.focus();
+      Toast.show(`"${ex.course}" hazırlık planı forma dolduruldu — saat seçip ekleyebilirsin`);
+    };
+
+    pane.querySelectorAll("[data-tl-exam-idx]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const ex = exams[Number(btn.dataset.tlExamIdx)];
+        if (ex) prefillExamPrep(ex);
+      });
+    });
+
+    pane.querySelectorAll("[data-tl-allday-id]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.tlAlldayId;
+        if (id) this.loadForEdit(id);
+      });
+    });
+
+    $("calTlQuickPrepBtn")?.addEventListener("click", () => {
+      if (exams[0]) prefillExamPrep(exams[0]);
+    });
+
+    $("calTlQuickNoteBtn")?.addEventListener("click", () => {
+      this.resetForm();
+      if ($("calItemType")) $("calItemType").value = "note";
+      if ($("calItemTime")) {
+        $("calItemTime").value = "";
+        this.syncPickerDisplay($("calItemTime"));
+      }
+      $("calItemTitle")?.focus();
+    });
 
     const track = $("calTlTrack");
     if (!track) return;

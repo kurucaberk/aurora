@@ -53,7 +53,7 @@ else:
 
 import server
 
-APP_VERSION = "2.4.6"
+APP_VERSION = "2.4.7"
 # GitHub deposu varsayılanı: yeni sürüm yayınlandığında tüm kurulumlar buradan güncellenir.
 DEFAULT_GITHUB_REPO = "kurucaberk/aurora"
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -75,7 +75,7 @@ DEFAULT_DESKTOP_CONFIG = {
     "autoUpdateCheck": False,
     "windowSizeCustomized": False,
     "windowWidth": 1380,
-    "windowHeight": 900,
+    "windowHeight": 960,
     "githubRepo": DEFAULT_GITHUB_REPO,
     "pinnedFiles": [],
     "focusStats": {"date": "", "minutes": 0, "sessions": 0},
@@ -350,15 +350,15 @@ def _compute_default_window_geometry(hwnd: int | None = None) -> tuple[int, int,
     work_w_log = work_w / scale
     work_h_log = work_h / scale
 
-    log_w = max(1160, min(1420, int(round(work_w_log * 0.72))))
-    log_h = max(760, min(920, int(round(work_h_log * 0.87))))
-    if log_w > int(work_w_log - 32):
-        log_w = max(900, int(work_w_log - 32))
-    if log_h > int(work_h_log - 24):
-        log_h = max(620, int(work_h_log - 24))
+    log_w = max(1180, min(1440, int(round(work_w_log * 0.73))))
+    log_h = max(840, min(1000, int(round(work_h_log * 0.94))))
+    if log_w > int(work_w_log - 28):
+        log_w = max(900, int(work_w_log - 28))
+    if log_h > int(work_h_log - 18):
+        log_h = max(640, int(work_h_log - 18))
 
     phys_w = min(work_w - 20, int(round(log_w * scale)))
-    phys_h = min(work_h - 16, int(round(log_h * scale)))
+    phys_h = min(work_h - 12, int(round(log_h * scale)))
     phys_x = wl + max(8, (work_w - phys_w) // 2)
     phys_y = wt + max(8, (work_h - phys_h) // 2)
     return log_w, log_h, phys_x, phys_y, phys_w, phys_h
@@ -1092,7 +1092,7 @@ class AuroraDesktopApp:
                     dpi = _get_window_dpi(hwnd)
                     scale = dpi / 96.0
                     pw = min(wr - wl - 20, int(round(int(self.config.get("windowWidth", 1380)) * scale)))
-                    ph = min(wb - wt - 16, int(round(int(self.config.get("windowHeight", 900)) * scale)))
+                    ph = min(wb - wt - 16, int(round(int(self.config.get("windowHeight", 960)) * scale)))
                     px = wl + max(8, (wr - wl - pw) // 2)
                     py = wt + max(8, (wb - wt - ph) // 2)
                     _set_window_pos(hwnd, px, py, pw, ph)
@@ -2320,7 +2320,7 @@ class AuroraDesktopApp:
             init_w, init_h = 412, 700
         elif self.config.get("windowSizeCustomized", False):
             init_w = int(self.config.get("windowWidth", 1380))
-            init_h = int(self.config.get("windowHeight", 900))
+            init_h = int(self.config.get("windowHeight", 960))
         else:
             init_w, init_h, _, _, _, _ = _compute_default_window_geometry()
 

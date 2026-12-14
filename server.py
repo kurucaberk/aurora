@@ -74,6 +74,7 @@ DEFAULT_SETTINGS = {
     "aiPersonalInstructions": "",
     "aiTone": "balanced",
     "aiAutoOrganize": True,
+    "aiAmbientEnabled": True,
     "aiKeyVerified": False,
 }
 
@@ -1702,7 +1703,7 @@ def get_user_settings_from_db(conn: sqlite3.Connection | None = None) -> dict:
                     user_settings[k] = parsed if isinstance(parsed, dict) else {}
                 except (json.JSONDecodeError, TypeError):
                     user_settings[k] = {}
-            elif k == "aiAutoOrganize":
+            elif k in ("aiAutoOrganize", "aiAmbientEnabled"):
                 user_settings[k] = str(v).strip().lower() not in ("false", "0", "no", "off")
             elif k in ("nvidiaApiKey", "nvidiaModel", "aiKeyVerified"):
                 continue
@@ -1902,91 +1903,54 @@ class RateLimitError(Exception):
 
 class NvidiaRateLimiter:
     """
-    HTTP 429 (Too Many Requests) koruması:
-    - Kayan pencere kotası (dakikada en fazla 10 istek)
-    - Eşzamanlı istek sınırı (en fazla 2 paralel çağrı)
-    - Arka plan (background) ve etkileşimli (interactive) öncelik ayrımı
-    - HTTP 429 / 503 durumlarında Retry-After + üstel geri çekilme (exponential backoff)
+    Sadece soğuma (cooldown) + eşzamanlılık tabanlı sessiz 429 koruması (yapay kota yok):
+    - En fazla 2 paralel çağrı
+    - Arka plan istekleri arasında kısa soğuma süresi (4 sn)
+    - NVIDIA HTTP 429 / 503 döndürürse Retry-After ile otomatik bekleme
     """
 
-    def __init__(self, max_per_minute: int = 10, max_concurrent: int = 2) -> None:
+    def __init__(self, max_concurrent: int = 2) -> None:
         self._lock = threading.Lock()
         self._sem = threading.Semaphore(max_concurrent)
-        self._max_per_min = max_per_minute
-        self._timestamps: list[float] = []
         self._cooldown_until: float = 0.0
         self._last_bg_call: float = 0.0
-
-    def _prune(self, now: float) -> None:
-        cutoff = now - 60.0
-        self._timestamps = [t for t in self._timestamps if t > cutoff]
 
     def get_status(self) -> dict:
         with self._lock:
             now = time.monotonic()
-            self._prune(now)
             cd = max(0, int(round(self._cooldown_until - now)))
-            return {
-                "usedLastMinute": len(self._timestamps),
-                "maxPerMinute": self._max_per_min,
-                "remaining": max(0, self._max_per_min - len(self._timestamps)),
-                "cooldownSec": cd,
-            }
+            return {"cooldownSec": cd}
 
     def acquire(self, priority: str = "interactive") -> None:
         is_bg = (priority == "background")
+        wait_left = 0.0
         with self._lock:
             now = time.monotonic()
-            self._prune(now)
-
             if now < self._cooldown_until:
                 wait_left = self._cooldown_until - now
                 if is_bg or wait_left > 8.0:
                     raise RateLimitError(
-                        f"API hız sınırı koruması aktif ({int(wait_left) + 1} sn bekleniyor)."
+                        f"Kısa bir bekleme süresi aktif ({int(wait_left) + 1} sn sonra tekrar deneyin)."
                     )
-            else:
-                wait_left = 0.0
-
             if is_bg:
-                # Arka plan görevleri etkileşimli kotadan en az 4 slotu daima boş bırakır
-                if len(self._timestamps) >= max(2, self._max_per_min - 4):
-                    raise RateLimitError("Arka plan AI isteği hız sınırı koruması nedeniyle ertelendi.")
-                if (now - self._last_bg_call) < 3.0:
-                    raise RateLimitError("Arka plan AI soğuma süresi aktif.")
-                self._timestamps.append(now)
+                if (now - self._last_bg_call) < 4.0:
+                    raise RateLimitError("Arka plan soğuma süresi aktif.")
                 self._last_bg_call = now
                 return
-
-            if len(self._timestamps) >= self._max_per_min:
-                oldest = self._timestamps[0]
-                wait_slot = max(0.5, 60.5 - (now - oldest))
-                if wait_slot > 8.0:
-                    raise RateLimitError(
-                        f"Dakikalık istek sınırına ulaşıldı; {int(wait_slot)} saniye sonra tekrar deneyin."
-                    )
-                wait_left = max(wait_left, wait_slot)
 
         if wait_left > 0:
             time.sleep(min(wait_left, 8.0))
 
-        with self._lock:
-            now2 = time.monotonic()
-            self._prune(now2)
-            if len(self._timestamps) >= self._max_per_min:
-                raise RateLimitError("Hız sınırı koruması: lütfen birkaç saniye sonra tekrar deneyin.")
-            self._timestamps.append(now2)
-
     def note_429(self, retry_after_sec: float | None = None, priority: str = "interactive") -> float:
         with self._lock:
             now = time.monotonic()
-            base = retry_after_sec if (retry_after_sec and retry_after_sec > 0) else (22.0 if priority == "background" else 12.0)
-            wait_sec = min(max(base, 4.0), 60.0)
+            base = retry_after_sec if (retry_after_sec and retry_after_sec > 0) else (18.0 if priority == "background" else 8.0)
+            wait_sec = min(max(base, 3.0), 45.0)
             self._cooldown_until = max(self._cooldown_until, now + wait_sec)
             return wait_sec
 
 
-NVIDIA_RATE_LIMITER = NvidiaRateLimiter(max_per_minute=10, max_concurrent=2)
+NVIDIA_RATE_LIMITER = NvidiaRateLimiter(max_concurrent=2)
 _AMBIENT_CACHE_LOCK = threading.Lock()
 _AMBIENT_CACHE: dict = {"sig": "", "ts": 0.0, "data": None}
 _ENRICH_LOCK = threading.Lock()
@@ -2241,8 +2205,19 @@ def get_ambient_insights(force: bool = False, priority: str = "background") -> d
     drawer_items = load_drawer_items()[:10]
     local_insights = build_local_ambient_insights(items, user_settings, drawer_items)
 
+    if user_settings.get("aiAmbientEnabled") is False:
+        return {
+            "ok": True,
+            "disabled": True,
+            "mode": "off",
+            "cached": False,
+            "rateLimited": False,
+            "insights": {},
+            "updatedAt": utc_now_iso(),
+        }
+
     api_key, model = get_nvidia_credentials(user_settings)
-    if not api_key or not user_settings.get("aiKeyVerified"):
+    if not api_key:
         return {
             "ok": True,
             "mode": "local",
@@ -2297,12 +2272,16 @@ def get_ambient_insights(force: bool = False, priority: str = "background") -> d
         }
         for it in items[:18]
     ]
+    compact_drawer = [
+        {"title": str(d.get("title") or "")[:50], "category": d.get("category", "text")}
+        for d in drawer_items[:5]
+    ]
     user_content = json.dumps({
         "name": user_settings.get("name", ""),
         "role": user_settings.get("role", "student"),
         "roleConfig": user_settings.get("roleConfig", {}),
         "items": compact_items,
-        "drawerCount": len(drawer_items),
+        "recentDrawer": compact_drawer,
     }, ensure_ascii=False)
 
     try:
@@ -2316,6 +2295,8 @@ def get_ambient_insights(force: bool = False, priority: str = "background") -> d
             "notes": str(ai_res.get("notes") or local_insights["notes"]).strip()[:180],
             "holidays": str(ai_res.get("holidays") or local_insights["holidays"]).strip()[:180],
         }
+        if not user_settings.get("aiKeyVerified"):
+            save_vault_secrets({"verifiedKeyHash": _key_hash(api_key)})
         with _AMBIENT_CACHE_LOCK:
             _AMBIENT_CACHE["sig"] = sig
             _AMBIENT_CACHE["ts"] = time.monotonic()
@@ -2377,7 +2358,7 @@ def run_silent_ai_organize(force: bool = False) -> dict:
         return {"ok": True, "updated": 0, "mode": "none"}
 
     api_key, model = get_nvidia_credentials(user_settings)
-    use_ai = bool(api_key and user_settings.get("aiKeyVerified") and user_settings.get("aiAutoOrganize", True))
+    use_ai = bool(api_key and user_settings.get("aiAutoOrganize", True))
 
     updated_count = 0
     if use_ai:
@@ -2461,26 +2442,18 @@ def _schedule_debounced_organize() -> None:
 
 
 def prewarm_ai_systems() -> None:
-    """Uygulama açılmaya hazırlanırken arka planda AI sistemlerini (doğrulama + ortam özeti + düzenleyici) sessizce ısıtır."""
+    """Uygulama açılırken arka planda AI sistemlerini tek istekle ısıtır ve doğrular."""
     def _worker():
         try:
             user_settings = get_user_settings_from_db()
-            api_key, model = get_nvidia_credentials(user_settings)
-            if api_key and not user_settings.get("aiKeyVerified"):
-                try:
-                    res = call_nvidia_test(api_key, model, timeout=14, priority="background")
-                    if res.get("ok"):
-                        save_vault_secrets({"verifiedKeyHash": _key_hash(api_key)})
-                        user_settings["aiKeyVerified"] = True
-                except Exception:
-                    pass
-            if user_settings.get("aiKeyVerified"):
-                get_ambient_insights(force=False, priority="background")
-                if user_settings.get("aiAutoOrganize", True):
-                    time.sleep(2.5)
+            api_key, _ = get_nvidia_credentials(user_settings)
+            if api_key:
+                # get_ambient_insights başarılı olursa anahtarı otomatik doğrular (ekstra test çağrısı gerektirmez)
+                res = get_ambient_insights(force=False, priority="background")
+                if res.get("mode") == "ai" and user_settings.get("aiAutoOrganize", True):
+                    time.sleep(4.2)
                     run_silent_ai_organize(force=False)
             else:
-                # Anahtar yoksa yerel zekâ eksik kısa başlık/etiketleri anında tamamlar
                 run_silent_ai_organize(force=False)
         except Exception:
             pass
@@ -2782,6 +2755,8 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             return self._handle_ai_status()
         if path == "/api/ai/organize":
             return self._handle_ai_organize()
+        if path == "/api/ai/polish":
+            return self._handle_ai_polish()
         if path == "/api/ai/test":
             return self._handle_ai_test()
         if path == "/api/desktop/wakeup":
@@ -2892,8 +2867,25 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 ".ai-preset-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;}"
                 ".ai-preset-chip{padding:5px 10px;border-radius:999px;border:1px solid var(--border);background:var(--bg);color:var(--muted);font-size:11.5px;font-weight:600;cursor:pointer;}"
                 ".ai-preset-chip:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft);}"
-                ".ai-tone-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;}"
-                "@media (max-width:600px){.ai-tone-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}"
+                "#navAiProfileBtn .nav-label{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;text-align:center;}"
+                ".aurora-ambient-refresh{width:24px;height:24px;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;transition:background-color .14s ease,color .14s ease;}"
+                ".aurora-ambient-refresh:hover{background:var(--bg);color:var(--accent);border-color:var(--border);}"
+                ".ai-tone-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:4px;}"
+                ".ai-tone-card{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:12px 13px;border-radius:12px;background:var(--bg);border:1.5px solid var(--border);color:var(--text);text-align:left;cursor:pointer;transition:border-color .16s ease,background-color .16s ease,box-shadow .16s ease,transform .12s ease;}"
+                ".ai-tone-card:hover{border-color:rgba(142,132,216,0.55);background:var(--surface);transform:translateY(-1px);}"
+                ".ai-tone-card.is-selected{background:var(--accent-soft);border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 6px 16px rgba(142,132,216,0.18);}"
+                ".ai-tone-card-top{display:flex;align-items:center;justify-content:space-between;width:100%;gap:6px;}"
+                ".ai-tone-card-title{font-size:13px;font-weight:700;color:var(--text);display:inline-flex;align-items:center;gap:6px;}"
+                ".ai-tone-card.is-selected .ai-tone-card-title{color:var(--accent);}"
+                ".ai-tone-card-check{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--border);display:inline-flex;align-items:center;justify-content:center;font-size:10px;color:transparent;flex-shrink:0;}"
+                ".ai-tone-card.is-selected .ai-tone-card-check{background:var(--accent);border-color:var(--accent);color:#fff;}"
+                "[data-theme='dark'] .ai-tone-card.is-selected .ai-tone-card-check{color:#1A1B22;}"
+                ".ai-tone-card-sub{font-size:11.5px;color:var(--muted);line-height:1.35;}"
+                ".vision-limit-pill{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:4px 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:11.5px;font-weight:600;}"
+                ".note-ai-polish-btn{display:inline-flex;align-items:center;gap:5px;padding:8px 13px;border-radius:var(--radius-sm);border:1px solid rgba(142,132,216,0.45);background:var(--accent-soft);color:var(--accent);font-size:12.5px;font-weight:600;cursor:pointer;transition:background-color .14s ease,border-color .14s ease;}"
+                ".note-ai-polish-btn:hover:not(:disabled){border-color:var(--accent);}"
+                ".note-ai-polish-btn:disabled{opacity:.65;cursor:default;}"
+                "@media (max-width:680px){.ai-tone-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}"
                 "</style>"
             )
 
@@ -3182,7 +3174,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
 
         allowed = {
             "name", "role", "theme", "roleConfig", "nvidiaApiKey",
-            "aiPersonalInstructions", "aiTone", "aiAutoOrganize",
+            "aiPersonalInstructions", "aiTone", "aiAutoOrganize", "aiAmbientEnabled",
         }
         updates = {}
         new_api_key = None
@@ -3197,7 +3189,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 elif k == "aiTone":
                     tone = str(v or "balanced").strip().lower()
                     updates[k] = tone if tone in ("balanced", "concise", "motivating", "formal") else "balanced"
-                elif k == "aiAutoOrganize":
+                elif k in ("aiAutoOrganize", "aiAmbientEnabled"):
                     updates[k] = "1" if bool(v) else "0"
                 else:
                     updates[k] = str(v)
@@ -4136,12 +4128,90 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             "aiPersonalInstructions": user_settings.get("aiPersonalInstructions", ""),
             "aiTone": user_settings.get("aiTone", "balanced"),
             "aiAutoOrganize": bool(user_settings.get("aiAutoOrganize", True)),
-            "rateLimit": NVIDIA_RATE_LIMITER.get_status(),
+            "aiAmbientEnabled": bool(user_settings.get("aiAmbientEnabled", True)),
         })
 
     def _handle_ai_organize(self) -> None:
         res = run_silent_ai_organize(force=True)
         self._send_json(200, res)
+
+    def _handle_ai_polish(self) -> None:
+        """Not düzenleme veya Çekmece kaydını yapılandırılmış Takvim/Not kaydına dönüştürme."""
+        body = self._read_json_body()
+        if body is None or not isinstance(body, dict):
+            return self._send_json(400, {"error": "Geçersiz JSON gövdesi"})
+
+        mode = str(body.get("mode") or "note").strip().lower()
+        title_in = str(body.get("title") or "").strip()
+        content_in = str(body.get("content") or body.get("text") or "").strip()
+        url_in = str(body.get("url") or "").strip()
+        if not title_in and not content_in and not url_in:
+            return self._send_json(400, {"error": "Düzenlenecek içerik boş olamaz"})
+
+        now_dt = datetime.now()
+        today_str = now_dt.strftime("%Y-%m-%d")
+        user_settings = get_user_settings_from_db()
+        api_key, model = get_nvidia_credentials(user_settings)
+        if not api_key:
+            return self._send_json(200, {"ok": False, "error": "Bu özellik için Ayarlar'dan API anahtarı ekleyebilirsin."})
+
+        personal_prefix = build_personal_ai_prefix(user_settings)
+        if mode == "drawer_to_item":
+            role_desc = (
+                "Kullanıcının Çekmece'deki bir notunu veya bağlantısını temiz bir Takvim etkinliği ya da Not kaydına dönüştür.\n"
+                "Tarih/saat geçiyorsa YYYY-MM-DD ve HH:MM olarak çıkar; yoksa `date` ve `time` alanlarını boş bırak ve `type` olarak `note` seç."
+            )
+        else:
+            role_desc = (
+                "Kullanıcının dağınık veya kısa notunu net, akıcı, düzenli Türkçe bir başlık ve içeriğe dönüştür.\n"
+                "İçerikte tarih veya saat geçiyorsa `date` (YYYY-MM-DD) ve `time` (HH:MM) olarak çıkar, metinden fazlalık tarih kalıntısını temizle."
+            )
+
+        system_prompt = (
+            f"{personal_prefix}"
+            f"{role_desc}\n"
+            f"{_build_week_calendar_guide(now_dt)}\n"
+            "YALNIZCA geçerli JSON döndür:\n"
+            '{"title": "Net kısa başlık (max 70 krk)", "content": "Düzenlenmiş, okunabilir Türkçe içerik", "type": "event|note", "date": "YYYY-MM-DD veya boş", "time": "HH:MM veya boş", "priority": 0|1|2|3, "tags": ["etiket"], "shortLabel": "TekKelime"}'
+        )
+
+        user_content = json.dumps({
+            "title": title_in[:200],
+            "content": content_in[:1800],
+            "url": url_in[:300],
+        }, ensure_ascii=False)
+
+        try:
+            ai_res = call_nvidia_chat(
+                api_key, model, system_prompt, user_content,
+                timeout=35, max_tokens=900, temperature=0.25, priority="interactive",
+            )
+            if not isinstance(ai_res, dict) or not ai_res:
+                return self._send_json(200, {"ok": False, "error": "İçerik düzenlenemedi, tekrar dene."})
+
+            if not user_settings.get("aiKeyVerified"):
+                save_vault_secrets({"verifiedKeyHash": _key_hash(api_key)})
+
+            item_type = "event" if ai_res.get("type") == "event" else "note"
+            d_str = normalize_date_str(ai_res.get("date"))
+            t_str = normalize_time_str(ai_res.get("time"))
+            out = {
+                "title": str(ai_res.get("title") or title_in or content_in[:60]).strip()[:80],
+                "content": str(ai_res.get("content") or content_in).strip(),
+                "type": item_type if (item_type == "note" or d_str) else "note",
+                "date": d_str,
+                "time": t_str,
+                "priority": normalize_priority(ai_res.get("priority", 0)),
+                "tags": normalize_ai_tags(ai_res.get("tags", []), item_type=item_type),
+                "shortLabel": str(ai_res.get("shortLabel") or "").strip()[:14],
+            }
+            if out["date"]:
+                fix_past_dates(out, ["date"], today_str)
+            return self._send_json(200, {"ok": True, "item": out})
+        except RateLimitError as e:
+            return self._send_json(200, {"ok": False, "error": str(e)})
+        except Exception as e:
+            return self._send_json(200, {"ok": False, "error": f"Düzenleme başarısız: {e}"})
 
     def _handle_ai_test(self) -> None:
         body = self._read_json_body()

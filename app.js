@@ -3099,6 +3099,15 @@ const VisionView = {
     if (fi) fi.multiple = true;
     if (fp) fp.multiple = true;
 
+    const dropZone = $("visionDropZone");
+    if (dropZone && !$("visionLimitPill")) {
+      const pill = document.createElement("div");
+      pill.id = "visionLimitPill";
+      pill.className = "vision-limit-pill";
+      pill.textContent = `🖼️ Tek seferde en fazla ${this.MAX_IMAGES} görsel yükleyebilir veya yapıştırabilirsin`;
+      dropZone.appendChild(pill);
+    }
+
     const uploadCard = $("visionUploadCard");
     if (!uploadCard || $("visionMultiQueue")) return;
 
@@ -3107,7 +3116,7 @@ const VisionView = {
     queueBox.className = "vision-multi-queue is-hidden";
     queueBox.innerHTML = `
       <div class="vision-queue-head">
-        <span id="visionQueueTitle">Seçili Görseller (0/5)</span>
+        <span id="visionQueueTitle">Seçili Görseller (0/${this.MAX_IMAGES})</span>
         <div style="display:flex;gap:6px;">
           <button type="button" class="btn-soft" id="visionQueueAddMoreBtn" style="padding:4px 9px;font-size:11.5px;">+ Görsel Ekle</button>
           <button type="button" class="btn-soft" id="visionQueueClearBtn" style="padding:4px 9px;font-size:11.5px;">Temizle</button>
@@ -3115,7 +3124,7 @@ const VisionView = {
       </div>
       <div class="vision-queue-grid" id="visionQueueGrid"></div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-        <span style="font-size:11.5px;color:var(--muted);">Tek seferde en fazla 5 görsel birlikte analiz edilir (tek API isteği).</span>
+        <span style="font-size:11.5px;color:var(--muted);">En fazla ${this.MAX_IMAGES} görsel birlikte incelenip takvimine hazırlanır.</span>
         <button type="button" class="btn-primary" id="visionAnalyzeQueueBtn" style="padding:8px 15px;font-size:12.5px;">✦ Görselleri Analiz Et</button>
       </div>
     `;
@@ -3887,18 +3896,16 @@ const CommandPalette = {
 };
 
 // ==========================================================================
-// v2.4.6 — AI Ayar Kilidi, "AI Kişiselleştirme" Sekmesi & Her Sekmede Aktif AI
+// v2.4.7 — Sade AI Ayarları, Modern "AI Kişiselleştirme", Aktif Sekme İnceleme & Not AI
 // ==========================================================================
 const FIXED_NVIDIA_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b";
 
 const AiSettingsEnhancer = {
-  _applied: false,
-
   apply() {
     const root = $("view-settings");
     if (!root) return;
 
-    // 1. Model ID alanını bul ve bilgi amaçlı salt okunur hâle getir (değiştirilemez)
+    // 1. Model ID bilgisini salt okunur sabit etiket olarak göster
     const modelCandidates = Array.from(root.querySelectorAll("input, select")).filter((el) => {
       const idn = `${el.id || ""} ${el.name || ""} ${el.placeholder || ""}`.toLowerCase();
       const val = String(el.value || "").toLowerCase();
@@ -3917,12 +3924,12 @@ const AiSettingsEnhancer = {
       pill.className = "ai-model-readonly-pill";
       pill.innerHTML = `
         <code>${escapeHtml(FIXED_NVIDIA_MODEL)}</code>
-        <span class="ai-model-lock-badge">Sabit Model • Bilgi Amaçlı</span>
+        <span class="ai-model-lock-badge">Sabit Model</span>
       `;
       el.insertAdjacentElement("afterend", pill);
     });
 
-    // 2. API Key alanını bul ve ücretsiz + yerel + 429 koruması açıklamasını ekle
+    // 2. Sade, anlaşılır, teknik terimsiz API anahtarı açıklaması
     const keyInput = Array.from(root.querySelectorAll("input")).find((el) => {
       const idn = `${el.id || ""} ${el.name || ""} ${el.placeholder || ""}`.toLowerCase();
       return idn.includes("apikey") || idn.includes("api_key") || idn.includes("nvapi") || idn.includes("nvidia");
@@ -3935,17 +3942,15 @@ const AiSettingsEnhancer = {
         banner.id = "auroraAiKeyInfoBanner";
         banner.className = "ai-key-info-banner";
         banner.innerHTML = `
-          <strong>Ücretsiz & Tamamen Yerel:</strong> NVIDIA NIM API anahtarı <strong>ücretsizdir</strong> ve
+          <strong>Ücretsiz & Sana Özel:</strong> NVIDIA API anahtarı <strong>ücretsizdir</strong> ve
           <strong>build.nvidia.com</strong> üzerinden kolayca alınabilir. Girdiğin anahtar yalnızca kendi
-          bilgisayarında yerelde (<code>AuroraKasa/.aurora/secrets.json</code>) saklanır.
-          Anahtar doğrulandığında hız sınırı korumasıyla (Too Many Requests koruması) tüm sekmelerde yapay zekâ
-          değerlendirmesi, incelemesi, yorumu, önerisi, sessiz düzenleyici ve sol menüde
-          <strong>AI Kişiselleştirme</strong> sekmesi açılır. Anahtar girmezsen Aurora yerel zekâsıyla sorunsuz çalışmaya devam eder.
+          bilgisayarında saklanır. Anahtarını eklediğinde tüm sekmelerde yapay zekâ incelemeleri, kişisel
+          öneriler, not düzenleyici ve sol menüde <strong>AI Profil</strong> sekmesi kendiliğinden açılır.
+          Anahtar girmezsen Aurora yerel özellikleriyle eksiksiz çalışmaya devam eder.
         `;
         card.appendChild(banner);
       }
 
-      // Kullanıcı key'i kaydedip test ettiğinde AI Kişiselleştirme sekmesini anında güncelle
       const aiCard = keyInput.closest(".settings-card");
       if (aiCard && !aiCard.dataset.aiWatchBound) {
         aiCard.dataset.aiWatchBound = "1";
@@ -3972,20 +3977,22 @@ const AiSettingsEnhancer = {
 const AiProfileManager = {
   verified: false,
   hasKey: false,
-  rateLimit: { remaining: 10, maxPerMinute: 10, cooldownSec: 0 },
+  ambientEnabled: true,
 
   init() {
     this.mountSidebarAndPanel();
     const st = DataStore.getUserSettings();
     this.hasKey = Boolean((st.nvidiaApiKey || "").trim());
     this.verified = Boolean(st.aiKeyVerified && this.hasKey);
+    this.ambientEnabled = st.aiAmbientEnabled !== false;
     this.syncVisibility();
     this.renderForm();
+    this.mountNotePolishButton();
     this.syncStatusFromServer();
   },
 
   mountSidebarAndPanel() {
-    // 1. Sol menüye "AI Kişiselleştirme" sekmesi ekle (başlangıçta yalnızca doğrulanan key'de görünür)
+    // 1. Sol menüye kompakt "AI Profil" sekmesi (taşma yapmaz, yılbaşı süsüne değmez)
     const navContainer =
       document.querySelector(".sidebar .nav-list") ||
       document.querySelector(".sidebar nav") ||
@@ -3998,13 +4005,13 @@ const AiProfileManager = {
       btn.dataset.view = "ai-profile";
       btn.setAttribute("role", "tab");
       btn.setAttribute("aria-selected", "false");
-      btn.title = "AI Kişiselleştirme talimatlarını düzenle";
+      btn.title = "AI Kişiselleştirme";
       btn.innerHTML = `
         <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"></path>
           <path d="M5 19l1-2.5L8.5 15.5 6 14.5 5 12l-1 2.5-2.5 1 2.5 1L5 19z"></path>
         </svg>
-        <span class="nav-label">AI Kişiselleştirme</span>
+        <span class="nav-label">AI Profil</span>
       `;
       const settingsNav = navContainer.querySelector('.nav-item[data-view="settings"]');
       if (settingsNav) navContainer.insertBefore(btn, settingsNav);
@@ -4013,7 +4020,7 @@ const AiProfileManager = {
       btn.addEventListener("click", () => Router.navigate("ai-profile"));
     }
 
-    // 2. Ana içerik alanına "AI Kişiselleştirme" panelini ekle
+    // 2. Ana içerik alanına modern "AI Kişiselleştirme" panelini ekle
     const mainEl = document.querySelector(".main-content");
     if (mainEl && !$("view-ai-profile")) {
       const sec = document.createElement("section");
@@ -4026,16 +4033,16 @@ const AiProfileManager = {
           <header class="view-header">
             <div>
               <h1 class="view-title">AI Kişiselleştirme</h1>
-              <p class="view-subtitle">Aurora yapay zekâsının seninle nasıl konuşacağını ve planlarını nasıl düzenleyeceğini basitçe tarif et.</p>
+              <p class="view-subtitle">Aurora yapay zekâsının seninle nasıl konuşacağını ve planlarını nasıl düzenleyeceğini dilediğin gibi ayarla.</p>
             </div>
-            <span class="card-badge" id="aiProfileStatusBadge">Bağlantı Hazır</span>
+            <span class="card-badge" id="aiProfileStatusBadge">✦ AI Aktif</span>
           </header>
 
           <div class="ai-profile-stack">
             <div class="settings-card">
               <div class="settings-row-header">
                 <span class="settings-label">Kişisel Talimatlar</span>
-                <span class="settings-hint">Kısa ve net talimatlar yaz; sistem NVIDIA'ya her ilk istekte bu talimatları otomatik hatırlatır.</span>
+                <span class="settings-hint">Kısa ve sade talimatlar yaz; Aurora tüm yanıt ve önerilerinde bunları hatırlar.</span>
               </div>
               <textarea
                 id="aiPersonalInstrInput"
@@ -4063,30 +4070,67 @@ const AiProfileManager = {
                 <span class="settings-label">İletişim Tarzı</span>
                 <span class="settings-hint">Tüm sekmelerdeki AI yorum ve önerilerinin genel üslubunu seç.</span>
               </div>
-              <div class="ai-tone-grid" id="aiToneSelector">
-                <button type="button" class="segment-btn is-selected" data-ai-tone="balanced">Dengeli</button>
-                <button type="button" class="segment-btn" data-ai-tone="concise">Kısa & Net</button>
-                <button type="button" class="segment-btn" data-ai-tone="motivating">Motive Edici</button>
-                <button type="button" class="segment-btn" data-ai-tone="formal">Resmi</button>
+              <div class="ai-tone-grid" id="aiToneSelector" role="radiogroup" aria-label="İletişim Tarzı">
+                <button type="button" class="ai-tone-card is-selected" data-ai-tone="balanced" role="radio" aria-checked="true">
+                  <span class="ai-tone-card-top">
+                    <span class="ai-tone-card-title">✦ Dengeli</span>
+                    <span class="ai-tone-card-check">✓</span>
+                  </span>
+                  <span class="ai-tone-card-sub">Doğal, akıcı ve dengeli</span>
+                </button>
+                <button type="button" class="ai-tone-card" data-ai-tone="concise" role="radio" aria-checked="false">
+                  <span class="ai-tone-card-top">
+                    <span class="ai-tone-card-title">⚡ Kısa & Net</span>
+                    <span class="ai-tone-card-check">✓</span>
+                  </span>
+                  <span class="ai-tone-card-sub">Doğrudan özlü cümleler</span>
+                </button>
+                <button type="button" class="ai-tone-card" data-ai-tone="motivating" role="radio" aria-checked="false">
+                  <span class="ai-tone-card-top">
+                    <span class="ai-tone-card-title">✨ Motive Edici</span>
+                    <span class="ai-tone-card-check">✓</span>
+                  </span>
+                  <span class="ai-tone-card-sub">Sıcak ve harekete geçirici</span>
+                </button>
+                <button type="button" class="ai-tone-card" data-ai-tone="formal" role="radio" aria-checked="false">
+                  <span class="ai-tone-card-top">
+                    <span class="ai-tone-card-title">💼 Resmi</span>
+                    <span class="ai-tone-card-check">✓</span>
+                  </span>
+                  <span class="ai-tone-card-sub">Ciddi ve düzenli üslup</span>
+                </button>
               </div>
             </div>
 
             <div class="settings-card">
-              <label class="desktop-toggle-row" style="margin:0;">
-                <span class="desktop-toggle-info">
-                  <strong>Arka Planda Sessiz Düzenleyici</strong>
-                  <small>Yeni kayıt eklediğinde eksik kısa takvim başlığını, etiketi ve önceliği hız sınırı korumasıyla sessizce düzenler.</small>
-                </span>
-                <span class="desktop-switch">
-                  <input type="checkbox" id="aiAutoOrganizeToggle" checked />
-                  <span class="desktop-switch-slider"></span>
-                </span>
-              </label>
+              <div class="desktop-toggle-list">
+                <label class="desktop-toggle-row">
+                  <span class="desktop-toggle-info">
+                    <strong>Aktif Sekme İncelemeleri</strong>
+                    <small>Takvim, Notlar ve Tatil sekmelerinde planlarını inceleyip kısa ve faydalı yorumlar sunar.</small>
+                  </span>
+                  <span class="desktop-switch">
+                    <input type="checkbox" id="aiAmbientEnabledToggle" checked />
+                    <span class="desktop-switch-slider"></span>
+                  </span>
+                </label>
 
-              <div class="backup-actions-row" style="margin-top:10px;">
-                <button type="button" class="btn-primary" id="aiProfileSaveBtn">Talimatları Kaydet</button>
+                <label class="desktop-toggle-row">
+                  <span class="desktop-toggle-info">
+                    <strong>Arka Planda Sessiz Düzenleyici</strong>
+                    <small>Yeni kayıt eklediğinde eksik kısa takvim başlığını, etiketi ve önceliği sessizce tamamlar.</small>
+                  </span>
+                  <span class="desktop-switch">
+                    <input type="checkbox" id="aiAutoOrganizeToggle" checked />
+                    <span class="desktop-switch-slider"></span>
+                  </span>
+                </label>
+              </div>
+
+              <div class="backup-actions-row" style="margin-top:12px;">
+                <button type="button" class="btn-primary" id="aiProfileSaveBtn">Kaydet</button>
                 <button type="button" class="btn-soft" id="aiOrganizeNowBtn">✨ Kayıtları Şimdi Düzenle</button>
-                <button type="button" class="btn-soft" id="aiRefreshAmbientBtn">🔄 Sekme Yorumlarını Yenile</button>
+                <button type="button" class="btn-soft" id="aiRefreshAmbientBtn">🔄 Yorumları Yenile</button>
               </div>
             </div>
           </div>
@@ -4097,6 +4141,67 @@ const AiProfileManager = {
     }
 
     Router.refreshElements();
+  },
+
+  mountNotePolishButton() {
+    const submitBtn = $("noteSubmitBtn");
+    if (!submitBtn || $("noteAiPolishBtn")) return;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "noteAiPolishBtn";
+    btn.className = "note-ai-polish-btn is-hidden";
+    btn.title = "Notu yapay zekâ ile düzenle, özetle ve tarih/etiket öner";
+    btn.innerHTML = "✨ AI ile Düzenle";
+    submitBtn.insertAdjacentElement("beforebegin", btn);
+
+    btn.addEventListener("click", async () => {
+      const titleEl = $("noteTitleInput");
+      const contentEl = $("noteContentInput");
+      const dateEl = $("noteDateInput");
+      const timeEl = $("noteTimeInput");
+      const tagsEl = $("noteTagsInput");
+      const prioEl = $("notePriorityInput");
+      const title = (titleEl?.value || "").trim();
+      const content = (contentEl?.value || "").trim();
+      if (!title && !content) {
+        Toast.show("Önce bir başlık veya not metni yaz");
+        titleEl?.focus();
+        return;
+      }
+      const origHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = `<span class="inline-spinner"></span>Düzenleniyor...`;
+      try {
+        const res = await fetch("/api/ai/polish", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "note", title, content }),
+        });
+        const d = await res.json();
+        if (!d || !d.ok || !d.item) {
+          Toast.show((d && d.error) || "Not düzenlenemedi");
+          return;
+        }
+        const it = d.item;
+        if (titleEl && it.title) titleEl.value = it.title;
+        if (contentEl && it.content) contentEl.value = it.content;
+        if (dateEl && it.date && !dateEl.value) dateEl.value = it.date;
+        if (timeEl && it.time && !timeEl.value) timeEl.value = it.time;
+        if (tagsEl && Array.isArray(it.tags) && it.tags.length && !tagsEl.value.trim()) {
+          tagsEl.value = it.tags.join(", ");
+        }
+        if (prioEl && it.priority > 0 && Number(prioEl.value || 0) === 0) {
+          prioEl.value = String(it.priority);
+        }
+        if (typeof NotesView !== "undefined") NotesView.updatePreview();
+        Toast.show("Not AI ile düzenlendi — kontrol edip kaydedebilirsin ✨");
+      } catch (_) {
+        Toast.show("Not düzenlenirken bağlantı hatası");
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+      }
+    });
   },
 
   bindPanelEvents() {
@@ -4121,10 +4226,31 @@ const AiProfileManager = {
 
     document.querySelectorAll("#aiToneSelector [data-ai-tone]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        document.querySelectorAll("#aiToneSelector [data-ai-tone]").forEach((b) =>
-          b.classList.toggle("is-selected", b === btn)
-        );
+        document.querySelectorAll("#aiToneSelector [data-ai-tone]").forEach((b) => {
+          const sel = b === btn;
+          b.classList.toggle("is-selected", sel);
+          b.setAttribute("aria-checked", String(sel));
+        });
       });
+    });
+
+    $("aiAmbientEnabledToggle")?.addEventListener("change", async (e) => {
+      const enabled = Boolean(e.target.checked);
+      this.ambientEnabled = enabled;
+      await DataStore.updateUserSettings({ aiAmbientEnabled: enabled }, { immediate: true });
+      if (enabled) {
+        AmbientAiManager.refresh(false);
+        Toast.show("Aktif sekme incelemeleri açıldı");
+      } else {
+        AmbientAiManager.clearAll();
+        Toast.show("Aktif sekme incelemeleri kapatıldı");
+      }
+    });
+
+    $("aiAutoOrganizeToggle")?.addEventListener("change", async (e) => {
+      const enabled = Boolean(e.target.checked);
+      await DataStore.updateUserSettings({ aiAutoOrganize: enabled }, { immediate: true });
+      Toast.show(enabled ? "Arka planda sessiz düzenleyici açıldı" : "Arka planda sessiz düzenleyici kapatıldı");
     });
 
     $("aiProfileSaveBtn")?.addEventListener("click", async () => {
@@ -4132,13 +4258,21 @@ const AiProfileManager = {
       const activeToneBtn = document.querySelector("#aiToneSelector .is-selected");
       const tone = activeToneBtn?.dataset.aiTone || "balanced";
       const autoOrg = Boolean($("aiAutoOrganizeToggle")?.checked);
+      const ambEn = Boolean($("aiAmbientEnabledToggle")?.checked);
+      this.ambientEnabled = ambEn;
 
       await DataStore.updateUserSettings(
-        { aiPersonalInstructions: instr, aiTone: tone, aiAutoOrganize: autoOrg },
+        {
+          aiPersonalInstructions: instr,
+          aiTone: tone,
+          aiAutoOrganize: autoOrg,
+          aiAmbientEnabled: ambEn,
+        },
         { immediate: true }
       );
-      Toast.show("AI kişiselleştirme talimatları kaydedildi ✓");
-      AmbientAiManager.refresh(true);
+      Toast.show("AI kişiselleştirme ayarları kaydedildi ✓");
+      if (ambEn) AmbientAiManager.refresh(true);
+      else AmbientAiManager.clearAll();
     });
 
     $("aiOrganizeNowBtn")?.addEventListener("click", async () => {
@@ -4161,7 +4295,7 @@ const AiProfileManager = {
       if (btn) btn.disabled = true;
       await AmbientAiManager.refresh(true);
       if (btn) btn.disabled = false;
-      Toast.show("Tüm sekmelerdeki AI değerlendirmeleri güncellendi ✓");
+      Toast.show("Sekme yorumları güncellendi ✓");
     });
   },
 
@@ -4176,19 +4310,19 @@ const AiProfileManager = {
 
     const tone = st.aiTone || "balanced";
     document.querySelectorAll("#aiToneSelector [data-ai-tone]").forEach((b) => {
-      b.classList.toggle("is-selected", b.dataset.aiTone === tone);
+      const sel = b.dataset.aiTone === tone;
+      b.classList.toggle("is-selected", sel);
+      b.setAttribute("aria-checked", String(sel));
     });
 
     const autoEl = $("aiAutoOrganizeToggle");
     if (autoEl) autoEl.checked = st.aiAutoOrganize !== false;
+    const ambEl = $("aiAmbientEnabledToggle");
+    if (ambEl) ambEl.checked = st.aiAmbientEnabled !== false;
 
     const badge = $("aiProfileStatusBadge");
     if (badge) {
-      const rem = this.rateLimit?.remaining ?? 10;
-      const max = this.rateLimit?.maxPerMinute ?? 10;
-      badge.textContent = this.verified
-        ? `✓ Doğrulandı • Kota ${rem}/${max}`
-        : "Doğrulama Bekleniyor";
+      badge.textContent = this.verified ? "✦ AI Aktif" : "✦ Hazır";
     }
   },
 
@@ -4198,9 +4332,14 @@ const AiProfileManager = {
     if (navBtn) {
       navBtn.classList.toggle("is-hidden", !shouldShow);
     }
+    const notePolishBtn = $("noteAiPolishBtn");
+    if (notePolishBtn) {
+      notePolishBtn.classList.toggle("is-hidden", !this.hasKey);
+    }
     if (!shouldShow && Router.currentView === "ai-profile") {
       Router.navigate("home");
     }
+    window.dispatchEvent(new CustomEvent("aurora:aistatus", { detail: { hasKey: this.hasKey, verified: this.verified } }));
   },
 
   async syncStatusFromServer() {
@@ -4209,13 +4348,22 @@ const AiProfileManager = {
       if (!res.ok) return;
       const d = await res.json();
       if (!d || !d.ok) return;
+      const becameReady = (!this.verified && Boolean(d.verified));
       this.hasKey = Boolean(d.hasKey);
       this.verified = Boolean(d.verified);
-      if (d.rateLimit) this.rateLimit = d.rateLimit;
+      this.ambientEnabled = d.aiAmbientEnabled !== false;
       this.syncVisibility();
       this.renderForm();
+      if (becameReady && this.ambientEnabled && AmbientAiManager.mode !== "ai") {
+        AmbientAiManager.refresh(false);
+      }
     } catch (_) {}
   },
+};
+
+window.AuroraAi = {
+  isActive: () => Boolean(AiProfileManager.hasKey),
+  isVerified: () => Boolean(AiProfileManager.hasKey && AiProfileManager.verified),
 };
 
 const AmbientAiManager = {
@@ -4225,13 +4373,18 @@ const AmbientAiManager = {
   _inFlight: false,
 
   init() {
-    // Uygulama açılır açılmaz arka planda sekmeler için ortam değerlendirmesini çek
     this.refresh(false);
   },
 
   scheduleRefresh() {
+    if (!AiProfileManager.ambientEnabled) return;
     clearTimeout(this._debounceTimer);
     this._debounceTimer = setTimeout(() => this.refresh(false), 18000);
+  },
+
+  clearAll() {
+    this.insights = {};
+    document.querySelectorAll(".aurora-ambient-bar").forEach((el) => el.remove());
   },
 
   async refresh(force = false) {
@@ -4241,10 +4394,18 @@ const AmbientAiManager = {
       const res = await fetch(`/api/ai/ambient?force=${force ? "1" : "0"}`);
       if (!res.ok) return;
       const d = await res.json();
+      if (d && d.disabled) {
+        this.mode = "off";
+        this.clearAll();
+        return;
+      }
       if (d && d.ok && d.insights) {
         this.mode = d.mode || "local";
         this.insights = d.insights;
         this.renderAll();
+        if (this.mode === "ai" && !AiProfileManager.verified) {
+          AiProfileManager.syncStatusFromServer();
+        }
       }
     } catch (_) {
     } finally {
@@ -4277,7 +4438,14 @@ const AmbientAiManager = {
         <span class="aurora-ambient-pill">${isAi ? "✦ AI İnceleme" : "✦ Akıllı Özet"}</span>
         <span class="aurora-ambient-text">${escapeHtml(text)}</span>
       </div>
+      <button type="button" class="aurora-ambient-refresh" title="Yorumu yenile" aria-label="Yorumu yenile">↻</button>
     `;
+    bar.querySelector(".aurora-ambient-refresh")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      await this.refresh(true);
+      btn.disabled = false;
+    });
   },
 
   renderAll() {

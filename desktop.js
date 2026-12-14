@@ -20,7 +20,7 @@
   let _apiReady = false;
   let _isSleeping = false;
   let _status = {
-    version: "2.4.6",
+    version: "2.4.7",
     githubRepo: "kurucaberk/aurora",
     isFrozen: false,
     alwaysOnTop: false,
@@ -269,7 +269,7 @@
           <img src="aurora-logo.png" alt="Aurora" class="tb-logo" draggable="false" />
           <div class="tb-brand-text" data-win-drag="1">
             <span class="tb-app-name">Aurora</span>
-            <span class="tb-app-ver" id="tbAppVersion">v2.4.6</span>
+            <span class="tb-app-ver" id="tbAppVersion">v2.4.7</span>
           </div>
         </div>
         <div class="tb-nav-history">
@@ -1301,6 +1301,27 @@
         }
       });
 
+      // Çekmece açıkken dışarıda herhangi bir yere tıklanınca otomatik kapat
+      document.addEventListener("mousedown", (e) => {
+        if (!this.isOpen) return;
+        const target = e.target;
+        if (
+          drawer.contains(target) ||
+          target.closest("#tbDrawerBtn") ||
+          target.closest("#drawerLightbox") ||
+          target.closest("#toast") ||
+          target.closest("#auroraUpdateModalBackdrop")
+        ) {
+          return;
+        }
+        this.close();
+      });
+
+      // AI anahtarı aktifleştiğinde Çekmece kartlarındaki AI aktarma butonunu güncelle
+      window.addEventListener("aurora:aistatus", () => {
+        if (this._renderedOnce) this.renderItems();
+      });
+
       // DOM ve listeyi uygulama boşta iken önceden ısıt -> ilk açılış anında sıfır donma
       const warmRender = () => {
         if (this._loaded) {
@@ -1622,6 +1643,7 @@
                 <div class="drawer-item-actions">
                   ${it.category === "link" ? `<button type="button" class="icon-action-btn" data-act="open" title="Tarayıcıda Aç">↗</button>` : ""}
                   ${it.category === "image" ? `<button type="button" class="icon-action-btn" data-act="vision" title="Görsel AI'a Gönder">✦</button>` : ""}
+                  ${(it.category === "text" || it.category === "link") && window.AuroraAi && window.AuroraAi.isActive() ? `<button type="button" class="icon-action-btn" data-act="ai-convert" title="AI ile Takvime / Notlara Aktar">✦</button>` : ""}
                   <button type="button" class="icon-action-btn" data-act="copy" title="Kopyala">📋</button>
                   <button type="button" class="icon-action-btn" data-act="edit" title="Düzenle">✎</button>
                   <button type="button" class="icon-action-btn is-danger" data-act="delete" title="Sil">✕</button>
@@ -1667,6 +1689,38 @@
                 fr.readAsDataURL(blob);
               } catch (_) {
                 showToast("Görsel AI'a aktarılamadı");
+              }
+            });
+
+            card.querySelector('[data-act="ai-convert"]')?.addEventListener("click", async (e) => {
+              const btn = e.currentTarget;
+              if (btn.disabled) return;
+              btn.disabled = true;
+              showToast("AI ile düzenlenip aktarılıyor...");
+              try {
+                const res = await fetch("/api/ai/polish", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    mode: "drawer_to_item",
+                    title: it.title || "",
+                    content: it.content || it.note || "",
+                    url: it.url || "",
+                  }),
+                });
+                const d = await res.json();
+                if (!d || !d.ok || !d.item) {
+                  showToast((d && d.error) || "Aktarılamadı");
+                  return;
+                }
+                if (typeof DataStore !== "undefined") {
+                  const created = DataStore.createItem({ ...d.item, source: "drawer-ai" });
+                  showToast(created.date ? `Takvime eklendi: ${created.title} ✓` : `Notlara eklendi: ${created.title} ✓`);
+                }
+              } catch (_) {
+                showToast("Aktarım sırasında bağlantı hatası");
+              } finally {
+                btn.disabled = false;
               }
             });
 
@@ -2010,21 +2064,6 @@
         <button type="button" class="btn-soft" id="desktopTestNotifyBtn">Bildirimi Test Et</button>
       </div>
 
-      <div class="desktop-update-panel" id="desktopUpdatePanel">
-        <div class="desktop-update-head">
-          <div class="desktop-toggle-info">
-            <strong>Uygulama Güncellemeleri</strong>
-            <small>Yeni sürüm varsa SHA-256 doğrulamasıyla tek tıkla indirip günceller.</small>
-          </div>
-          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-            <span class="desktop-ver-badge" id="desktopAppVersionBadge">v2.4.6</span>
-            <button type="button" class="btn-primary" id="desktopCheckUpdateBtn" style="white-space:nowrap;padding:7px 13px;font-size:12px;">
-              🔄 Güncellemeleri Denetle
-            </button>
-          </div>
-        </div>
-        <div id="desktopUpdateStatusBox" class="desktop-update-status is-hidden"></div>
-      </div>
 
       <div class="desktop-hotkeys-strip">
         <div class="desktop-hk-pill"><kbd>Ctrl + Alt + A</kbd><span>Aurora Göster / Gizle</span></div>
@@ -2105,85 +2144,6 @@
       getApi()?.quit_app();
     });
 
-    const checkBtn = document.getElementById("desktopCheckUpdateBtn");
-    const statusBox = document.getElementById("desktopUpdateStatusBox");
-
-    checkBtn?.addEventListener("click", async () => {
-      const api = getApi();
-      if (!api || !api.check_for_updates || !statusBox) return;
-      const origHtml = checkBtn.innerHTML;
-      checkBtn.disabled = true;
-      checkBtn.innerHTML = `<span class="inline-spinner"></span>Denetleniyor...`;
-      statusBox.classList.remove("is-hidden", "is-ok", "is-avail", "is-err");
-      statusBox.innerHTML = `<span>Yeni sürüm kontrol ediliyor...</span>`;
-
-      try {
-        const info = await api.check_for_updates("");
-        if (!info || !info.ok) {
-          statusBox.classList.add("is-err");
-          statusBox.innerHTML = `<strong>Kontrol edilemedi:</strong> ${esc((info && info.error) || "Bilinmeyen hata")}`;
-          return;
-        }
-        if (info.repo) {
-          _status.githubRepo = info.repo;
-        }
-        if (!info.hasUpdate) {
-          statusBox.classList.add("is-ok");
-          statusBox.innerHTML = `<strong>✓ Güncelsiniz!</strong> Mevcut sürüm (v${esc(info.currentVersion)}) GitHub'daki son sürümle (v${esc(info.latestVersion)}) eşleşiyor.`;
-          return;
-        }
-
-        statusBox.classList.add("is-avail");
-        const sizeBadge = info.assetSizeMb ? ` • ${info.assetSizeMb} MB` : "";
-        const pubDateTr = formatUpdateDateTr(info);
-        const cleanedNotes = cleanUpdateNotes(info.notes);
-        const notesHtml = cleanedNotes
-          ? `<div class="desktop-update-notes">${esc(cleanedNotes)}</div>`
-          : "";
-        statusBox.innerHTML = `
-          <div class="desktop-update-avail-head">
-            <strong>🎉 Yeni sürüm mevcut: v${esc(info.latestVersion)}</strong>
-            <small>Mevcut: v${esc(info.currentVersion)}${pubDateTr ? " • " + esc(pubDateTr) : ""}${sizeBadge}</small>
-          </div>
-          ${notesHtml}
-          <div class="backup-actions-row" style="margin-top:6px;">
-            ${info.downloadUrl ? `<button type="button" class="btn-primary" id="desktopApplyUpdateBtn" style="padding:7px 14px;font-size:12.5px;">⬇ İndir ve Uygula</button>` : `<span style="font-size:12px;color:var(--danger);">Bu Release'de .exe veya .zip dosyası eklenmemiş.</span>`}
-            <button type="button" class="btn-soft" id="desktopOpenReleaseBtn" style="padding:7px 12px;font-size:12.5px;">GitHub'da Gör</button>
-          </div>
-        `;
-
-        document.getElementById("desktopOpenReleaseBtn")?.addEventListener("click", () => {
-          if (info.htmlUrl) api.open_external_url(info.htmlUrl);
-        });
-
-        const applyBtn = document.getElementById("desktopApplyUpdateBtn");
-        applyBtn?.addEventListener("click", async () => {
-          applyBtn.disabled = true;
-          applyBtn.innerHTML = `<span class="inline-spinner"></span>İndiriliyor...`;
-          showToast("Yeni sürüm indiriliyor, lütfen bekleyin...");
-          const res = await api.apply_update(info.downloadUrl, info.assetName);
-          if (res && res.ok) {
-            if (res.restarting) {
-              applyBtn.textContent = "✓ Yeniden Başlatılıyor...";
-              showToast(res.message || "Güncelleme uygulanıyor...");
-            } else {
-              applyBtn.textContent = "✓ İndirildi";
-              showToast(res.message || "Yeni sürüm indirildi");
-            }
-          } else {
-            applyBtn.disabled = false;
-            applyBtn.textContent = "⬇ İndir ve Uygula";
-            showToast((res && res.error) || "Güncelleme uygulanamadı");
-          }
-        });
-      } catch (err) {
-        statusBox.classList.add("is-err");
-        statusBox.innerHTML = `<strong>Bağlantı hatası:</strong> ${esc(err.message || err)}`;
-      } finally {
-        checkBtn.disabled = false;
-        checkBtn.innerHTML = origHtml;
-      }
-    });
   }
 
   function applyStatusToUi(st) {
@@ -2212,8 +2172,6 @@
     }
 
     const formattedVer = _status.version ? `v${String(_status.version).replace(/^v/i, "")}` : "";
-    const verBadge = document.getElementById("desktopAppVersionBadge");
-    if (verBadge && formattedVer) verBadge.textContent = formattedVer;
     const tbVer = document.getElementById("tbAppVersion");
     if (tbVer && formattedVer) tbVer.textContent = formattedVer;
 
@@ -2442,7 +2400,7 @@
           <button type="button" class="icon-action-btn" id="updModalCloseBtn" aria-label="Kapat">✕</button>
         </div>
         <p class="upd-modal-meta">Mevcut sürüm: v${esc(info.currentVersion)}${pubDateTr ? " • " + esc(pubDateTr) : ""}${sizeBadge}</p>
-        ${cleanedNotes ? `<div class="desktop-update-notes">${esc(cleanedNotes)}</div>` : `<p class="upd-modal-desc">Yeni iyileştirmeler ve hata düzeltmeleri SHA-256 doğrulamasıyla güvenle indirilecek.</p>`}
+        ${cleanedNotes ? `<div class="desktop-update-notes">${esc(cleanedNotes)}</div>` : `<p class="upd-modal-desc">Yeni iyileştirmeler ve hata düzeltmeleri güvenle indirilecek.</p>`}
         <div class="upd-modal-actions">
           <button type="button" class="btn-soft" id="updModalLaterBtn">Daha Sonra</button>
           <button type="button" class="btn-soft" id="updModalGithubBtn">GitHub'da Gör</button>
@@ -2476,7 +2434,7 @@
       if (!api || !api.apply_update) return;
       installBtn.disabled = true;
       installBtn.innerHTML = `<span class="inline-spinner"></span>İndiriliyor...`;
-      showToast("Yeni sürüm indiriliyor ve SHA-256 doğrulanıyor...");
+      showToast("Yeni sürüm indiriliyor, lütfen bekleyin...");
       const res = await api.apply_update(info.downloadUrl, info.assetName);
       if (res && res.ok) {
         installBtn.textContent = res.restarting ? "✓ Yeniden Başlatılıyor..." : "✓ İndirildi";

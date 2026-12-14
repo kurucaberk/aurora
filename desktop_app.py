@@ -53,7 +53,7 @@ else:
 
 import server
 
-APP_VERSION = "2.4.5"
+APP_VERSION = "2.4.6"
 # GitHub deposu varsayılanı: yeni sürüm yayınlandığında tüm kurulumlar buradan güncellenir.
 DEFAULT_GITHUB_REPO = "kurucaberk/aurora"
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -1827,6 +1827,24 @@ class AuroraDesktopApp:
 
         threading.Thread(target=worker, name="AuroraMemGuardian", daemon=True).start()
 
+    def trigger_tray_update_check(self) -> None:
+        """Sistem tepsisi menüsünden güncelleme denetler; yeni sürüm varsa pencereyi açıp pop-up gösterir."""
+        info = self.check_for_updates("")
+        if not info or not info.get("ok"):
+            err = (info or {}).get("error") or "Güncelleme kontrol edilemedi."
+            self.notify("Güncelleme Kontrolü • Aurora", err, play_sound=False)
+            return
+        if info.get("hasUpdate") and info.get("downloadUrl"):
+            self.show_window()
+            time.sleep(0.12)
+            encoded = json.dumps(info, ensure_ascii=False)
+            self.eval_js_safe(f"window.AuroraDesktop && window.AuroraDesktop.showUpdatePopup({encoded});")
+        else:
+            msg = f"Aurora güncel (v{APP_VERSION})."
+            self.notify("Güncelsiniz • Aurora", msg, play_sound=False)
+            if not self.is_hidden_to_tray:
+                self.eval_js_safe(f"typeof Toast !== 'undefined' && Toast.show({json.dumps('✓ ' + msg)});")
+
     def _start_tray_thread(self) -> None:
         if pystray is None or Image is None:
             return
@@ -1836,9 +1854,9 @@ class AuroraDesktopApp:
 
         menu = pystray.Menu(
             pystray.MenuItem("Aurora'yı Aç", lambda *_: self.show_window(), default=True),
-            pystray.MenuItem("Hızlı Plan Ekle (Ctrl+Alt+N)", lambda *_: threading.Thread(target=self.trigger_quick_capture, daemon=True).start()),
-            pystray.MenuItem("Çekmece (Ctrl+Alt+D)", lambda *_: threading.Thread(target=self.trigger_open_drawer, daemon=True).start()),
-            pystray.MenuItem("Ekranı Tara → Görsel AI (Ctrl+Alt+S)", lambda *_: threading.Thread(target=self.trigger_global_vision_capture, daemon=True).start()),
+            pystray.MenuItem("Hızlı Plan Ekle", lambda *_: threading.Thread(target=self.trigger_quick_capture, daemon=True).start()),
+            pystray.MenuItem("Çekmece", lambda *_: threading.Thread(target=self.trigger_open_drawer, daemon=True).start()),
+            pystray.MenuItem("Ekranı Tara → Görsel AI", lambda *_: threading.Thread(target=self.trigger_global_vision_capture, daemon=True).start()),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem(
                 "Her Zaman Üstte",
@@ -1854,6 +1872,7 @@ class AuroraDesktopApp:
                 checked=lambda _: bool(self.config.get("miniMode")),
             ),
             pystray.MenuItem("AuroraKasa Klasörünü Aç", lambda *_: os.startfile(str(server.VAULT_DIR)) if sys.platform == "win32" else None),
+            pystray.MenuItem("Güncelleştirmeleri Denetle", lambda *_: threading.Thread(target=self.trigger_tray_update_check, daemon=True).start()),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Aurora'dan Çık", lambda *_: self.quit_app()),
         )

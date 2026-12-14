@@ -20,7 +20,7 @@
   let _apiReady = false;
   let _isSleeping = false;
   let _status = {
-    version: "2.4.5",
+    version: "2.4.6",
     githubRepo: "kurucaberk/aurora",
     isFrozen: false,
     alwaysOnTop: false,
@@ -269,7 +269,7 @@
           <img src="aurora-logo.png" alt="Aurora" class="tb-logo" draggable="false" />
           <div class="tb-brand-text" data-win-drag="1">
             <span class="tb-app-name">Aurora</span>
-            <span class="tb-app-ver" id="tbAppVersion">v2.4.5</span>
+            <span class="tb-app-ver" id="tbAppVersion">v2.4.6</span>
           </div>
         </div>
         <div class="tb-nav-history">
@@ -522,7 +522,7 @@
     bar.id = "auroraStatusbar";
     bar.className = "aurora-statusbar";
     bar.innerHTML = `
-      <div class="sb-group">
+      <div class="sb-group sb-left">
         <button type="button" class="sb-item" id="sbVaultBtn" title="Obsidian uyumlu yerel veri klasörünü (AuroraKasa) aç">
           <span class="sb-live-dot"></span>
           <span>📁 AuroraKasa</span>
@@ -530,7 +530,13 @@
         <button type="button" class="sb-item" id="sbTodayBtn" title="Ana Sayfaya git">Bugün: 0/0</button>
       </div>
 
-      <div class="sb-group">
+      <div class="sb-center">
+        <button type="button" class="sb-item sb-update-btn" id="sbCheckUpdateBtn" title="Yeni Aurora sürümünü kontrol et">
+          🔄 Güncelleştirmeleri Denetle
+        </button>
+      </div>
+
+      <div class="sb-group sb-right">
         <button type="button" class="sb-item sb-hide-narrow" id="sbClipBtn" title="Akıllı Pano Takipçisini aç/kapat">📋 Pano: Açık</button>
         <button type="button" class="sb-item" id="sbEcoBtn" title="Düşük kaynak (Eco) / Tam Görsel modu değiştir">✦ Tam Görsel</button>
       </div>
@@ -562,6 +568,33 @@
       const currentlyLite = document.documentElement.classList.contains("perf-lite");
       applyPerfMode(currentlyLite ? "full" : "lite");
       showToast(currentlyLite ? "Tam görsel moda geçildi" : "Düşük kaynak (Eco) modu açıldı ⚡");
+    });
+
+    const sbUpdBtn = document.getElementById("sbCheckUpdateBtn");
+    sbUpdBtn?.addEventListener("click", async () => {
+      const api = getApi();
+      if (!api || typeof api.check_for_updates !== "function") return;
+      if (sbUpdBtn.disabled) return;
+      const origText = sbUpdBtn.innerHTML;
+      sbUpdBtn.disabled = true;
+      sbUpdBtn.innerHTML = `<span class="inline-spinner"></span>Denetleniyor...`;
+      try {
+        const info = await api.check_for_updates("");
+        if (!info || !info.ok) {
+          showToast((info && info.error) || "Güncelleme kontrol edilemedi");
+          return;
+        }
+        if (info.hasUpdate && info.downloadUrl) {
+          showStartupUpdatePopup(info);
+        } else {
+          showToast(`✓ Güncelsiniz (v${info.currentVersion || _status.version})`);
+        }
+      } catch (_) {
+        showToast("Güncelleme kontrol edilirken bağlantı hatası");
+      } finally {
+        sbUpdBtn.disabled = false;
+        sbUpdBtn.innerHTML = origText;
+      }
     });
   }
 
@@ -1984,7 +2017,7 @@
             <small>Yeni sürüm varsa SHA-256 doğrulamasıyla tek tıkla indirip günceller.</small>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-            <span class="desktop-ver-badge" id="desktopAppVersionBadge">v2.4.5</span>
+            <span class="desktop-ver-badge" id="desktopAppVersionBadge">v2.4.6</span>
             <button type="button" class="btn-primary" id="desktopCheckUpdateBtn" style="white-space:nowrap;padding:7px 13px;font-size:12px;">
               🔄 Güncellemeleri Denetle
             </button>
@@ -2334,7 +2367,22 @@
     if (!dataUrl || typeof VisionView === "undefined") return;
     setSleepState(false);
     if (typeof Router !== "undefined") Router.navigate("vision");
+    if (Array.isArray(VisionView.queuedImages) && VisionView.queuedImages.length > 0) {
+      if (VisionView.queuedImages.length >= (VisionView.MAX_IMAGES || 5)) {
+        showToast(`En fazla ${VisionView.MAX_IMAGES || 5} görsel eklenebilir`);
+      } else {
+        VisionView.queuedImages.push({
+          id: `vcap_${Date.now()}`,
+          name: `Ekran Taraması ${VisionView.queuedImages.length + 1}`,
+          dataUrl,
+        });
+        VisionView.renderQueue();
+        showToast(`Ekran görüntüsü eklendi (${VisionView.queuedImages.length}/${VisionView.MAX_IMAGES || 5})`);
+      }
+      return;
+    }
     VisionView.currentImageDataUrl = dataUrl;
+    VisionView.currentImages = [dataUrl];
     VisionView.currentHint = document.getElementById("visionHintInput")?.value.trim() || "";
     VisionView.analyzeImage();
   }
@@ -2349,6 +2397,7 @@
     onGlobalOpenDrawer,
     openDrawerItem,
     receiveCapturedScreen,
+    showUpdatePopup: (info) => showStartupUpdatePopup(info),
     onSmartClipboard,
     syncPinState,
     syncMiniState,
@@ -2501,6 +2550,10 @@
     safeStep("ViewHistory", () => ViewHistory.hookRouter());
     safeStep("NextEventPill", updateNextEventPill);
     safeStep("StatusUpdate", updateStatusBar);
+    safeStep("HoverShortcuts", () => {
+      const qp = document.getElementById("quickPlanInput");
+      if (qp && !qp.title) qp.title = "Hızlı Plan Ekle (Ctrl+Alt+N)";
+    });
 
     // Sol bara tıklayınca (aynı sekme dahil) açık olan tüm eklentileri kapat
     document.querySelector(".sidebar")?.addEventListener(

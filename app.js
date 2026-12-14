@@ -197,6 +197,15 @@ const TextUtils = {
     [/\bmola\w*/i, "Mola"],
     [/\bizin\w*/i, "İzin"],
     [/\bders\w*/i, "Ders"],
+    [/\bkurs\w*|\begitim\w*|\bseminer\w*/i, "Eğitim"],
+    [/\bingilizce\w*|\balmanca\w*|\bdil\b/i, "Dil"],
+    [/\bmacfit\b|\bpilates\w*|\byuzme\w*|\bfitness\w*/i, "Spor"],
+    [/\bkredi\w*|\btaksit\w*|\bbutce\w*/i, "Finans"],
+    [/\bborsa\w*|\byatirim\w*|\bhisse\w*/i, "Yatırım"],
+    [/\bveteriner\w*|\bkedi\w*|\bkopek\w*/i, "Evcil"],
+    [/\btamir\w*|\byikama\w*|\bdetay\w*/i, "Bakım"],
+    [/\bkonsolosluk\w*|\bvize\s+randevu/i, "Vize"],
+    [/\bgithub\w*|\bpython\w*|\bveritabani\w*/i, "Yazılım"],
   ],
 
   ignoreWords: new Set([
@@ -940,7 +949,7 @@ const PerfManager = {
 };
 
 const ViewScheduler = {
-  dirty: { home: true, calendar: true, notes: true, holidays: false, settings: true },
+  dirty: { home: true, calendar: true, notes: true, holidays: false, "ai-profile": true, settings: true },
   _rafId: null,
 
   markDirty(...views) {
@@ -978,12 +987,19 @@ const ViewScheduler = {
       if (typeof HolidayEngine !== "undefined" && typeof HolidayEngine.renderAll === "function") {
         HolidayEngine.renderAll();
       }
+    } else if (view === "ai-profile") {
+      if (typeof AiProfileManager !== "undefined") AiProfileManager.renderForm();
     }
   },
 };
 
 const Router = {
-  validViews: ["home", "calendar", "notes", "holidays", "vision", "settings"],
+  validViews: ["home", "calendar", "notes", "holidays", "vision", "ai-profile", "settings"],
+
+  refreshElements() {
+    this._panels = Array.from(document.querySelectorAll(".view[data-view-panel]"));
+    this._navButtons = Array.from(document.querySelectorAll(".nav-item[data-view]"));
+  },
   currentView: "",
   _panels: null,
   _navButtons: null,
@@ -3062,15 +3078,98 @@ const SettingsView = {
 };
 
 // ==========================================================================
-// Vision AI View
+// Vision AI View (Çoklu Görsel Desteği — En Fazla 5 Görsel Tek İstekle)
 // ==========================================================================
 const VisionView = {
+  MAX_IMAGES: 5,
   currentImageDataUrl: null,
+  currentImages: [],
+  queuedImages: [],
   currentHint: "",
   extractedItems: [],
 
   init() {
     this.bindEvents();
+    this.ensureMultiUploadUi();
+  },
+
+  ensureMultiUploadUi() {
+    const fi = $("visionFileInput");
+    const fp = $("vision-page-file-input");
+    if (fi) fi.multiple = true;
+    if (fp) fp.multiple = true;
+
+    const uploadCard = $("visionUploadCard");
+    if (!uploadCard || $("visionMultiQueue")) return;
+
+    const queueBox = document.createElement("div");
+    queueBox.id = "visionMultiQueue";
+    queueBox.className = "vision-multi-queue is-hidden";
+    queueBox.innerHTML = `
+      <div class="vision-queue-head">
+        <span id="visionQueueTitle">Seçili Görseller (0/5)</span>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn-soft" id="visionQueueAddMoreBtn" style="padding:4px 9px;font-size:11.5px;">+ Görsel Ekle</button>
+          <button type="button" class="btn-soft" id="visionQueueClearBtn" style="padding:4px 9px;font-size:11.5px;">Temizle</button>
+        </div>
+      </div>
+      <div class="vision-queue-grid" id="visionQueueGrid"></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <span style="font-size:11.5px;color:var(--muted);">Tek seferde en fazla 5 görsel birlikte analiz edilir (tek API isteği).</span>
+        <button type="button" class="btn-primary" id="visionAnalyzeQueueBtn" style="padding:8px 15px;font-size:12.5px;">✦ Görselleri Analiz Et</button>
+      </div>
+    `;
+    uploadCard.appendChild(queueBox);
+
+    $("visionQueueAddMoreBtn")?.addEventListener("click", () => {
+      ($("vision-page-file-input") || $("visionFileInput"))?.click();
+    });
+    $("visionQueueClearBtn")?.addEventListener("click", () => {
+      this.queuedImages = [];
+      this.renderQueue();
+    });
+    $("visionAnalyzeQueueBtn")?.addEventListener("click", () => this.analyzeQueue());
+  },
+
+  renderQueue() {
+    this.ensureMultiUploadUi();
+    const box = $("visionMultiQueue");
+    const title = $("visionQueueTitle");
+    const grid = $("visionQueueGrid");
+    const analyzeBtn = $("visionAnalyzeQueueBtn");
+    const addMoreBtn = $("visionQueueAddMoreBtn");
+    if (!box || !grid) return;
+
+    if (!this.queuedImages.length) {
+      box.classList.add("is-hidden");
+      grid.innerHTML = "";
+      return;
+    }
+
+    box.classList.remove("is-hidden");
+    if (title) title.textContent = `Seçili Görseller (${this.queuedImages.length}/${this.MAX_IMAGES})`;
+    if (addMoreBtn) addMoreBtn.disabled = this.queuedImages.length >= this.MAX_IMAGES;
+    if (analyzeBtn) {
+      analyzeBtn.textContent = this.queuedImages.length === 1
+        ? "✦ Görseli Analiz Et"
+        : `✦ ${this.queuedImages.length} Görseli Birlikte Analiz Et`;
+    }
+
+    grid.innerHTML = "";
+    this.queuedImages.forEach((imgObj, idx) => {
+      const card = document.createElement("div");
+      card.className = "vision-thumb-card";
+      card.innerHTML = `
+        <img src="${escapeHtml(imgObj.dataUrl)}" alt="${escapeHtml(imgObj.name || "Görsel")}" />
+        <button type="button" class="vision-thumb-remove" data-rm-idx="${idx}" title="Kaldır" aria-label="Kaldır">✕</button>
+      `;
+      card.querySelector(".vision-thumb-remove")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.queuedImages.splice(idx, 1);
+        this.renderQueue();
+      });
+      grid.appendChild(card);
+    });
   },
 
   bindEvents() {
@@ -3081,12 +3180,36 @@ const VisionView = {
     const quickFileInput = $("visionFileInput");
     if (quickVisionBtn && quickFileInput && !quickVisionBtn.dataset.bound) {
       quickVisionBtn.dataset.bound = "1";
+      quickFileInput.multiple = true;
       quickVisionBtn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
         quickFileInput.click();
       });
     }
+
+    const bindMultiInput = (inp, autoAnalyzeSingle) => {
+      if (!inp || inp.dataset.multiBound === "1") return;
+      inp.dataset.multiBound = "1";
+      inp.multiple = true;
+      inp.addEventListener(
+        "change",
+        (e) => {
+          const files = Array.from(e.target.files || []).filter((f) => f && f.type.startsWith("image/"));
+          if (!files.length) return;
+          e.stopImmediatePropagation();
+          e.target.value = "";
+          if (files.length === 1 && autoAnalyzeSingle && !this.queuedImages.length) {
+            this.handleFileSelect(files[0]);
+          } else {
+            this.addFilesToQueue(files);
+          }
+        },
+        true
+      );
+    };
+    bindMultiInput($("visionFileInput"), true);
+    bindMultiInput($("vision-page-file-input"), false);
 
     const dropZone = $("visionDropZone");
     if (dropZone && !dropZone.dataset.bound) {
@@ -3099,8 +3222,9 @@ const VisionView = {
       dropZone.addEventListener("drop", (e) => {
         e.preventDefault();
         dropZone.classList.remove("drag-over");
-        const file = e.dataTransfer?.files?.[0];
-        if (file) this.handleFileSelect(file);
+        const files = Array.from(e.dataTransfer?.files || []).filter((f) => f && f.type.startsWith("image/"));
+        if (!files.length) return;
+        this.addFilesToQueue(files);
       });
     }
 
@@ -3115,13 +3239,19 @@ const VisionView = {
         const items = e.clipboardData?.items;
         if (!items) return;
 
+        const pastedFiles = [];
         for (const item of items) {
           if (item.type.startsWith("image/")) {
-            e.preventDefault();
             const file = item.getAsFile();
-            if (file) this.handleFileSelect(file);
-            break;
+            if (file) pastedFiles.push(file);
           }
+        }
+        if (!pastedFiles.length) return;
+        e.preventDefault();
+        if (isQuickPlanFocused && pastedFiles.length === 1 && !this.queuedImages.length) {
+          this.handleFileSelect(pastedFiles[0]);
+        } else {
+          this.addFilesToQueue(pastedFiles);
         }
       });
     }
@@ -3130,6 +3260,60 @@ const VisionView = {
     $("visionConfirmCancelBtn")?.addEventListener("click", () => this.hideConfirmCard());
     $("visionConfirmAddBtn")?.addEventListener("click", () => this.addSelectedToCalendar());
     $("visionErrorRetryBtn")?.addEventListener("click", () => this.resetToUpload());
+  },
+
+  async addFilesToQueue(files) {
+    const activeView = document.querySelector(".view.is-active");
+    if (activeView?.id !== "view-vision") {
+      Router.navigate("vision");
+    }
+    this.ensureMultiUploadUi();
+
+    let added = 0;
+    for (const file of files) {
+      if (this.queuedImages.length >= this.MAX_IMAGES) {
+        Toast.show(`En fazla ${this.MAX_IMAGES} görsel eklenebilir`);
+        break;
+      }
+      if (!file || !file.type.startsWith("image/")) continue;
+      if (file.size > 10 * 1024 * 1024) {
+        Toast.show(`${file.name || "Görsel"} 10 MB'ı aşıyor, atlandı`);
+        continue;
+      }
+      try {
+        const dataUrl = await this.compressImage(file, 1280, 0.80);
+        this.queuedImages.push({
+          id: `vimg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          name: file.name || `Görsel ${this.queuedImages.length + 1}`,
+          dataUrl,
+        });
+        added += 1;
+      } catch (err) {
+        console.error("[VisionView] Compression error:", err);
+      }
+    }
+
+    this.renderQueue();
+    if (added > 0) {
+      Toast.show(
+        this.queuedImages.length >= this.MAX_IMAGES
+          ? `${this.MAX_IMAGES}/${this.MAX_IMAGES} görsel hazır — Analiz Et'e tıkla`
+          : `${added} görsel eklendi (${this.queuedImages.length}/${this.MAX_IMAGES})`
+      );
+    }
+  },
+
+  async analyzeQueue() {
+    if (!this.queuedImages.length) {
+      Toast.show("Lütfen en az bir görsel ekleyin");
+      return;
+    }
+    this.currentImages = this.queuedImages.map((x) => x.dataUrl);
+    this.currentImageDataUrl = this.currentImages[0] || null;
+    const pageHint = $("visionHintInput")?.value.trim() || "";
+    const quickHint = $("quickPlanInput")?.value.trim() || "";
+    this.currentHint = pageHint || quickHint;
+    await this.analyzeImage();
   },
 
   async handleFileSelect(file) {
@@ -3149,7 +3333,9 @@ const VisionView = {
 
     this.showLoading("Görsel hazırlanıyor...", "Görsel analiz için optimize ediliyor...");
     try {
-      this.currentImageDataUrl = await this.compressImage(file);
+      const dataUrl = await this.compressImage(file, 1400, 0.84);
+      this.currentImageDataUrl = dataUrl;
+      this.currentImages = [dataUrl];
       const pageHint = $("visionHintInput")?.value.trim() || "";
       const quickHint = $("quickPlanInput")?.value.trim() || "";
       this.currentHint = pageHint || quickHint;
@@ -3160,13 +3346,12 @@ const VisionView = {
     }
   },
 
-  compressImage(file) {
+  compressImage(file, maxDim = 1280, quality = 0.82) {
     return new Promise((resolve, reject) => {
       const img = new Image();
       const url = URL.createObjectURL(file);
       img.onload = () => {
         URL.revokeObjectURL(url);
-        const maxDim = 1440;
         let { width, height } = img;
         if (width > maxDim || height > maxDim) {
           if (width > height) {
@@ -3182,7 +3367,7 @@ const VisionView = {
         canvas.height = height;
         const ctx = canvas.getContext("2d");
         ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL("image/jpeg", 0.85));
+        resolve(canvas.toDataURL("image/jpeg", quality));
       };
       img.onerror = () => {
         URL.revokeObjectURL(url);
@@ -3193,18 +3378,34 @@ const VisionView = {
   },
 
   async analyzeImage() {
-    this.showLoading("Görsel analiz ediliyor...", "NVIDIA Vision AI tarih, kalkış saati ve detayları Türkçe olarak çıkarıyor...");
+    const imagesToSend = this.currentImages.length
+      ? this.currentImages.slice(0, this.MAX_IMAGES)
+      : (this.currentImageDataUrl ? [this.currentImageDataUrl] : []);
+
+    if (!imagesToSend.length) {
+      this.showError("Analiz edilecek görsel bulunamadı.");
+      return;
+    }
+
+    const cnt = imagesToSend.length;
+    this.showLoading(
+      cnt > 1 ? `${cnt} görsel birlikte analiz ediliyor...` : "Görsel analiz ediliyor...",
+      "NVIDIA Vision AI tarih, kalkış saati ve detayları Türkçe olarak çıkarıyor..."
+    );
     try {
       const settings = DataStore.getUserSettings();
       const apiKey = (settings.nvidiaApiKey || "").trim();
-      if (!apiKey) throw new Error("NVIDIA API anahtarı ayarlanmamış. Ayarlar sekmesinden ekleyin.");
+      if (!apiKey) {
+        throw new Error("Görsel AI için Ayarlar sekmesinden ücretsiz NVIDIA API anahtarını eklemen gerekir (anahtar yalnızca bilgisayarında saklanır).");
+      }
       const todayStr = DateUtils.toLocalDateStr();
 
       const response = await fetch("/api/ai/vision", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          imageDataUrl: this.currentImageDataUrl,
+          imageDataUrls: imagesToSend,
+          imageDataUrl: imagesToSend[0],
           hint: this.currentHint,
           context: { today: todayStr },
         }),
@@ -3218,7 +3419,9 @@ const VisionView = {
         throw new Error(result.errorReason);
       }
       this.extractedItems = Array.isArray(result.items) ? result.items : [];
-      this.showConfirmCard(result.summary || "Görselden planlar çıkarıldı.");
+      this.queuedImages = [];
+      this.renderQueue();
+      this.showConfirmCard(result.summary || "Görsellerden planlar çıkarıldı.");
     } catch (err) {
       console.error("[VisionView] Analysis error:", err);
       this.showError(err.message);
@@ -3254,9 +3457,22 @@ const VisionView = {
 
     if (summaryEl) {
       summaryEl.innerHTML = "";
-      if (this.currentImageDataUrl) {
+      const imgs = this.currentImages.length
+        ? this.currentImages
+        : (this.currentImageDataUrl ? [this.currentImageDataUrl] : []);
+      if (imgs.length > 1) {
+        const gal = document.createElement("div");
+        gal.className = "vision-confirm-gallery";
+        imgs.forEach((src, i) => {
+          const im = document.createElement("img");
+          im.src = src;
+          im.alt = `Görsel ${i + 1}`;
+          gal.appendChild(im);
+        });
+        summaryEl.appendChild(gal);
+      } else if (imgs.length === 1) {
         const img = document.createElement("img");
-        img.src = this.currentImageDataUrl;
+        img.src = imgs[0];
         img.alt = "Yüklenen görsel önizlemesi";
         img.className = "vision-confirm-preview";
         summaryEl.appendChild(img);
@@ -3273,7 +3489,7 @@ const VisionView = {
   renderConfirmItems(container) {
     container.innerHTML = "";
     if (!this.extractedItems.length) {
-      container.innerHTML = `<p class="placeholder-text">Görselde takvime eklenebilecek bir plan bulunamadı.</p>`;
+      container.innerHTML = `<p class="placeholder-text">Görsellerde takvime eklenebilecek bir plan bulunamadı.</p>`;
       return;
     }
 
@@ -3351,6 +3567,7 @@ const VisionView = {
     if (hintInput) hintInput.value = "";
     this.extractedItems = [];
     this.currentImageDataUrl = null;
+    this.currentImages = [];
     this.currentHint = "";
   },
 
@@ -3364,8 +3581,10 @@ const VisionView = {
     if (fi) fi.value = "";
     if (fp) fp.value = "";
     this.currentImageDataUrl = null;
+    this.currentImages = [];
     this.currentHint = "";
     this.extractedItems = [];
+    this.renderQueue();
   },
 
   showError(message) {
@@ -3667,6 +3886,407 @@ const CommandPalette = {
   },
 };
 
+// ==========================================================================
+// v2.4.6 — AI Ayar Kilidi, "AI Kişiselleştirme" Sekmesi & Her Sekmede Aktif AI
+// ==========================================================================
+const FIXED_NVIDIA_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b";
+
+const AiSettingsEnhancer = {
+  _applied: false,
+
+  apply() {
+    const root = $("view-settings");
+    if (!root) return;
+
+    // 1. Model ID alanını bul ve bilgi amaçlı salt okunur hâle getir (değiştirilemez)
+    const modelCandidates = Array.from(root.querySelectorAll("input, select")).filter((el) => {
+      const idn = `${el.id || ""} ${el.name || ""} ${el.placeholder || ""}`.toLowerCase();
+      const val = String(el.value || "").toLowerCase();
+      return idn.includes("model") || val.includes("nvidia/") || val.includes("nemotron");
+    });
+
+    modelCandidates.forEach((el) => {
+      if (el.dataset.modelLocked === "1") return;
+      el.dataset.modelLocked = "1";
+      el.value = FIXED_NVIDIA_MODEL;
+      el.readOnly = true;
+      el.disabled = true;
+      el.style.display = "none";
+
+      const pill = document.createElement("div");
+      pill.className = "ai-model-readonly-pill";
+      pill.innerHTML = `
+        <code>${escapeHtml(FIXED_NVIDIA_MODEL)}</code>
+        <span class="ai-model-lock-badge">Sabit Model • Bilgi Amaçlı</span>
+      `;
+      el.insertAdjacentElement("afterend", pill);
+    });
+
+    // 2. API Key alanını bul ve ücretsiz + yerel + 429 koruması açıklamasını ekle
+    const keyInput = Array.from(root.querySelectorAll("input")).find((el) => {
+      const idn = `${el.id || ""} ${el.name || ""} ${el.placeholder || ""}`.toLowerCase();
+      return idn.includes("apikey") || idn.includes("api_key") || idn.includes("nvapi") || idn.includes("nvidia");
+    });
+
+    if (keyInput && !root.querySelector("#auroraAiKeyInfoBanner")) {
+      const card = keyInput.closest(".settings-card") || keyInput.parentElement;
+      if (card) {
+        const banner = document.createElement("div");
+        banner.id = "auroraAiKeyInfoBanner";
+        banner.className = "ai-key-info-banner";
+        banner.innerHTML = `
+          <strong>Ücretsiz & Tamamen Yerel:</strong> NVIDIA NIM API anahtarı <strong>ücretsizdir</strong> ve
+          <strong>build.nvidia.com</strong> üzerinden kolayca alınabilir. Girdiğin anahtar yalnızca kendi
+          bilgisayarında yerelde (<code>AuroraKasa/.aurora/secrets.json</code>) saklanır.
+          Anahtar doğrulandığında hız sınırı korumasıyla (Too Many Requests koruması) tüm sekmelerde yapay zekâ
+          değerlendirmesi, incelemesi, yorumu, önerisi, sessiz düzenleyici ve sol menüde
+          <strong>AI Kişiselleştirme</strong> sekmesi açılır. Anahtar girmezsen Aurora yerel zekâsıyla sorunsuz çalışmaya devam eder.
+        `;
+        card.appendChild(banner);
+      }
+
+      // Kullanıcı key'i kaydedip test ettiğinde AI Kişiselleştirme sekmesini anında güncelle
+      const aiCard = keyInput.closest(".settings-card");
+      if (aiCard && !aiCard.dataset.aiWatchBound) {
+        aiCard.dataset.aiWatchBound = "1";
+        aiCard.addEventListener("click", (e) => {
+          if (e.target.closest("button")) {
+            setTimeout(() => {
+              AiProfileManager.syncStatusFromServer();
+              AmbientAiManager.refresh(false);
+            }, 900);
+            setTimeout(() => AiProfileManager.syncStatusFromServer(), 2600);
+          }
+        });
+      }
+    }
+  },
+
+  init() {
+    this.apply();
+    setTimeout(() => this.apply(), 350);
+    setTimeout(() => this.apply(), 1200);
+  },
+};
+
+const AiProfileManager = {
+  verified: false,
+  hasKey: false,
+  rateLimit: { remaining: 10, maxPerMinute: 10, cooldownSec: 0 },
+
+  init() {
+    this.mountSidebarAndPanel();
+    const st = DataStore.getUserSettings();
+    this.hasKey = Boolean((st.nvidiaApiKey || "").trim());
+    this.verified = Boolean(st.aiKeyVerified && this.hasKey);
+    this.syncVisibility();
+    this.renderForm();
+    this.syncStatusFromServer();
+  },
+
+  mountSidebarAndPanel() {
+    // 1. Sol menüye "AI Kişiselleştirme" sekmesi ekle (başlangıçta yalnızca doğrulanan key'de görünür)
+    const navContainer =
+      document.querySelector(".sidebar .nav-list") ||
+      document.querySelector(".sidebar nav") ||
+      document.querySelector(".sidebar");
+    if (navContainer && !$("navAiProfileBtn")) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.id = "navAiProfileBtn";
+      btn.className = "nav-item is-hidden";
+      btn.dataset.view = "ai-profile";
+      btn.setAttribute("role", "tab");
+      btn.setAttribute("aria-selected", "false");
+      btn.title = "AI Kişiselleştirme talimatlarını düzenle";
+      btn.innerHTML = `
+        <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"></path>
+          <path d="M5 19l1-2.5L8.5 15.5 6 14.5 5 12l-1 2.5-2.5 1 2.5 1L5 19z"></path>
+        </svg>
+        <span class="nav-label">AI Kişiselleştirme</span>
+      `;
+      const settingsNav = navContainer.querySelector('.nav-item[data-view="settings"]');
+      if (settingsNav) navContainer.insertBefore(btn, settingsNav);
+      else navContainer.appendChild(btn);
+
+      btn.addEventListener("click", () => Router.navigate("ai-profile"));
+    }
+
+    // 2. Ana içerik alanına "AI Kişiselleştirme" panelini ekle
+    const mainEl = document.querySelector(".main-content");
+    if (mainEl && !$("view-ai-profile")) {
+      const sec = document.createElement("section");
+      sec.className = "view";
+      sec.id = "view-ai-profile";
+      sec.dataset.viewPanel = "ai-profile";
+      sec.setAttribute("aria-label", "AI Kişiselleştirme");
+      sec.innerHTML = `
+        <div class="view-container">
+          <header class="view-header">
+            <div>
+              <h1 class="view-title">AI Kişiselleştirme</h1>
+              <p class="view-subtitle">Aurora yapay zekâsının seninle nasıl konuşacağını ve planlarını nasıl düzenleyeceğini basitçe tarif et.</p>
+            </div>
+            <span class="card-badge" id="aiProfileStatusBadge">Bağlantı Hazır</span>
+          </header>
+
+          <div class="ai-profile-stack">
+            <div class="settings-card">
+              <div class="settings-row-header">
+                <span class="settings-label">Kişisel Talimatlar</span>
+                <span class="settings-hint">Kısa ve net talimatlar yaz; sistem NVIDIA'ya her ilk istekte bu talimatları otomatik hatırlatır.</span>
+              </div>
+              <textarea
+                id="aiPersonalInstrInput"
+                class="field-input"
+                rows="4"
+                maxlength="500"
+                style="resize:vertical;min-height:92px;line-height:1.5;"
+                placeholder="Örn: Kısa ve net cevap ver. Sınav dönemlerinde öncelikleri sıkı tut. Sabah 09:00-12:00 arası odak blokları öner."
+              ></textarea>
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px;font-size:11.5px;color:var(--muted);">
+                <span>Hızlı eklemek için tıkla:</span>
+                <span id="aiInstrCharCount">0 / 500</span>
+              </div>
+              <div class="ai-preset-chips" id="aiInstrPresets">
+                <button type="button" class="ai-preset-chip" data-preset="Yanıtları kısa, doğrudan ve özlü tut.">Kısa ve öz yanıt</button>
+                <button type="button" class="ai-preset-chip" data-preset="Sınav ve teslim tarihlerinde önceliği yüksek tut.">Sınav odaklı</button>
+                <button type="button" class="ai-preset-chip" data-preset="Sabah saatlerine yoğun işleri, akşama hafif işleri öner.">Sabah yoğun, akşam hafif</button>
+                <button type="button" class="ai-preset-chip" data-preset="Samimi, destekleyici ve pratik bir dille konuş.">Samimi ton</button>
+                <button type="button" class="ai-preset-chip" data-preset="Gereksiz hatırlatma yapma, sadece kritik çakışmaları söyle.">Sadece kritik uyarı</button>
+              </div>
+            </div>
+
+            <div class="settings-card">
+              <div class="settings-row-header">
+                <span class="settings-label">İletişim Tarzı</span>
+                <span class="settings-hint">Tüm sekmelerdeki AI yorum ve önerilerinin genel üslubunu seç.</span>
+              </div>
+              <div class="ai-tone-grid" id="aiToneSelector">
+                <button type="button" class="segment-btn is-selected" data-ai-tone="balanced">Dengeli</button>
+                <button type="button" class="segment-btn" data-ai-tone="concise">Kısa & Net</button>
+                <button type="button" class="segment-btn" data-ai-tone="motivating">Motive Edici</button>
+                <button type="button" class="segment-btn" data-ai-tone="formal">Resmi</button>
+              </div>
+            </div>
+
+            <div class="settings-card">
+              <label class="desktop-toggle-row" style="margin:0;">
+                <span class="desktop-toggle-info">
+                  <strong>Arka Planda Sessiz Düzenleyici</strong>
+                  <small>Yeni kayıt eklediğinde eksik kısa takvim başlığını, etiketi ve önceliği hız sınırı korumasıyla sessizce düzenler.</small>
+                </span>
+                <span class="desktop-switch">
+                  <input type="checkbox" id="aiAutoOrganizeToggle" checked />
+                  <span class="desktop-switch-slider"></span>
+                </span>
+              </label>
+
+              <div class="backup-actions-row" style="margin-top:10px;">
+                <button type="button" class="btn-primary" id="aiProfileSaveBtn">Talimatları Kaydet</button>
+                <button type="button" class="btn-soft" id="aiOrganizeNowBtn">✨ Kayıtları Şimdi Düzenle</button>
+                <button type="button" class="btn-soft" id="aiRefreshAmbientBtn">🔄 Sekme Yorumlarını Yenile</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+      mainEl.appendChild(sec);
+      this.bindPanelEvents();
+    }
+
+    Router.refreshElements();
+  },
+
+  bindPanelEvents() {
+    const ta = $("aiPersonalInstrInput");
+    const counter = $("aiInstrCharCount");
+    const updateCounter = () => {
+      if (counter && ta) counter.textContent = `${ta.value.length} / 500`;
+    };
+    ta?.addEventListener("input", updateCounter);
+
+    document.querySelectorAll("#aiInstrPresets .ai-preset-chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        if (!ta) return;
+        const snippet = chip.dataset.preset || "";
+        if (!snippet || ta.value.includes(snippet)) return;
+        const next = ta.value.trim() ? `${ta.value.trim()} ${snippet}` : snippet;
+        ta.value = next.slice(0, 500);
+        updateCounter();
+        ta.focus();
+      });
+    });
+
+    document.querySelectorAll("#aiToneSelector [data-ai-tone]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#aiToneSelector [data-ai-tone]").forEach((b) =>
+          b.classList.toggle("is-selected", b === btn)
+        );
+      });
+    });
+
+    $("aiProfileSaveBtn")?.addEventListener("click", async () => {
+      const instr = ($("aiPersonalInstrInput")?.value || "").trim().slice(0, 500);
+      const activeToneBtn = document.querySelector("#aiToneSelector .is-selected");
+      const tone = activeToneBtn?.dataset.aiTone || "balanced";
+      const autoOrg = Boolean($("aiAutoOrganizeToggle")?.checked);
+
+      await DataStore.updateUserSettings(
+        { aiPersonalInstructions: instr, aiTone: tone, aiAutoOrganize: autoOrg },
+        { immediate: true }
+      );
+      Toast.show("AI kişiselleştirme talimatları kaydedildi ✓");
+      AmbientAiManager.refresh(true);
+    });
+
+    $("aiOrganizeNowBtn")?.addEventListener("click", async () => {
+      const btn = $("aiOrganizeNowBtn");
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch("/api/ai/organize", { method: "POST" });
+        const d = await res.json();
+        await DataStore.syncFromServer();
+        Toast.show(d.updated ? `${d.updated} kayıt AI ile düzenlendi ✓` : "Tüm kayıtların zaten düzenli görünüyor ✓");
+      } catch (_) {
+        Toast.show("Düzenleme tamamlanamadı");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    $("aiRefreshAmbientBtn")?.addEventListener("click", async () => {
+      const btn = $("aiRefreshAmbientBtn");
+      if (btn) btn.disabled = true;
+      await AmbientAiManager.refresh(true);
+      if (btn) btn.disabled = false;
+      Toast.show("Tüm sekmelerdeki AI değerlendirmeleri güncellendi ✓");
+    });
+  },
+
+  renderForm() {
+    const st = DataStore.getUserSettings();
+    const ta = $("aiPersonalInstrInput");
+    if (ta && document.activeElement !== ta) {
+      ta.value = st.aiPersonalInstructions || "";
+    }
+    const counter = $("aiInstrCharCount");
+    if (counter && ta) counter.textContent = `${ta.value.length} / 500`;
+
+    const tone = st.aiTone || "balanced";
+    document.querySelectorAll("#aiToneSelector [data-ai-tone]").forEach((b) => {
+      b.classList.toggle("is-selected", b.dataset.aiTone === tone);
+    });
+
+    const autoEl = $("aiAutoOrganizeToggle");
+    if (autoEl) autoEl.checked = st.aiAutoOrganize !== false;
+
+    const badge = $("aiProfileStatusBadge");
+    if (badge) {
+      const rem = this.rateLimit?.remaining ?? 10;
+      const max = this.rateLimit?.maxPerMinute ?? 10;
+      badge.textContent = this.verified
+        ? `✓ Doğrulandı • Kota ${rem}/${max}`
+        : "Doğrulama Bekleniyor";
+    }
+  },
+
+  syncVisibility() {
+    const navBtn = $("navAiProfileBtn");
+    const shouldShow = Boolean(this.hasKey && this.verified);
+    if (navBtn) {
+      navBtn.classList.toggle("is-hidden", !shouldShow);
+    }
+    if (!shouldShow && Router.currentView === "ai-profile") {
+      Router.navigate("home");
+    }
+  },
+
+  async syncStatusFromServer() {
+    try {
+      const res = await fetch("/api/ai/status");
+      if (!res.ok) return;
+      const d = await res.json();
+      if (!d || !d.ok) return;
+      this.hasKey = Boolean(d.hasKey);
+      this.verified = Boolean(d.verified);
+      if (d.rateLimit) this.rateLimit = d.rateLimit;
+      this.syncVisibility();
+      this.renderForm();
+    } catch (_) {}
+  },
+};
+
+const AmbientAiManager = {
+  mode: "local",
+  insights: {},
+  _debounceTimer: null,
+  _inFlight: false,
+
+  init() {
+    // Uygulama açılır açılmaz arka planda sekmeler için ortam değerlendirmesini çek
+    this.refresh(false);
+  },
+
+  scheduleRefresh() {
+    clearTimeout(this._debounceTimer);
+    this._debounceTimer = setTimeout(() => this.refresh(false), 18000);
+  },
+
+  async refresh(force = false) {
+    if (this._inFlight) return;
+    this._inFlight = true;
+    try {
+      const res = await fetch(`/api/ai/ambient?force=${force ? "1" : "0"}`);
+      if (!res.ok) return;
+      const d = await res.json();
+      if (d && d.ok && d.insights) {
+        this.mode = d.mode || "local";
+        this.insights = d.insights;
+        this.renderAll();
+      }
+    } catch (_) {
+    } finally {
+      this._inFlight = false;
+    }
+  },
+
+  _mountBar(viewId, tabKey) {
+    const viewEl = $(viewId);
+    if (!viewEl) return;
+    const container = viewEl.querySelector(".view-container") || viewEl;
+    const text = (this.insights && this.insights[tabKey]) || "";
+    let bar = container.querySelector(`.aurora-ambient-bar[data-ambient-tab="${tabKey}"]`);
+    if (!text) {
+      if (bar) bar.remove();
+      return;
+    }
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.className = "aurora-ambient-bar";
+      bar.dataset.ambientTab = tabKey;
+      const header = container.querySelector(".view-header");
+      if (header) header.insertAdjacentElement("afterend", bar);
+      else container.prepend(bar);
+    }
+    const isAi = this.mode === "ai";
+    bar.classList.toggle("is-ai", isAi);
+    bar.innerHTML = `
+      <div class="aurora-ambient-left">
+        <span class="aurora-ambient-pill">${isAi ? "✦ AI İnceleme" : "✦ Akıllı Özet"}</span>
+        <span class="aurora-ambient-text">${escapeHtml(text)}</span>
+      </div>
+    `;
+  },
+
+  renderAll() {
+    this._mountBar("view-calendar", "calendar");
+    this._mountBar("view-notes", "notes");
+    this._mountBar("view-holidays", "holidays");
+  },
+};
+
 document.addEventListener("DOMContentLoaded", () => {
   const safeInit = (name, fn) => {
     try {
@@ -3710,6 +4330,9 @@ document.addEventListener("DOMContentLoaded", () => {
   safeInit("SettingsView", () => SettingsView.init());
   safeInit("ClockManager", () => ClockManager.start());
   safeInit("VisionView", () => VisionView.init());
+  safeInit("AiProfileManager", () => AiProfileManager.init());
+  safeInit("AiSettingsEnhancer", () => AiSettingsEnhancer.init());
+  safeInit("AmbientAiManager", () => AmbientAiManager.init());
   safeInit("CommandPalette", () => CommandPalette.init());
 
   $("themeToggleBtn")?.addEventListener("click", () => ThemeManager.toggle());
@@ -3717,7 +4340,9 @@ document.addEventListener("DOMContentLoaded", () => {
   DataStore.subscribe((_, type, changedKeys) => {
     if (type === "items") {
       ViewScheduler.markDirty("home", "notes", "calendar");
+      AmbientAiManager.scheduleRefresh();
     } else if (type === "settings") {
+      AiProfileManager.syncStatusFromServer();
       const keys = Array.isArray(changedKeys) ? changedKeys : null;
       const roleChanged = !keys || keys.includes("role") || keys.includes("roleConfig");
       const nameChanged = !keys || keys.includes("name");

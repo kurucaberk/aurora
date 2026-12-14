@@ -1,5 +1,6 @@
 import base64
 import difflib
+import hashlib
 import html as html_lib
 import json
 import os
@@ -61,6 +62,8 @@ APP_NAME = "Aurora — Kişisel Planlama"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 NVIDIA_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
 
+MAX_VISION_IMAGES = 5
+
 DEFAULT_SETTINGS = {
     "name": "",
     "role": "student",
@@ -68,6 +71,10 @@ DEFAULT_SETTINGS = {
     "roleConfig": {},
     "nvidiaApiKey": "",
     "nvidiaModel": DEFAULT_MODEL,
+    "aiPersonalInstructions": "",
+    "aiTone": "balanced",
+    "aiAutoOrganize": True,
+    "aiKeyVerified": False,
 }
 
 BLOCKED_EXTENSIONS = {".py", ".db", ".db-wal", ".db-shm", ".sqlite", ".sqlite3", ".env"}
@@ -1678,6 +1685,11 @@ def init_db() -> None:
             conn.execute("DELETE FROM settings WHERE key = 'nvidiaApiKey'")
 
 
+def _key_hash(api_key: str) -> str:
+    k = str(api_key or "").strip()
+    return hashlib.sha256(k.encode("utf-8")).hexdigest()[:16] if k else ""
+
+
 def get_user_settings_from_db(conn: sqlite3.Connection | None = None) -> dict:
     def _load(c: sqlite3.Connection) -> dict:
         rows = c.execute("SELECT key, value FROM settings").fetchall()
@@ -1690,10 +1702,18 @@ def get_user_settings_from_db(conn: sqlite3.Connection | None = None) -> dict:
                     user_settings[k] = parsed if isinstance(parsed, dict) else {}
                 except (json.JSONDecodeError, TypeError):
                     user_settings[k] = {}
-            elif k != "nvidiaApiKey":
+            elif k == "aiAutoOrganize":
+                user_settings[k] = str(v).strip().lower() not in ("false", "0", "no", "off")
+            elif k in ("nvidiaApiKey", "nvidiaModel", "aiKeyVerified"):
+                continue
+            else:
                 user_settings[k] = v
+        user_settings["nvidiaModel"] = DEFAULT_MODEL
         vault_secrets = load_vault_secrets()
-        user_settings["nvidiaApiKey"] = str(vault_secrets.get("nvidiaApiKey") or "").strip()
+        api_key = str(vault_secrets.get("nvidiaApiKey") or "").strip()
+        user_settings["nvidiaApiKey"] = api_key
+        verified_hash = str(vault_secrets.get("verifiedKeyHash") or "").strip()
+        user_settings["aiKeyVerified"] = bool(api_key and verified_hash and verified_hash == _key_hash(api_key))
         return user_settings
 
     if conn is not None:
@@ -1745,14 +1765,13 @@ def get_full_state_dict() -> dict:
 
 def get_nvidia_credentials(user_settings: dict, body: dict | None = None) -> tuple[str, str]:
     body_key = (body.get("nvidiaApiKey") or "").strip() if isinstance(body, dict) else ""
-    body_model = (body.get("nvidiaModel") or "").strip() if isinstance(body, dict) else ""
     api_key = (
         body_key
         or (user_settings.get("nvidiaApiKey") or "").strip()
         or os.environ.get("NVIDIA_API_KEY", "").strip()
     )
-    model = body_model or (user_settings.get("nvidiaModel") or "").strip() or DEFAULT_MODEL
-    return api_key, model
+    # Model ID sabittir (değiştirilemez)
+    return api_key, DEFAULT_MODEL
 
 
 def row_to_item(row: sqlite3.Row) -> dict:
@@ -1877,22 +1896,596 @@ def _extract_choice_text(parsed: dict) -> str:
     return (msg.get("content") or msg.get("reasoning_content") or "").strip()
 
 
-def _nvidia_request(api_key: str, payload: dict, timeout: int = 60) -> dict:
+class RateLimitError(Exception):
+    """NVIDIA API hız sınırı (429 / yerel koruma) aşıldığında fırlatılır."""
+
+
+class NvidiaRateLimiter:
+    """
+    HTTP 429 (Too Many Requests) koruması:
+    - Kayan pencere kotası (dakikada en fazla 10 istek)
+    - Eşzamanlı istek sınırı (en fazla 2 paralel çağrı)
+    - Arka plan (background) ve etkileşimli (interactive) öncelik ayrımı
+    - HTTP 429 / 503 durumlarında Retry-After + üstel geri çekilme (exponential backoff)
+    """
+
+    def __init__(self, max_per_minute: int = 10, max_concurrent: int = 2) -> None:
+        self._lock = threading.Lock()
+        self._sem = threading.Semaphore(max_concurrent)
+        self._max_per_min = max_per_minute
+        self._timestamps: list[float] = []
+        self._cooldown_until: float = 0.0
+        self._last_bg_call: float = 0.0
+
+    def _prune(self, now: float) -> None:
+        cutoff = now - 60.0
+        self._timestamps = [t for t in self._timestamps if t > cutoff]
+
+    def get_status(self) -> dict:
+        with self._lock:
+            now = time.monotonic()
+            self._prune(now)
+            cd = max(0, int(round(self._cooldown_until - now)))
+            return {
+                "usedLastMinute": len(self._timestamps),
+                "maxPerMinute": self._max_per_min,
+                "remaining": max(0, self._max_per_min - len(self._timestamps)),
+                "cooldownSec": cd,
+            }
+
+    def acquire(self, priority: str = "interactive") -> None:
+        is_bg = (priority == "background")
+        with self._lock:
+            now = time.monotonic()
+            self._prune(now)
+
+            if now < self._cooldown_until:
+                wait_left = self._cooldown_until - now
+                if is_bg or wait_left > 8.0:
+                    raise RateLimitError(
+                        f"API hız sınırı koruması aktif ({int(wait_left) + 1} sn bekleniyor)."
+                    )
+            else:
+                wait_left = 0.0
+
+            if is_bg:
+                # Arka plan görevleri etkileşimli kotadan en az 4 slotu daima boş bırakır
+                if len(self._timestamps) >= max(2, self._max_per_min - 4):
+                    raise RateLimitError("Arka plan AI isteği hız sınırı koruması nedeniyle ertelendi.")
+                if (now - self._last_bg_call) < 3.0:
+                    raise RateLimitError("Arka plan AI soğuma süresi aktif.")
+                self._timestamps.append(now)
+                self._last_bg_call = now
+                return
+
+            if len(self._timestamps) >= self._max_per_min:
+                oldest = self._timestamps[0]
+                wait_slot = max(0.5, 60.5 - (now - oldest))
+                if wait_slot > 8.0:
+                    raise RateLimitError(
+                        f"Dakikalık istek sınırına ulaşıldı; {int(wait_slot)} saniye sonra tekrar deneyin."
+                    )
+                wait_left = max(wait_left, wait_slot)
+
+        if wait_left > 0:
+            time.sleep(min(wait_left, 8.0))
+
+        with self._lock:
+            now2 = time.monotonic()
+            self._prune(now2)
+            if len(self._timestamps) >= self._max_per_min:
+                raise RateLimitError("Hız sınırı koruması: lütfen birkaç saniye sonra tekrar deneyin.")
+            self._timestamps.append(now2)
+
+    def note_429(self, retry_after_sec: float | None = None, priority: str = "interactive") -> float:
+        with self._lock:
+            now = time.monotonic()
+            base = retry_after_sec if (retry_after_sec and retry_after_sec > 0) else (22.0 if priority == "background" else 12.0)
+            wait_sec = min(max(base, 4.0), 60.0)
+            self._cooldown_until = max(self._cooldown_until, now + wait_sec)
+            return wait_sec
+
+
+NVIDIA_RATE_LIMITER = NvidiaRateLimiter(max_per_minute=10, max_concurrent=2)
+_AMBIENT_CACHE_LOCK = threading.Lock()
+_AMBIENT_CACHE: dict = {"sig": "", "ts": 0.0, "data": None}
+_ENRICH_LOCK = threading.Lock()
+_LAST_ENRICH_TS: float = 0.0
+_ENRICH_TIMER: threading.Timer | None = None
+
+
+def _parse_retry_after(err: urllib.error.HTTPError) -> float | None:
+    try:
+        hdr = err.headers.get("Retry-After") if err.headers else None
+        if hdr:
+            return float(hdr.strip())
+    except Exception:
+        pass
+    return None
+
+
+def _nvidia_request(api_key: str, payload: dict, timeout: int = 60, priority: str = "interactive") -> dict:
+    NVIDIA_RATE_LIMITER.acquire(priority=priority)
     data_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(
-        NVIDIA_CHAT_URL,
-        data=data_bytes,
-        headers={
-            "Authorization": f"Bearer {(api_key or '').strip()}",
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "User-Agent": "Aurora-Planner/2.0",
-        },
-        method="POST",
+    max_attempts = 1 if priority == "background" else 2
+
+    with NVIDIA_RATE_LIMITER._sem:
+        for attempt in range(max_attempts):
+            req = urllib.request.Request(
+                NVIDIA_CHAT_URL,
+                data=data_bytes,
+                headers={
+                    "Authorization": f"Bearer {(api_key or '').strip()}",
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "User-Agent": "Aurora-Planner/2.4.6",
+                },
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    res_body = resp.read().decode("utf-8")
+                    return json.loads(res_body)
+            except urllib.error.HTTPError as e:
+                if e.code in (429, 503):
+                    ra = _parse_retry_after(e)
+                    NVIDIA_RATE_LIMITER.note_429(retry_after_sec=ra, priority=priority)
+                    if attempt + 1 < max_attempts:
+                        backoff = min(ra or (2.5 * (attempt + 1)), 5.0)
+                        time.sleep(backoff)
+                        continue
+                    raise RateLimitError("NVIDIA API hız sınırına ulaşıldı (HTTP 429). Kısa süre sonra otomatik devam edilecek.") from e
+                raise
+    raise RateLimitError("NVIDIA API isteği tamamlanamadı.")
+
+
+def build_personal_ai_prefix(user_settings: dict | None = None) -> str:
+    """Kullanıcının AI Kişiselleştirme sekmesinde yazdığı talimatları her ilk NVIDIA isteğine ekler."""
+    st = user_settings or {}
+    parts = []
+    tone_map = {
+        "concise": "Yanıtların ekstra kısa, maddesiz ve doğrudan özlü olsun.",
+        "motivating": "Sıcak, pozitif ve harekete geçirici bir ton kullan.",
+        "formal": "Resmi, net ve profesyonel bir üslup kullan.",
+        "balanced": "",
+    }
+    tone_note = tone_map.get(str(st.get("aiTone") or "balanced").strip().lower(), "")
+    if tone_note:
+        parts.append(tone_note)
+
+    instr = str(st.get("aiPersonalInstructions") or "").strip()[:500]
+    if instr:
+        parts.append(f"Kullanıcının özel kişisel talimatı (her zaman uy): {instr}")
+
+    if not parts:
+        return ""
+    return "KİŞİSELLEŞTİRME TALİMATLARI:\n- " + "\n- ".join(parts) + "\n\n"
+
+
+_LOCAL_KEYWORD_RULES = [
+    (r"\bmakal\w*", "Makale", "ders", 2),
+    (r"\bslayt\w*|\bsunum\w*", "Sunum", "proje", 2),
+    (r"\brapor\w*", "Rapor", "iş", 2),
+    (r"\bproje\w*", "Proje", "proje", 2),
+    (r"\bodev\w*", "Ödev", "ders", 2),
+    (r"\bvize\w*", "Vize", "sınav", 3),
+    (r"\bfinal\w*", "Final", "sınav", 3),
+    (r"\bsinav\w*|\bquiz\w*", "Sınav", "sınav", 3),
+    (r"\botel\w*|\bkonaklama\w*", "Otel", "otel", 3),
+    (r"\bucus\w*|\bucak\w*", "Uçuş", "bilet", 3),
+    (r"\bbilet\w*", "Bilet", "bilet", 3),
+    (r"\btren\w*|\botobus\w*", "Yolculuk", "ulaşım", 3),
+    (r"\btoplanti\w*|\bzoom\b|\bmeet\b", "Toplantı", "toplantı", 2),
+    (r"\brandevu\w*", "Randevu", "randevu", 3),
+    (r"\bdisci\w*|\bdis\s+hek", "Dişçi", "sağlık", 3),
+    (r"\bdoktor\w*|\bhastane\w*|\bmuayene\w*", "Doktor", "sağlık", 3),
+    (r"\bspor\w*|\bantrenman\w*|\bgym\b|\bkosu\w*|\bmacfit\b", "Spor", "spor", 1),
+    (r"\bderbi\w*|\bmac\w*", "Maç", "eğlence", 1),
+    (r"\bfatura\w*|\bodeme\w*|\bkira\w*|\btaksit\w*", "Ödeme", "kişisel", 2),
+    (r"\balisveris\w*|\bmarket\w*", "Market", "alışveriş", 1),
+    (r"\bkargo\w*|\bteslimat\w*", "Kargo", "kişisel", 1),
+    (r"\bteslim\w*|\bdeadline\b", "Teslim", "teslim", 3),
+    (r"\bmulakat\w*|\bstaj\w*|\bbasvuru\w*", "Başvuru", "iş", 3),
+    (r"\bkutuphane\w*", "Kütüphane", "çalışma", 1),
+    (r"\bkitap\w*", "Kitap", "dinlenme", 1),
+    (r"\bdogum\s+gun", "Doğum G.", "arkadaş", 2),
+    (r"\brezervasyon\w*", "Rezervasyon", "rezervasyon", 3),
+    (r"\bvardiya\w*|\bnobet\w*", "Vardiya", "iş", 2),
+    (r"\baraba\w*|\barac\w*|\bservis\w*|\bbakim\w*", "Araç", "kişisel", 2),
+    (r"\bkuafor\w*|\bberber\w*", "Berber", "kişisel", 1),
+    (r"\bpasaport\w*|\bvize\s+basvuru", "Pasaport", "seyahat", 3),
+    (r"\bkahve\w*|\bbulusma\w*", "Buluşma", "arkadaş", 1),
+    (r"\byemek\w*|\bkahvalti\w*", "Yemek", "kişisel", 1),
+    (r"\bkod\w*|\byazilim\w*|\bpython\b|\bgithub\b", "Yazılım", "proje", 2),
+    (r"\btatil\w*", "Tatil", "tatil", 1),
+    (r"\bders\w*|\bkurs\w*", "Ders", "ders", 2),
+]
+
+
+def local_enrich_item(item: dict) -> dict:
+    """API anahtarı olmadan (ezber/yerel kurallarla) eksik kısa başlık, etiket ve temel öncelik üretir."""
+    out = dict(item)
+    blob = _tr_fold(f"{out.get('title') or ''} {out.get('content') or ''}")
+    matched_label = ""
+    matched_tag = ""
+    matched_prio = 0
+    for pattern, lbl, tag, prio in _LOCAL_KEYWORD_RULES:
+        if re.search(pattern, blob):
+            matched_label, matched_tag, matched_prio = lbl, tag, prio
+            break
+
+    if not str(out.get("shortLabel") or "").strip():
+        if matched_label:
+            out["shortLabel"] = matched_label
+        else:
+            words = [w for w in re.findall(r"[A-Za-zÇĞİÖŞÜçğıöşü0-9]+", str(out.get("title") or "")) if _tr_fold(w) not in TR_STOPWORDS and len(w) >= 3]
+            if words:
+                w0 = words[0]
+                out["shortLabel"] = (w0[0].upper() + w0[1:])[:13]
+
+    if not out.get("tags") and matched_tag:
+        out["tags"] = [matched_tag]
+
+    if normalize_priority(out.get("priority", 0)) == 0 and matched_prio >= 3 and out.get("date"):
+        out["priority"] = matched_prio
+    return out
+
+
+def build_local_ambient_insights(items: list[dict], user_settings: dict, drawer_items: list[dict] | None = None) -> dict:
+    """API anahtarı yokken veya hız sınırı aktifken her sekme için yerel akıllı özet üretir."""
+    now = datetime.now()
+    today_str = now.strftime("%Y-%m-%d")
+    now_time = now.strftime("%H:%M")
+    week_end = (now + timedelta(days=7)).strftime("%Y-%m-%d")
+
+    active = [it for it in items if not it.get("completed")]
+    today_items = [it for it in active if it.get("date") == today_str]
+    overdue = [it for it in active if it.get("date") and (it["date"] < today_str or (it["date"] == today_str and it.get("time") and it["time"] < now_time))]
+    week_items = [it for it in active if it.get("date") and today_str <= it["date"] <= week_end]
+    unscheduled_notes = [it for it in active if not it.get("date")]
+    critical_items = [it for it in active if normalize_priority(it.get("priority", 0)) == 3]
+
+    # Takvim: en yoğun gün & saat çakışması tespiti
+    day_counts: dict[str, int] = {}
+    slot_counts: dict[tuple[str, str], list[str]] = {}
+    for it in week_items:
+        d = it["date"]
+        day_counts[d] = day_counts.get(d, 0) + 1
+        if it.get("time"):
+            slot_counts.setdefault((d, it["time"]), []).append(it["title"])
+
+    conflicts = [(k, v) for k, v in slot_counts.items() if len(v) > 1]
+    if conflicts:
+        (cd, ct), c_titles = conflicts[0]
+        cal_text = f"Dikkat: {cd} saat {ct} için çakışan kayıtlar var ({' & '.join(c_titles[:2])})."
+    elif day_counts:
+        busiest_d, busiest_c = max(day_counts.items(), key=lambda kv: kv[1])
+        dt_b = datetime.strptime(busiest_d, "%Y-%m-%d")
+        b_lbl = f"{dt_b.day} {TR_MONTHS_DISPLAY[dt_b.month]}"
+        if busiest_c >= 3:
+            cal_text = f"Bu haftanın en yoğun günü {b_lbl} ({busiest_c} kayıt). Mümkünse 1 görevi daha sakin bir güne kaydırabilirsin."
+        else:
+            cal_text = f"Önümüzdeki 7 günde {len(week_items)} aktif kayıt var; takvim dengeli görünüyor."
+    else:
+        cal_text = "Önümüzdeki 7 gün oldukça ferah; haftalık hedeflerini rahatça yerleştirebilirsin."
+
+    # Notlar özeti
+    if overdue:
+        notes_text = f"Tarihi geçen {len(overdue)} tamamlanmamış kayıt var. Önce bunları gözden geçirip güncelleyebilirsin."
+    elif len(unscheduled_notes) >= 4:
+        notes_text = f"{len(unscheduled_notes)} tarihsiz notun bekliyor; önemli olanlara tarih ekleyip Takvim'e taşıyabilirsin."
+    elif critical_items:
+        notes_text = f"{len(critical_items)} kritik (★★★) kaydın aktif durumda — en yakını: {critical_items[0]['title']}."
+    else:
+        notes_text = "Notların düzenli görünüyor; yeni not eklerken tarih yazarsan otomatik Takvim'e işlenir."
+
+    # Tatil özeti
+    role = user_settings.get("role", "student")
+    role_cfg = user_settings.get("roleConfig") if isinstance(user_settings.get("roleConfig"), dict) else {}
+    exams = [ex for ex in (role_cfg.get("exams") or []) if isinstance(ex, dict) and (ex.get("startDate") or ex.get("date", "")) >= today_str]
+    if role == "student" and exams:
+        exams.sort(key=lambda x: x.get("startDate") or x.get("date", ""))
+        next_ex = exams[0]
+        hol_text = f"Yaklaşan {next_ex.get('type', 'sınav')} ({next_ex.get('course', 'Ders')}) takvimde işaretli; mola fırsatları sınav günleri dışlanarak hesaplanır."
+    elif role == "employee":
+        hol_text = "Resmi tatil köprülerini çalışma düzenine göre değerlendirip uzun hafta sonları planlayabilirsin."
+    else:
+        hol_text = "Esnek çalışma ritminde tatil dönemlerini önceden işaretleyip dinlenme blokları ayırabilirsin."
+
+    # Ana sayfa özeti
+    if today_items:
+        home_text = f"Bugün {len(today_items)} aktif planın var; sıradaki odak: {today_items[0]['title']}."
+    elif overdue:
+        home_text = f"Bugün yeni kayıt yok ama geçmişten bekleyen {len(overdue)} görev görünüyor."
+    else:
+        home_text = "Bugün takvimin sakin; küçük bir odak bloğuyla istediğin konuya ilerleyebilirsin."
+
+    return {
+        "home": home_text,
+        "calendar": cal_text,
+        "notes": notes_text,
+        "holidays": hol_text,
+    }
+
+
+def _compute_ambient_signature(items: list[dict], user_settings: dict) -> str:
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    mini = [
+        (it.get("id"), it.get("title"), it.get("date"), it.get("time"), it.get("priority"), it.get("completed"))
+        for it in items[:25]
+    ]
+    raw = json.dumps({
+        "d": today_str,
+        "r": user_settings.get("role"),
+        "i": user_settings.get("aiPersonalInstructions", ""),
+        "t": user_settings.get("aiTone", "balanced"),
+        "m": mini,
+    }, ensure_ascii=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def get_ambient_insights(force: bool = False, priority: str = "background") -> dict:
+    """Tüm sekmeler için tek seferde toplu (1 istek) ortam AI değerlendirmesi üretir veya önbellekten döner."""
+    now_dt = datetime.now()
+    today_str = now_dt.strftime("%Y-%m-%d")
+    now_time = now_dt.strftime("%H:%M")
+
+    with get_conn() as conn:
+        user_settings = get_user_settings_from_db(conn)
+        rows = conn.execute(
+            "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label "
+            "FROM items ORDER BY COALESCE(completed, 0) ASC, date ASC, priority DESC, updated_at DESC LIMIT 35"
+        ).fetchall()
+        items = [row_to_item(r) for r in rows]
+
+    drawer_items = load_drawer_items()[:10]
+    local_insights = build_local_ambient_insights(items, user_settings, drawer_items)
+
+    api_key, model = get_nvidia_credentials(user_settings)
+    if not api_key or not user_settings.get("aiKeyVerified"):
+        return {
+            "ok": True,
+            "mode": "local",
+            "cached": False,
+            "rateLimited": False,
+            "insights": local_insights,
+            "updatedAt": utc_now_iso(),
+        }
+
+    sig = _compute_ambient_signature(items, user_settings)
+    now_m = time.monotonic()
+
+    with _AMBIENT_CACHE_LOCK:
+        cached_data = _AMBIENT_CACHE.get("data")
+        cached_sig = _AMBIENT_CACHE.get("sig")
+        cached_ts = float(_AMBIENT_CACHE.get("ts") or 0.0)
+        age = now_m - cached_ts
+        if cached_data and not force:
+            # Aynı veriyle 4 saat, veri değişse bile en az 12 dk soğuma süresi (429 koruması)
+            if (cached_sig == sig and age < 14400) or age < 720:
+                return {
+                    "ok": True,
+                    "mode": "ai",
+                    "cached": True,
+                    "rateLimited": False,
+                    "insights": cached_data,
+                    "updatedAt": utc_now_iso(),
+                }
+
+    personal_prefix = build_personal_ai_prefix(user_settings)
+    system_prompt = (
+        f"{personal_prefix}"
+        "Sen Aurora'nın arka planda çalışan sessiz kişisel düzenleyici yapay zekâsısın.\n"
+        f"Bugün: {today_str} ({TR_WEEKDAYS[now_dt.weekday()]}), Saat: {now_time}.\n"
+        "Kullanıcının tüm sekmeleri için TEK SEFERDE çok kısa (her biri en fazla 1 cümle, max 130 karakter), faydalı, doğal Türkçe gözlem/öneri üret:\n"
+        '- "home": Ana sayfa için günün saatine uygun odak yorumu\n'
+        '- "calendar": Takvimdeki yoğunluk, çakışma veya boşluk gözlemi\n'
+        '- "notes": Tarihsiz, gecikmiş veya kritik notlara dair düzenleyici öneri\n'
+        '- "holidays": Rolüne/sınav/vardiya düzenine göre kısa mola veya tatil tavsiyesi\n'
+        "YALNIZCA geçerli JSON döndür (ek metin/markdown yok):\n"
+        '{"home": "...", "calendar": "...", "notes": "...", "holidays": "..."}'
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        res_body = resp.read().decode("utf-8")
-        return json.loads(res_body)
+
+    compact_items = [
+        {
+            "title": it["title"][:60],
+            "date": it["date"],
+            "time": it["time"],
+            "type": it["type"],
+            "priority": it["priority"],
+            "completed": it["completed"],
+        }
+        for it in items[:18]
+    ]
+    user_content = json.dumps({
+        "name": user_settings.get("name", ""),
+        "role": user_settings.get("role", "student"),
+        "roleConfig": user_settings.get("roleConfig", {}),
+        "items": compact_items,
+        "drawerCount": len(drawer_items),
+    }, ensure_ascii=False)
+
+    try:
+        ai_res = call_nvidia_chat(
+            api_key, model, system_prompt, user_content,
+            timeout=35, max_tokens=520, temperature=0.3, priority=priority,
+        )
+        merged = {
+            "home": str(ai_res.get("home") or local_insights["home"]).strip()[:180],
+            "calendar": str(ai_res.get("calendar") or local_insights["calendar"]).strip()[:180],
+            "notes": str(ai_res.get("notes") or local_insights["notes"]).strip()[:180],
+            "holidays": str(ai_res.get("holidays") or local_insights["holidays"]).strip()[:180],
+        }
+        with _AMBIENT_CACHE_LOCK:
+            _AMBIENT_CACHE["sig"] = sig
+            _AMBIENT_CACHE["ts"] = time.monotonic()
+            _AMBIENT_CACHE["data"] = merged
+        return {
+            "ok": True,
+            "mode": "ai",
+            "cached": False,
+            "rateLimited": False,
+            "insights": merged,
+            "updatedAt": utc_now_iso(),
+        }
+    except RateLimitError:
+        return {
+            "ok": True,
+            "mode": "ai" if cached_data else "local",
+            "cached": bool(cached_data),
+            "rateLimited": True,
+            "insights": cached_data or local_insights,
+            "updatedAt": utc_now_iso(),
+        }
+    except Exception:
+        return {
+            "ok": True,
+            "mode": "local",
+            "cached": False,
+            "rateLimited": False,
+            "insights": cached_data or local_insights,
+            "updatedAt": utc_now_iso(),
+        }
+
+
+def run_silent_ai_organize(force: bool = False) -> dict:
+    """
+    Arka planda sessizce eksik kısa başlık (shortLabel) / etiket / öncelik iyileştirmesi yapar.
+    API anahtarı yoksa yerel kurallarla, doğrulanmış anahtar varsa tek toplu istek (batch) ile çalışır.
+    """
+    global _LAST_ENRICH_TS
+    with _ENRICH_LOCK:
+        now_m = time.monotonic()
+        if not force and (now_m - _LAST_ENRICH_TS) < 600:
+            return {"ok": True, "skipped": True, "updated": 0}
+        _LAST_ENRICH_TS = now_m
+
+    with get_conn() as conn:
+        user_settings = get_user_settings_from_db(conn)
+        rows = conn.execute(
+            "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label "
+            "FROM items WHERE COALESCE(completed, 0) = 0 ORDER BY updated_at DESC LIMIT 20"
+        ).fetchall()
+        items = [row_to_item(r) for r in rows]
+
+    candidates = [
+        it for it in items
+        if not str(it.get("shortLabel") or "").strip() or not it.get("tags")
+    ][:8]
+
+    if not candidates:
+        return {"ok": True, "updated": 0, "mode": "none"}
+
+    api_key, model = get_nvidia_credentials(user_settings)
+    use_ai = bool(api_key and user_settings.get("aiKeyVerified") and user_settings.get("aiAutoOrganize", True))
+
+    updated_count = 0
+    if use_ai:
+        personal_prefix = build_personal_ai_prefix(user_settings)
+        system_prompt = (
+            f"{personal_prefix}"
+            "Sen Aurora'nın sessiz arka plan düzenleyicisisin. Verilen kayıtlar için:\n"
+            "- shortLabel: Takvim kutucuğuna sığacak 1 kelimelik net Türkçe kısa ad (max 12 karakter)\n"
+            "- tags: En fazla 2 küçük harfli tek kelimelik Türkçe etiket (izinli: tatil, bilet, otel, sınav, iş, ders, hazırlık, seyahat, rezervasyon, ulaşım, alışveriş, mola, dinlenme, çalışma, teslim, proje, yaratıcı, iletişim, özet, tekrar, plan, not, hatırlatma, toplantı, randevu, sağlık, spor, eğlence, aile, arkadaş, kişisel, diğer)\n"
+            "- priority: Mevcut priority 0 ise uygun değer öner (0, 1, 2 veya 3; sınav/bilet/teslim/randevu=3)\n"
+            "YALNIZCA JSON döndür:\n"
+            '{"updates": [{"id": "...", "shortLabel": "TekKelime", "tags": ["plan"], "priority": 2}]}'
+        )
+        req_items = [
+            {"id": c["id"], "title": c["title"][:70], "content": (c.get("content") or "")[:90], "date": c["date"], "priority": c["priority"]}
+            for c in candidates
+        ]
+        try:
+            ai_res = call_nvidia_chat(
+                api_key, model, system_prompt,
+                json.dumps({"items": req_items}, ensure_ascii=False),
+                timeout=35, max_tokens=700, temperature=0.15, priority="background",
+            )
+            upd_list = ai_res.get("updates") if isinstance(ai_res, dict) else []
+            by_id = {c["id"]: c for c in candidates}
+            if isinstance(upd_list, list) and upd_list:
+                with get_conn() as conn:
+                    for u in upd_list:
+                        if not isinstance(u, dict):
+                            continue
+                        uid = str(u.get("id") or "")
+                        orig = by_id.get(uid)
+                        if not orig:
+                            continue
+                        new_sl = str(u.get("shortLabel") or orig.get("shortLabel") or "").strip()[:14]
+                        new_tags = orig["tags"] if orig.get("tags") else normalize_ai_tags(u.get("tags"), orig["type"])
+                        new_prio = orig["priority"] if orig["priority"] > 0 else normalize_priority(u.get("priority", 0))
+                        if new_sl != orig.get("shortLabel") or new_tags != orig.get("tags") or new_prio != orig.get("priority"):
+                            conn.execute(
+                                "UPDATE items SET short_label = ?, tags = ?, priority = ? WHERE id = ?",
+                                (new_sl, json.dumps(new_tags, ensure_ascii=False), new_prio, uid),
+                            )
+                            updated_count += 1
+                return {"ok": True, "updated": updated_count, "mode": "ai"}
+        except Exception:
+            pass
+
+    # Yerel (anahtarsız veya hız sınırı fallback) düzenleme
+    with get_conn() as conn:
+        for orig in candidates:
+            enriched = local_enrich_item(orig)
+            if (
+                enriched.get("shortLabel") != orig.get("shortLabel")
+                or enriched.get("tags") != orig.get("tags")
+                or enriched.get("priority") != orig.get("priority")
+            ):
+                conn.execute(
+                    "UPDATE items SET short_label = ?, tags = ?, priority = ? WHERE id = ?",
+                    (
+                        enriched.get("shortLabel") or "",
+                        json.dumps(enriched.get("tags") or [], ensure_ascii=False),
+                        normalize_priority(enriched.get("priority", 0)),
+                        orig["id"],
+                    ),
+                )
+                updated_count += 1
+    return {"ok": True, "updated": updated_count, "mode": "local"}
+
+
+def _schedule_debounced_organize() -> None:
+    global _ENRICH_TIMER
+    with _ENRICH_LOCK:
+        if _ENRICH_TIMER is not None:
+            try:
+                _ENRICH_TIMER.cancel()
+            except Exception:
+                pass
+        _ENRICH_TIMER = threading.Timer(15.0, lambda: run_silent_ai_organize(force=False))
+        _ENRICH_TIMER.daemon = True
+        _ENRICH_TIMER.start()
+
+
+def prewarm_ai_systems() -> None:
+    """Uygulama açılmaya hazırlanırken arka planda AI sistemlerini (doğrulama + ortam özeti + düzenleyici) sessizce ısıtır."""
+    def _worker():
+        try:
+            user_settings = get_user_settings_from_db()
+            api_key, model = get_nvidia_credentials(user_settings)
+            if api_key and not user_settings.get("aiKeyVerified"):
+                try:
+                    res = call_nvidia_test(api_key, model, timeout=14, priority="background")
+                    if res.get("ok"):
+                        save_vault_secrets({"verifiedKeyHash": _key_hash(api_key)})
+                        user_settings["aiKeyVerified"] = True
+                except Exception:
+                    pass
+            if user_settings.get("aiKeyVerified"):
+                get_ambient_insights(force=False, priority="background")
+                if user_settings.get("aiAutoOrganize", True):
+                    time.sleep(2.5)
+                    run_silent_ai_organize(force=False)
+            else:
+                # Anahtar yoksa yerel zekâ eksik kısa başlık/etiketleri anında tamamlar
+                run_silent_ai_organize(force=False)
+        except Exception:
+            pass
+
+    threading.Thread(target=_worker, name="AuroraAiPrewarm", daemon=True).start()
 
 
 def call_nvidia_messages(
@@ -1902,15 +2495,16 @@ def call_nvidia_messages(
     timeout: int = 60,
     max_tokens: int = 1600,
     temperature: float = 0.35,
+    priority: str = "interactive",
 ) -> dict:
     payload = {
-        "model": model or DEFAULT_MODEL,
+        "model": DEFAULT_MODEL,
         "messages": messages,
         "temperature": temperature,
         "max_tokens": max_tokens,
         "chat_template_kwargs": {"enable_thinking": False},
     }
-    parsed = _nvidia_request(api_key, payload, timeout=timeout)
+    parsed = _nvidia_request(api_key, payload, timeout=timeout, priority=priority)
     raw_msg = _extract_choice_text(parsed)
     extracted = _extract_json_from_model_output(raw_msg)
     if extracted:
@@ -1990,9 +2584,10 @@ def call_nvidia_chat(
     timeout: int = 60,
     max_tokens: int = 2048,
     temperature: float = 0.25,
+    priority: str = "interactive",
 ) -> dict:
     payload = {
-        "model": model or DEFAULT_MODEL,
+        "model": DEFAULT_MODEL,
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_content},
@@ -2001,21 +2596,21 @@ def call_nvidia_chat(
         "max_tokens": max_tokens,
         "chat_template_kwargs": {"enable_thinking": False},
     }
-    parsed = _nvidia_request(api_key, payload, timeout=timeout)
+    parsed = _nvidia_request(api_key, payload, timeout=timeout, priority=priority)
     raw_msg = _extract_choice_text(parsed)
     return _extract_json_from_model_output(raw_msg)
 
 
-def call_nvidia_test(api_key: str, model: str, timeout: int = 15) -> dict:
+def call_nvidia_test(api_key: str, model: str, timeout: int = 15, priority: str = "interactive") -> dict:
     payload = {
-        "model": model or DEFAULT_MODEL,
+        "model": DEFAULT_MODEL,
         "messages": [{"role": "user", "content": "Sadece OK yaz"}],
         "temperature": 0.1,
         "max_tokens": 256,
         "chat_template_kwargs": {"enable_thinking": False},
     }
     start = time.time()
-    parsed = _nvidia_request(api_key, payload, timeout=timeout)
+    parsed = _nvidia_request(api_key, payload, timeout=timeout, priority=priority)
     latency_ms = int((time.time() - start) * 1000)
     raw_msg = _extract_choice_text(parsed)
     return {
@@ -2152,7 +2747,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             return None
         if length <= 0:
             return {}
-        if length > 15 * 1024 * 1024:
+        if length > 28 * 1024 * 1024:
             return None
         try:
             raw = self.rfile.read(length).decode("utf-8")
@@ -2181,6 +2776,12 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             return self._handle_get_vault_image(path)
         if path == "/api/ai/daily":
             return self._handle_ai_daily()
+        if path == "/api/ai/ambient":
+            return self._handle_ai_ambient()
+        if path == "/api/ai/status":
+            return self._handle_ai_status()
+        if path == "/api/ai/organize":
+            return self._handle_ai_organize()
         if path == "/api/ai/test":
             return self._handle_ai_test()
         if path == "/api/desktop/wakeup":
@@ -2268,6 +2869,31 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 "@media (max-width:520px){#themeSelector{grid-template-columns:1fr!important;}}"
                 ".settings-season-info .card-badge,.settings-season-info [data-static-badge='1']{cursor:default!important;user-select:none!important;pointer-events:none!important;}"
                 "input,textarea,[contenteditable='true']{user-select:text!important;-webkit-user-select:text!important;}"
+                ".aurora-ambient-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 13px;margin:0 0 14px 0;border-radius:12px;background:var(--surface);border:1px solid var(--border);font-size:12.5px;color:var(--text);line-height:1.45;}"
+                ".aurora-ambient-bar.is-ai{border-color:rgba(142,132,216,0.42);background:linear-gradient(90deg,var(--accent-soft),var(--surface));}"
+                ".aurora-ambient-left{display:flex;align-items:center;gap:8px;min-width:0;flex:1;}"
+                ".aurora-ambient-pill{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);white-space:nowrap;flex-shrink:0;}"
+                ".aurora-ambient-bar:not(.is-ai) .aurora-ambient-pill{background:var(--secondary-soft);color:var(--secondary);}"
+                ".aurora-ambient-text{min-width:0;color:var(--text);}"
+                ".ai-model-readonly-pill{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 11px;border-radius:9px;background:var(--bg);border:1px solid var(--border);font-size:12px;color:var(--muted);}"
+                ".ai-model-readonly-pill code{font-family:ui-monospace,Consolas,monospace;color:var(--text);font-size:11.5px;}"
+                ".ai-model-lock-badge{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:999px;background:var(--accent-soft);color:var(--accent);white-space:nowrap;}"
+                ".ai-key-info-banner{margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--border);font-size:12px;line-height:1.5;color:var(--muted);}"
+                ".ai-key-info-banner strong{color:var(--text);}"
+                ".vision-multi-queue{margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--bg);border:1px solid var(--border);display:flex;flex-direction:column;gap:10px;}"
+                ".vision-queue-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:700;color:var(--text);}"
+                ".vision-queue-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px;}"
+                ".vision-thumb-card{position:relative;border-radius:9px;overflow:hidden;border:1px solid var(--border);background:var(--surface);aspect-ratio:4/3;}"
+                ".vision-thumb-card img{width:100%;height:100%;object-fit:cover;display:block;}"
+                ".vision-thumb-remove{position:absolute;top:4px;right:4px;width:20px;height:20px;border-radius:50%;background:rgba(15,17,24,0.82);color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center;cursor:pointer;border:none;}"
+                ".vision-confirm-gallery{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;}"
+                ".vision-confirm-gallery img{width:92px;height:68px;object-fit:cover;border-radius:8px;border:1px solid var(--border);}"
+                ".ai-profile-stack{display:flex;flex-direction:column;gap:14px;max-width:760px;}"
+                ".ai-preset-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;}"
+                ".ai-preset-chip{padding:5px 10px;border-radius:999px;border:1px solid var(--border);background:var(--bg);color:var(--muted);font-size:11.5px;font-weight:600;cursor:pointer;}"
+                ".ai-preset-chip:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft);}"
+                ".ai-tone-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;}"
+                "@media (max-width:600px){.ai-tone-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}"
                 "</style>"
             )
 
@@ -2554,7 +3180,10 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
         if body is None:
             return self._send_json(400, {"error": "Geçersiz JSON gövdesi"})
 
-        allowed = {"name", "role", "theme", "roleConfig", "nvidiaApiKey", "nvidiaModel"}
+        allowed = {
+            "name", "role", "theme", "roleConfig", "nvidiaApiKey",
+            "aiPersonalInstructions", "aiTone", "aiAutoOrganize",
+        }
         updates = {}
         new_api_key = None
         for k, v in body.items():
@@ -2563,11 +3192,31 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                     new_api_key = str(v or "").strip()
                 elif k == "roleConfig":
                     updates[k] = json.dumps(v if isinstance(v, dict) else {}, ensure_ascii=False)
+                elif k == "aiPersonalInstructions":
+                    updates[k] = str(v or "").strip()[:500]
+                elif k == "aiTone":
+                    tone = str(v or "balanced").strip().lower()
+                    updates[k] = tone if tone in ("balanced", "concise", "motivating", "formal") else "balanced"
+                elif k == "aiAutoOrganize":
+                    updates[k] = "1" if bool(v) else "0"
                 else:
                     updates[k] = str(v)
+        updates["nvidiaModel"] = DEFAULT_MODEL
 
         if new_api_key is not None:
-            save_vault_secrets({"nvidiaApiKey": new_api_key})
+            prev_secrets = load_vault_secrets()
+            prev_key = str(prev_secrets.get("nvidiaApiKey") or "").strip()
+            secret_patch = {"nvidiaApiKey": new_api_key}
+            if new_api_key != prev_key:
+                secret_patch["verifiedKeyHash"] = ""
+            save_vault_secrets(secret_patch)
+            if new_api_key and new_api_key != prev_key:
+                prewarm_ai_systems()
+
+        if any(k in updates for k in ("aiPersonalInstructions", "aiTone")):
+            with _AMBIENT_CACHE_LOCK:
+                _AMBIENT_CACHE["sig"] = ""
+                _AMBIENT_CACHE["ts"] = 0.0
 
         with get_conn() as conn:
             for key, value in updates.items():
@@ -2586,7 +3235,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
         if body is None:
             return self._send_json(400, {"error": "Geçersiz JSON gövdesi"})
 
-        item = sanitize_item(body)
+        item = local_enrich_item(sanitize_item(body))
         with get_conn() as conn:
             conn.execute(
                 """
@@ -2612,6 +3261,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             conn.execute("DELETE FROM ai_cache WHERE cache_date = ?", (datetime.now().strftime("%Y-%m-%d"),))
 
         sync_item_to_vault(item)
+        _schedule_debounced_organize()
         self._send_json(201, {"item": item})
 
     def _handle_update_item(self, item_id: str) -> None:
@@ -2756,6 +3406,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             })
 
         system_prompt = (
+            f"{build_personal_ai_prefix(user_settings)}"
             "Sen Aurora kişisel planlama asistanısın. Kullanıcının günlük durumuna göre ultra kısa, motive edici, doğal Türkçe ve aksiyon odaklı öneri üretirsin.\n"
             "Yanıtını SADECE şu JSON şemasında ver:\n"
             '{"headline": "kısa başlık", "suggestion": "1-2 cümle kişisel öneri", "quickActions": [{"label": "buton metni", "title": "etkinlik başlığı", "date": "YYYY-MM-DD", "time": "HH:MM", "priority": 1|2|3, "tags": ["tag1","tag2"]}]}.\n'
@@ -2999,6 +3650,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             context_payload["deleteCheck"] = delete_check_ctx
 
         system_prompt = (
+            f"{build_personal_ai_prefix(user_settings)}"
             f"{identity_line}\n"
             f"Bugün: {today_str} ({weekday_tr}), Saat: {now_time} ({time_period_hint}).\n"
             f"{_build_week_calendar_guide(now_dt)}\n"
@@ -3180,6 +3832,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             anchor_rule += "\n"
 
         system_prompt = (
+            f"{build_personal_ai_prefix(user_settings)}"
             "Sen Aurora kişisel planlama asistanısın. Kullanıcının girdiği plan metnini ve bağlamını analiz edip doğal Türkçe, net bir plan ve takvim etkinlikleri/notları oluşturursun.\n"
             f"{_build_week_calendar_guide(now_dt)}\n"
             f"{anchor_rule}"
@@ -3243,16 +3896,24 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
         if body is None or not isinstance(body, dict):
             return self._send_json(400, {"error": "Geçersiz JSON gövdesi"})
 
-        image_data_url = body.get("imageDataUrl", "")
+        raw_list = body.get("imageDataUrls")
+        images: list[str] = []
+        if isinstance(raw_list, list) and raw_list:
+            for u in raw_list[:MAX_VISION_IMAGES]:
+                if isinstance(u, str) and u.startswith("data:image/"):
+                    images.append(u)
+        else:
+            single = body.get("imageDataUrl", "")
+            if isinstance(single, str) and single.startswith("data:image/"):
+                images.append(single)
+
         hint = str(body.get("hint", "")).strip()
         context = body.get("context", {}) if isinstance(body.get("context"), dict) else {}
 
-        if not image_data_url or not isinstance(image_data_url, str):
-            return self._send_json(400, {"error": "imageDataUrl eksik veya geçersiz"})
-        if not image_data_url.startswith("data:image/"):
-            return self._send_json(400, {"error": "imageDataUrl data:image/ formatında olmalı"})
-        if len(image_data_url) > 14_000_000:
-            return self._send_json(413, {"error": "Görsel boyutu 10 MB'ı aşıyor"})
+        if not images:
+            return self._send_json(400, {"error": "En az bir geçerli görsel (data:image/...) gönderilmelidir"})
+        if sum(len(u) for u in images) > 26_000_000:
+            return self._send_json(413, {"error": "Toplam görsel boyutu çok büyük. Daha az veya küçük görseller deneyin."})
 
         user_settings = get_user_settings_from_db()
         api_key, model = get_nvidia_credentials(user_settings)
@@ -3260,19 +3921,27 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
         if not api_key:
             return self._send_json(200, {
                 "fallback": True,
-                "errorReason": "NVIDIA API anahtarı ayarlanmamış.",
-                "summary": "API anahtarı yok",
+                "errorReason": "Görsel AI için Ayarlar sekmesinden ücretsiz NVIDIA API anahtarını eklemen gerekir.",
+                "summary": "API anahtarı gerekli",
                 "items": [],
             })
 
         today_str = normalize_date_str(context.get("today")) or datetime.now().strftime("%Y-%m-%d")
+        img_count = len(images)
+        multi_rule = (
+            f"Sana toplam {img_count} görsel gönderildi. TÜM görselleri sırayla ve birlikte incele; her görseldeki etkinlik/notları tek listede birleştir, aynı etkinliği iki kez ekleme.\n"
+            if img_count > 1
+            else ""
+        )
 
         system_prompt = (
+            f"{build_personal_ai_prefix(user_settings)}"
             "Sen Aurora'nın profesyonel Görsel Analiz (Vision AI) asistanısın. "
-            "Sana yüklenen görseli (uçak/tren/otobüs bileti, biniş kartı, sınav takvimi, ders programı, konser/etkinlik afişi, randevu fişi veya el yazısı not) dikkatle oku ve takvime eklenebilecek kayıtları çıkar.\n\n"
+            "Sana yüklenen görselleri (uçak/tren/otobüs bileti, biniş kartı, sınav takvimi, ders programı, konser/etkinlik afişi, randevu fişi veya el yazısı not) dikkatle oku ve takvime eklenebilecek kayıtları çıkar.\n\n"
+            f"{multi_rule}"
             f"Referans Bugün: {today_str} (YYYY-MM-DD).\n\n"
             "KESİN KURALLAR:\n"
-            "1. BAĞLAM İZOLASYONU: YALNIZCA yüklenen görselde fiziksel olarak görünen metin ve tarihleri çıkar. Görselde olmayan hiçbir sınav, ders, vardiya veya etkinlik UYDURMA.\n"
+            "1. BAĞLAM İZOLASYONU: YALNIZCA yüklenen görsellerde fiziksel olarak görünen metin ve tarihleri çıkar. Görsellerde olmayan hiçbir sınav, ders, vardiya veya etkinlik UYDURMA.\n"
             "2. ZORUNLU TÜRKÇE: Görsel İngilizce veya başka bir dilde olsa bile `summary`, `title` ve `description` alanlarının TAMAMINI kesinlikle doğal ve akıcı TÜRKÇE yaz.\n"
             "3. BİLET & ULAŞIM (KALKIŞ KİLİDİ): Uçak, tren, otobüs, vapur bileti veya biniş kartı (boarding pass) tespit edildiğinde:\n"
             "   - `date` ve `departure_date` alanlarına KESİNLİKLE **KALKIŞ (Departure)** tarihini yaz.\n"
@@ -3284,7 +3953,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             "6. ETİKETLER (tags): En fazla 2 adet, tek kelimeli, küçük harfli Türkçe etiket (tatil, bilet, otel, sınav, iş, ders, hazırlık, seyahat, rezervasyon, ulaşım, alışveriş, mola, dinlenme, çalışma, teslim, proje, yaratıcı, iletişim, özet, tekrar, plan, not, hatırlatma, toplantı, randevu, sağlık, spor, eğlence, aile, arkadaş, kişisel, diğer). 'ai' etiketi ASLA kullanma.\n\n"
             "YALNIZCA AŞAĞIDAKİ GEÇERLİ JSON FORMATINDA YANIT VER (markdown çiti veya ek açıklama yazma):\n"
             "{\n"
-            '  "summary": "Görselin 1 cümlelik Türkçe özeti",\n'
+            '  "summary": "Görsellerin 1 cümlelik Türkçe özeti",\n'
             '  "items": [\n'
             "    {\n"
             '      "title": "Kısa Türkçe başlık (ör. İstanbul - Antalya Uçuşu)",\n'
@@ -3304,25 +3973,25 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             "}"
         )
 
-        user_meta = {"today": today_str}
+        user_meta = {"today": today_str, "imageCount": img_count}
         if hint:
             user_meta["userHint"] = hint
 
+        user_parts: list[dict] = [
+            {
+                "type": "text",
+                "text": (
+                    f"Yalnızca ekteki {img_count} görseli analiz et ve tek bir birleşik JSON döndür. "
+                    f"Meta bilgi: {json.dumps(user_meta, ensure_ascii=False)}"
+                ),
+            }
+        ]
+        for img_url in images:
+            user_parts.append({"type": "image_url", "image_url": {"url": img_url}})
+
         messages = [
             {"role": "system", "content": system_prompt},
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "text",
-                        "text": (
-                            "Yalnızca ekteki görseli analiz et ve JSON döndür. "
-                            f"Meta bilgi: {json.dumps(user_meta, ensure_ascii=False)}"
-                        ),
-                    },
-                    {"type": "image_url", "image_url": {"url": image_data_url}},
-                ],
-            },
+            {"role": "user", "content": user_parts},
         ]
 
         self._call_nvidia_vision(model, api_key, messages, today_str)
@@ -3403,6 +4072,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             })
 
         system_prompt = (
+            f"{build_personal_ai_prefix(user_settings)}"
             "Sen Aurora'nın hızlı Türkçe doğal dil tarih/saat ayrıştırıcısısın. "
             "Kullanıcının girdiği metinden kesin tarih (YYYY-MM-DD), saat (HH:MM), temiz başlık, tür, öncelik, etiket ve açıklama çıkarırsın.\n"
             f"{_build_week_calendar_guide(pq_now_dt)}\n"
@@ -3447,27 +4117,69 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
         except Exception as e:
             return self._send_json(200, {"fallback": True, "errorReason": f"NVIDIA API hatası: {e}", "parsed": {}})
 
+    def _handle_ai_ambient(self) -> None:
+        params = parse_qs(urlparse(self.path).query)
+        force = params.get("force", ["0"])[0] == "1"
+        prio = "interactive" if force else "background"
+        res = get_ambient_insights(force=force, priority=prio)
+        self._send_json(200, res)
+
+    def _handle_ai_status(self) -> None:
+        user_settings = get_user_settings_from_db()
+        api_key = (user_settings.get("nvidiaApiKey") or "").strip()
+        self._send_json(200, {
+            "ok": True,
+            "hasKey": bool(api_key),
+            "verified": bool(user_settings.get("aiKeyVerified", False)),
+            "model": DEFAULT_MODEL,
+            "maxVisionImages": MAX_VISION_IMAGES,
+            "aiPersonalInstructions": user_settings.get("aiPersonalInstructions", ""),
+            "aiTone": user_settings.get("aiTone", "balanced"),
+            "aiAutoOrganize": bool(user_settings.get("aiAutoOrganize", True)),
+            "rateLimit": NVIDIA_RATE_LIMITER.get_status(),
+        })
+
+    def _handle_ai_organize(self) -> None:
+        res = run_silent_ai_organize(force=True)
+        self._send_json(200, res)
+
     def _handle_ai_test(self) -> None:
         body = self._read_json_body()
         user_settings = get_user_settings_from_db()
         api_key, model = get_nvidia_credentials(user_settings, body=body)
 
         if not api_key:
+            save_vault_secrets({"verifiedKeyHash": ""})
             return self._send_json(200, {
                 "ok": False,
+                "verified": False,
                 "error": "NVIDIA API anahtarı ayarlanmamış.",
                 "model": model,
             })
 
         try:
-            result = call_nvidia_test(api_key, model)
+            result = call_nvidia_test(api_key, model, priority="interactive")
+            if result.get("ok"):
+                save_vault_secrets({"nvidiaApiKey": api_key, "verifiedKeyHash": _key_hash(api_key)})
+                result["verified"] = True
+                prewarm_ai_systems()
             return self._send_json(200, result)
+        except RateLimitError as e:
+            return self._send_json(200, {
+                "ok": False,
+                "rateLimited": True,
+                "error": str(e),
+                "model": model,
+            })
         except urllib.error.HTTPError as e:
             err_body = e.read().decode("utf-8", errors="ignore")
+            if e.code in (401, 403):
+                save_vault_secrets({"verifiedKeyHash": ""})
             print(f"[NVIDIA ERROR] url={NVIDIA_CHAT_URL} model={model} code={e.code} body={err_body}")
             return self._send_json(200, {
                 "ok": False,
-                "error": f"HTTP {e.code}: {err_body}",
+                "verified": False,
+                "error": f"HTTP {e.code}: Anahtar doğrulanamadı. Geçerli bir NVIDIA API anahtarı girin.",
                 "model": model,
             })
         except urllib.error.URLError as e:
@@ -3508,11 +4220,13 @@ def start_embedded_server(preferred_port: int = PORT, desktop_mode: bool = True,
     server.daemon_threads = True
     thread = threading.Thread(target=server.serve_forever, name="AuroraHttpServer", daemon=True)
     thread.start()
+    prewarm_ai_systems()
     return server, chosen_port
 
 
 def run() -> None:
     init_db()
+    prewarm_ai_systems()
     server = ThreadingHTTPServer((HOST, PORT), PlannerRequestHandler)
     print(f"{APP_NAME} sunucusu çalışıyor: http://localhost:{PORT}")
     print(f"SQLite Veritabanı: {DB_PATH}")

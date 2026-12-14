@@ -64,7 +64,7 @@ DESKTOP_TOKEN = ""
 DESKTOP_WAKEUP_TOKEN = ""
 DESKTOP_WAKEUP_CALLBACK = None
 
-APP_VERSION = "2.7.3"
+APP_VERSION = "2.7.4"
 APP_NAME = "Aurora — Kişisel Planlama"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 NVIDIA_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions"

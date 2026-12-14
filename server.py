@@ -64,7 +64,7 @@ DESKTOP_TOKEN = ""
 DESKTOP_WAKEUP_TOKEN = ""
 DESKTOP_WAKEUP_CALLBACK = None
 
-APP_VERSION = "2.7.2"
+APP_VERSION = "2.7.3"
 APP_NAME = "Aurora — Kişisel Planlama"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 NVIDIA_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
@@ -947,6 +947,163 @@ def _title_similarity(a: str, b: str) -> float:
     return difflib.SequenceMatcher(None, fa, fb).ratio()
 
 
+_EXAM_EVENT_RE = re.compile(r"\b(vize\w*|final\w*|sinav\w*|quiz\w*|butunleme\w*)\b")
+_EXAM_PREP_RE = re.compile(r"\b(calis\w*|hazirlik\w*|tekrar\w*|ozet\w*|plan\w*|not\w*)\b")
+
+
+def _extract_exam_from_item(it: dict) -> dict | None:
+    """Detect whether a calendar item is an actual exam (not a study/prep block)."""
+    if not isinstance(it, dict) or it.get("completed"):
+        return None
+    d = normalize_date_str(it.get("date"))
+    if not d:
+        return None
+    title = str(it.get("title") or "").strip()
+    folded = _tr_fold(title)
+    if not folded or _EXAM_PREP_RE.search(folded):
+        return None
+    m = _EXAM_EVENT_RE.search(folded)
+    tags = [str(t).lower() for t in (it.get("tags") or [])]
+    if not m and "sınav" not in tags and "sinav" not in tags:
+        return None
+    ex_type = "Final" if "final" in folded else ("Vize" if "vize" in folded else "Sınav")
+    clean_course = re.sub(r"(?i)\b(vize\w*|final\w*|sınav\w*|sinav\w*|quiz\w*|bütünleme\w*|butunleme\w*)\b", "", title)
+    clean_course = re.sub(r"[\s:\-–—]+", " ", clean_course).strip() or title
+    return {
+        "date": d,
+        "type": ex_type,
+        "course": clean_course[:42],
+        "time": normalize_time_str(it.get("time", "")),
+        "priority": normalize_priority(it.get("priority", 0)),
+        "source": "item",
+    }
+
+
+def _collect_exams_in_range(start_str: str, end_str: str, items: list[dict], user_settings: dict) -> list[dict]:
+    """Collect deduplicated exams from both Settings (roleConfig.exams) and Calendar items in [start_str, end_str]."""
+    found: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    role = user_settings.get("role", "student")
+    role_cfg = user_settings.get("roleConfig") if isinstance(user_settings.get("roleConfig"), dict) else {}
+
+    if role == "student" and isinstance(role_cfg.get("exams"), list):
+        for ex in role_cfg["exams"]:
+            if not isinstance(ex, dict):
+                continue
+            s = normalize_date_str(ex.get("startDate") or ex.get("date"))
+            e = normalize_date_str(ex.get("endDate")) or s
+            if not s or e < start_str or s > end_str:
+                continue
+            dt_cur = max(datetime.strptime(s, "%Y-%m-%d"), datetime.strptime(start_str, "%Y-%m-%d"))
+            dt_end = min(datetime.strptime(e, "%Y-%m-%d"), datetime.strptime(end_str, "%Y-%m-%d"))
+            course = str(ex.get("course") or "Sınav").strip()
+            ex_type = str(ex.get("type") or "Sınav").strip()
+            stems = _extract_stems(course)
+            key_stem = sorted(stems)[0] if stems else _tr_fold(course)[:8]
+            while dt_cur <= dt_end:
+                d_s = dt_cur.strftime("%Y-%m-%d")
+                if (d_s, key_stem) not in seen:
+                    seen.add((d_s, key_stem))
+                    found.append({
+                        "date": d_s,
+                        "type": ex_type,
+                        "course": course,
+                        "time": normalize_time_str(ex.get("time", "")),
+                        "priority": normalize_priority(ex.get("priority", 0)),
+                        "source": "settings",
+                    })
+                dt_cur += timedelta(days=1)
+
+    for it in items:
+        d_it = normalize_date_str(it.get("date"))
+        if not d_it or d_it < start_str or d_it > end_str:
+            continue
+        parsed = _extract_exam_from_item(it)
+        if not parsed:
+            continue
+        stems = _extract_stems(parsed["course"])
+        key_stem = sorted(stems)[0] if stems else _tr_fold(parsed["course"])[:8]
+        if (parsed["date"], key_stem) not in seen:
+            seen.add((parsed["date"], key_stem))
+            found.append(parsed)
+
+    found.sort(key=lambda x: (x["date"], x["time"] or "99:99", x["course"]))
+    return found
+
+
+def _classify_exam_week_label(exams_list: list[dict]) -> str:
+    finals = sum(1 for e in exams_list if "final" in _tr_fold(e.get("type") or ""))
+    midterms = sum(1 for e in exams_list if "vize" in _tr_fold(e.get("type") or ""))
+    if finals > 0 and finals >= midterms:
+        return "Final Haftası"
+    if midterms > 0:
+        return "Vize Haftası"
+    return "Sınav Haftası"
+
+
+def _compute_exam_week_context(d_norm: str, items: list[dict], user_settings: dict) -> dict | None:
+    """Detect whether d_norm falls inside or immediately before a multi-exam week (2+ exams in Mon-Sun)."""
+    try:
+        dt = datetime.strptime(d_norm, "%Y-%m-%d")
+    except ValueError:
+        return None
+
+    mon = dt - timedelta(days=dt.weekday())
+    sun = mon + timedelta(days=6)
+    week_exams = _collect_exams_in_range(mon.strftime("%Y-%m-%d"), sun.strftime("%Y-%m-%d"), items, user_settings)
+
+    if len(week_exams) >= 2:
+        label = _classify_exam_week_label(week_exams)
+        first_date = week_exams[0]["date"]
+        last_date = week_exams[-1]["date"]
+        day_exams = [e for e in week_exams if e["date"] == d_norm]
+        done_so_far = sum(1 for e in week_exams if e["date"] <= d_norm)
+
+        if d_norm == first_date:
+            phase = "start"
+        elif d_norm == last_date:
+            phase = "end"
+        elif day_exams:
+            phase = "active"
+        elif first_date < d_norm < last_date:
+            phase = "gap"
+        elif d_norm == (datetime.strptime(first_date, "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d"):
+            phase = "eve"
+        else:
+            return None
+
+        next_exam = next((e for e in week_exams if e["date"] > d_norm), None)
+        return {
+            "label": label,
+            "phase": phase,
+            "total": len(week_exams),
+            "dayIndex": done_so_far,
+            "firstDate": first_date,
+            "lastDate": last_date,
+            "dayExams": day_exams,
+            "nextExam": next_exam,
+        }
+
+    # Check if tomorrow starts a multi-exam week (e.g., Sunday before Monday exam week)
+    tomorrow = dt + timedelta(days=1)
+    if tomorrow.weekday() == 0:
+        next_mon = tomorrow
+        next_sun = next_mon + timedelta(days=6)
+        next_exams = _collect_exams_in_range(next_mon.strftime("%Y-%m-%d"), next_sun.strftime("%Y-%m-%d"), items, user_settings)
+        if len(next_exams) >= 2 and next_exams[0]["date"] == tomorrow.strftime("%Y-%m-%d"):
+            return {
+                "label": _classify_exam_week_label(next_exams),
+                "phase": "eve",
+                "total": len(next_exams),
+                "dayIndex": 0,
+                "firstDate": next_exams[0]["date"],
+                "lastDate": next_exams[-1]["date"],
+                "dayExams": [],
+                "nextExam": next_exams[0],
+            }
+    return None
+
+
 def analyze_day_schedule(date_str: str, items: list[dict], user_settings: dict) -> dict:
     """Analyze timed blocks, overlaps, duplicates, role busy periods, and free windows for a day."""
     d_norm = normalize_date_str(date_str) or datetime.now().strftime("%Y-%m-%d")
@@ -1019,19 +1176,8 @@ def analyze_day_schedule(date_str: str, items: list[dict], user_settings: dict) 
     role = user_settings.get("role", "student")
     role_cfg = user_settings.get("roleConfig") if isinstance(user_settings.get("roleConfig"), dict) else {}
     exam_busy = []
-    if role == "student" and isinstance(role_cfg.get("exams"), list):
-        for ex in role_cfg["exams"]:
-            if not isinstance(ex, dict):
-                continue
-            s = normalize_date_str(ex.get("startDate") or ex.get("date"))
-            e = normalize_date_str(ex.get("endDate")) or s
-            if s and s <= d_norm <= e:
-                exam_busy.append({
-                    "course": str(ex.get("course") or "Sınav").strip(),
-                    "type": str(ex.get("type") or "Sınav").strip(),
-                    "time": normalize_time_str(ex.get("time", "")),
-                    "priority": normalize_priority(ex.get("priority", 0)),
-                })
+    exam_busy = _collect_exams_in_range(d_norm, d_norm, items, user_settings)
+    exam_week = _compute_exam_week_context(d_norm, items, user_settings)
 
     shift_busy = []
     leave_busy = []
@@ -1148,11 +1294,28 @@ def analyze_day_schedule(date_str: str, items: list[dict], user_settings: dict) 
         d0 = duplicates[0]
         day_insight = f"{d0['time']} saatinde '{d0['aTitle']}' iki kez görünüyor; fazlalığı silebilirsin."
     elif exam_busy:
-        ex_lbl = ", ".join(f"{e['type']} ({e['course']})" for e in exam_busy[:2])
-        if active_blocks:
+        ex_lbl = ", ".join(f"{e['course']} {e['type'].lower()}i" if e["type"].lower() in ("final", "vize") else f"{e['type']} ({e['course']})" for e in exam_busy[:2])
+        if exam_week and exam_week["phase"] == "start":
+            wk_lbl = exam_week["label"].lower()
+            day_insight = f"{exam_week['label']} başlangıcı — bugün {ex_lbl} var, bu hafta toplam {exam_week['total']} sınav seni bekliyor; temponu dengeli tut."
+        elif exam_week and exam_week["phase"] == "end":
+            day_insight = f"{exam_week['label']} son günü — bugün {ex_lbl} de bitince güzel bir dinlenmeyi hak ediyorsun."
+        elif exam_week and exam_week["phase"] == "active":
+            day_insight = f"{exam_week['label']} devam ediyor ({exam_week['dayIndex']}/{exam_week['total']}) — bugün {ex_lbl} var; çıkışta kısa bir mola verip yarına hazırlanabilirsin."
+        elif active_blocks:
             day_insight = f"Bugün {ex_lbl} yanında birkaç planın daha var; sınav öncesinde kendine sakin bir nefes payı bırak."
         else:
             day_insight = f"Bugün {ex_lbl} var; kendini yormadan kısa bir gözden geçirmenin ardından dinlenmen iyi gelir."
+    elif exam_week and exam_week["phase"] == "eve" and not holiday_label:
+        day_insight = f"Yarın {exam_week['label'].lower()} başlıyor ({exam_week['total']} sınav); bugün kendini yormadan hafif bir tekrar yapıp erken dinlenmen iyi gelir."
+    elif exam_week and exam_week["phase"] == "gap" and not holiday_label:
+        nxt_ex = exam_week.get("nextExam")
+        if nxt_ex:
+            dt_nx = datetime.strptime(nxt_ex["date"], "%Y-%m-%d")
+            nx_lbl = f"{dt_nx.day} {TR_MONTHS_DISPLAY[dt_nx.month]} {nxt_ex['course']}"
+            day_insight = f"{exam_week['label']} ara günü — sıradaki sınavın ({nx_lbl}) için sakin bir tekrar yapıp dinlenebilirsin."
+        else:
+            day_insight = f"{exam_week['label']} ara günü — bugün hem dinlenip hem hafifçe toparlanabilirsin."
     elif holiday_label and not active_blocks:
         if is_new_year:
             day_insight = "Yılbaşı tatili — bugün işleri bir kenara bırakıp yeni yıla keyifle dinlenerek başlayabilirsin."
@@ -1205,6 +1368,7 @@ def analyze_day_schedule(date_str: str, items: list[dict], user_settings: dict) 
         "duplicates": duplicates,
         "freeSlots": free_slots,
         "examBusy": exam_busy,
+        "examWeek": exam_week,
         "shiftBusy": shift_busy,
         "leaveBusy": leave_busy,
         "dayInsight": day_insight,
@@ -2585,13 +2749,36 @@ def get_user_settings_from_db(conn: sqlite3.Connection | None = None, mask_secre
         return _load(c)
 
 
+def _item_matches_exam(it: dict, ex: dict) -> bool:
+    """Return True if a calendar item clearly corresponds to the given Settings exam."""
+    if not isinstance(it, dict) or not isinstance(ex, dict) or it.get("completed"):
+        return False
+    course_stems = _extract_stems(str(ex.get("course") or ""))
+    if not course_stems:
+        return False
+    it_blob = f"{it.get('title') or ''} {it.get('content') or ''}"
+    it_stems = _extract_stems(it_blob)
+    if not (course_stems & it_stems):
+        return False
+    it_fold = _tr_fold(it_blob)
+    ex_s = normalize_date_str(ex.get("startDate") or ex.get("date"))
+    ex_e = normalize_date_str(ex.get("endDate")) or ex_s
+    it_d = normalize_date_str(it.get("date"))
+    on_exam_date = bool(it_d and ex_s and ex_s <= it_d <= ex_e)
+    has_exam_word = bool(_EXAM_EVENT_RE.search(it_fold)) or any(
+        t in ("sınav", "sinav") for t in (it.get("tags") or [])
+    )
+    return on_exam_date or has_exam_word
+
+
 def _sync_exam_priorities_in_role_config(
     conn: sqlite3.Connection,
     user_settings: dict,
     items: list[dict],
     allow_default_exam_ai: bool = False,
+    overwrite_from_item: bool = False,
 ) -> bool:
-    """Propagate AI/item priority upgrades into unset roleConfig exams so Settings and Calendar stay consistent."""
+    """Propagate item/AI priority changes into roleConfig exams so Settings and Calendar stay consistent."""
     role_cfg = user_settings.get("roleConfig")
     if not isinstance(role_cfg, dict):
         return False
@@ -2600,10 +2787,7 @@ def _sync_exam_priorities_in_role_config(
         return False
 
     auto_org = bool(user_settings.get("aiAutoOrganize", True))
-    active_rated = [
-        it for it in items
-        if not it.get("completed") and normalize_priority(it.get("priority", 0)) > 0
-    ]
+    active_items = [it for it in items if not it.get("completed")]
 
     changed = False
     new_exams = []
@@ -2615,16 +2799,17 @@ def _sync_exam_priorities_in_role_config(
         cur_p = normalize_priority(ex.get("priority", 0))
         is_manual = bool(ex.get("priorityManual", False))
 
-        if cur_p == 0 and not is_manual:
-            course_stems = _extract_stems(str(ex.get("course") or ""))
-            matched_prio = 0
-            if course_stems and active_rated:
-                for it in active_rated:
-                    it_stems = _extract_stems(f"{it.get('title') or ''} {it.get('content') or ''}")
-                    if course_stems & it_stems:
-                        matched_prio = max(matched_prio, normalize_priority(it.get("priority", 0)))
-            if matched_prio > 0:
-                ex["priority"] = matched_prio
+        matched_items = [it for it in active_items if _item_matches_exam(it, ex)]
+        if overwrite_from_item and matched_items:
+            latest_p = normalize_priority(matched_items[0].get("priority", 0))
+            if latest_p != cur_p:
+                ex["priority"] = latest_p
+                ex["priorityManual"] = (latest_p == 0)
+                changed = True
+        elif cur_p == 0 and not is_manual:
+            rated_prios = [normalize_priority(it.get("priority", 0)) for it in matched_items if normalize_priority(it.get("priority", 0)) > 0]
+            if rated_prios:
+                ex["priority"] = max(rated_prios)
                 changed = True
             elif allow_default_exam_ai and auto_org:
                 ex_type_fold = _tr_fold(str(ex.get("type") or ""))
@@ -2643,6 +2828,35 @@ def _sync_exam_priorities_in_role_config(
     return changed
 
 
+def _sync_items_from_role_config_exams(conn: sqlite3.Connection, role_cfg: dict) -> int:
+    """Propagate Settings exam priority changes to matching active calendar items."""
+    if not isinstance(role_cfg, dict):
+        return 0
+    exams = role_cfg.get("exams")
+    if not isinstance(exams, list) or not exams:
+        return 0
+    rows = conn.execute(
+        "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60) AS duration_min "
+        "FROM items WHERE COALESCE(completed, 0) = 0"
+    ).fetchall()
+    active_items = [row_to_item(r) for r in rows]
+    updated_cnt = 0
+    now_iso = utc_now_iso()
+    for ex in exams:
+        if not isinstance(ex, dict):
+            continue
+        ex_p = normalize_priority(ex.get("priority", 0))
+        for it in active_items:
+            if _item_matches_exam(it, ex) and normalize_priority(it.get("priority", 0)) != ex_p:
+                conn.execute(
+                    "UPDATE items SET priority = ?, updated_at = ? WHERE id = ?",
+                    (ex_p, now_iso, it["id"]),
+                )
+                it["priority"] = ex_p
+                updated_cnt += 1
+    return updated_cnt
+
+
 def get_full_state_dict() -> dict:
     with get_conn() as conn:
         user_settings = get_user_settings_from_db(conn, mask_secret=True)
@@ -2652,6 +2866,7 @@ def get_full_state_dict() -> dict:
             "FROM items ORDER BY updated_at DESC"
         ).fetchall()
         items = [row_to_item(r) for r in item_rows]
+        _sync_exam_priorities_in_role_config(conn, user_settings, items, allow_default_exam_ai=False)
 
         habit_rows = conn.execute("SELECT key, value FROM habit_profile").fetchall()
         habit_profile = {}
@@ -3079,7 +3294,11 @@ def build_local_ambient_insights(items: list[dict], user_settings: dict, drawer_
         ex_sd, ex_obj = upcoming_exams_cal[0]
         dt_ex = datetime.strptime(ex_sd, "%Y-%m-%d")
         ex_lbl = f"{dt_ex.day} {TR_MONTHS_DISPLAY[dt_ex.month]}"
-        cal_text = f"{ex_lbl} tarihinde {ex_obj.get('course', 'Ders')} {ex_obj.get('type', 'sınavı').lower()} yaklaşıyor; hazırlıklarını son güne bırakmadan yayabilirsin."
+        ew_ctx = _compute_exam_week_context(ex_sd, items, user_settings)
+        if ew_ctx and ew_ctx["total"] >= 2:
+            cal_text = f"{ex_lbl} haftasında {ew_ctx['label'].lower()} başlıyor ({ew_ctx['total']} sınav); hazırlıklarını son güne bırakmadan dengeli yayabilirsin."
+        else:
+            cal_text = f"{ex_lbl} tarihinde {ex_obj.get('course', 'Ders')} {ex_obj.get('type', 'sınavı').lower()} yaklaşıyor; hazırlıklarını son güne bırakmadan yayabilirsin."
     elif day_counts:
         busiest_d, busiest_c = max(day_counts.items(), key=lambda kv: kv[1])
         dt_b = datetime.strptime(busiest_d, "%Y-%m-%d")
@@ -4508,12 +4727,15 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
     def _handle_schedule_day(self) -> None:
         params = parse_qs(urlparse(self.path).query)
         date_str = normalize_date_str(params.get("date", [""])[0]) or datetime.now().strftime("%Y-%m-%d")
+        dt_target = datetime.strptime(date_str, "%Y-%m-%d")
+        win_start = (dt_target - timedelta(days=dt_target.weekday())).strftime("%Y-%m-%d")
+        win_end = (dt_target - timedelta(days=dt_target.weekday()) + timedelta(days=13)).strftime("%Y-%m-%d")
         with get_conn() as conn:
             user_settings = get_user_settings_from_db(conn)
             rows = conn.execute(
                 "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60) AS duration_min "
-                "FROM items WHERE date = ?",
-                (date_str,),
+                "FROM items WHERE date >= ? AND date <= ?",
+                (win_start, win_end),
             ).fetchall()
             items = [row_to_item(r) for r in rows]
         self._send_json(200, analyze_day_schedule(date_str, items, user_settings))
@@ -4649,6 +4871,8 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                     (key, value),
                 )
             conn.execute("DELETE FROM settings WHERE key = 'nvidiaApiKey'")
+            if "roleConfig" in updates and isinstance(body.get("roleConfig"), dict):
+                _sync_items_from_role_config_exams(conn, body["roleConfig"])
             if ai_profile_changed:
                 conn.execute("DELETE FROM ai_cache WHERE cache_date IN ('ambient_v4', ?)", (datetime.now().strftime("%Y-%m-%d"),))
             current = get_user_settings_from_db(conn, mask_secret=True)
@@ -4737,9 +4961,9 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                     item_id,
                 ),
             )
-            if item["priority"] > 0 and not item["completed"]:
+            if not item["completed"] and ("priority" in body or item["priority"] > 0):
                 cur_settings = get_user_settings_from_db(conn)
-                _sync_exam_priorities_in_role_config(conn, cur_settings, [item], allow_default_exam_ai=False)
+                _sync_exam_priorities_in_role_config(conn, cur_settings, [item], allow_default_exam_ai=False, overwrite_from_item=("priority" in body))
             if was_completed != item["completed"]:
                 conn.execute("DELETE FROM ai_cache WHERE cache_date = ?", (datetime.now().strftime("%Y-%m-%d"),))
 

@@ -52,7 +52,7 @@ else:
 
 import server
 
-APP_VERSION = "2.7.2"
+APP_VERSION = "2.7.3"
 # Default release repository for desktop auto-updates
 DEFAULT_GITHUB_REPO = "kurucaberk/aurora"
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"

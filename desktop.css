@@ -3638,7 +3638,7 @@ html.desktop-app .view:not(#view-aurora-ai) .view-container > :last-child {
 }
 
 /* ==========================================================================
-   v2.7.2 — 40PX BOTTOM CLEARANCE, SELECTABLE MODEL PILL, NOTES PERF & MULTI-HOUR SELECTION
+   v2.7.0 — 40PX BOTTOM CLEARANCE, SELECTABLE MODEL PILL, NOTES PERF & MULTI-HOUR SELECTION
    ========================================================================== */
 
 /* Non-collapsing 40px bottom clearance across all scrollable views (Settings, Holidays, Notes, Calendar, Home) */
@@ -3694,11 +3694,23 @@ html.desktop-app .drawer-body {
   cursor: default !important;
 }
 
-/* Isolate off-screen note card layout/paint to eliminate Notes tab open jank */
+/* Lightweight Notes tab isolation & instant 60fps view switching (no content-visibility layout jump) */
+html.desktop-app #view-notes.is-active {
+  animation: none !important;
+}
+
 html.desktop-app .note-card {
   contain: layout style;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 152px;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.desktop-app.is-switching-view #view-notes,
+html.desktop-app.is-switching-view #view-notes *,
+html.desktop-app.is-switching-view #seasonalAuroraTopGlow,
+html.desktop-app.is-switching-view #seasonalStarfield {
+  animation-play-state: paused !important;
+  transition: none !important;
 }
 
 html.desktop-app .notes-past-section {
@@ -3846,7 +3858,9 @@ html.desktop-app .notes-past-section {
   transition: none !important;
 }
 
-/* v2.7.2 — Smooth ambient text swap, inline exam priority & detail banner badges */
+/* ==========================================================================
+   v2.7.2 + v2.7.3 — SMOOTH AMBIENT SWAP, INLINE EXAM PRIORITY & INTERACTIVE DAY-NOTE STRIP
+   ========================================================================== */
 @keyframes auroraAmbientSwap {
   0% { opacity: 0.35; transform: translateY(3px); }
   100% { opacity: 1; transform: translateY(0); }
@@ -3892,4 +3906,63 @@ html.desktop-app .notes-past-section {
 
 .card-dot.dot-danger {
   background-color: #f43f5e;
+}
+
+/* Interactive day-note strip with quick action */
+.cal-tl-allday-strip {
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+}
+
+.cal-tl-allday-chips {
+  flex: 1;
+  min-width: 0;
+}
+
+button.cal-tl-allday-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: transform 0.12s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+button.cal-tl-allday-chip:not(:disabled):hover {
+  transform: translateY(-1px);
+  border-color: var(--accent);
+}
+
+button.cal-tl-allday-chip.is-exam:not(:disabled):hover {
+  border-color: rgba(244, 63, 94, 0.65);
+  background-color: rgba(244, 63, 94, 0.22);
+}
+
+button.cal-tl-allday-chip:disabled {
+  cursor: default;
+  opacity: 0.85;
+}
+
+.cal-tl-strip-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+
+.cal-tl-strip-action:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background-color: var(--accent-soft);
 }

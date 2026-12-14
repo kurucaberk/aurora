@@ -4116,20 +4116,28 @@ const AiProfileManager = {
             <div class="settings-card">
               <div class="settings-row-header">
                 <span class="settings-label">Kişisel Talimatlar</span>
-                <span class="settings-hint">Kısa ve sade talimatlar yaz; Aurora tüm yanıt ve önerilerinde bunları hatırlar.</span>
+                <span class="settings-hint">İstediğin kuralları doğal dille yaz; istersen <strong>Talimat Düzenle</strong> ile yapay zekânın en net anlayacağı biçime dönüştür.</span>
               </div>
               <textarea
                 id="aiPersonalInstrInput"
                 class="field-input"
                 rows="4"
                 maxlength="500"
-                style="resize:vertical;min-height:92px;line-height:1.5;"
+                style="resize:vertical;min-height:98px;line-height:1.52;"
                 placeholder="Örn: Kısa ve net cevap ver. Sınav dönemlerinde öncelikleri sıkı tut. Sabah 09:00-12:00 arası odak blokları öner."
               ></textarea>
-              <div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px;font-size:11.5px;color:var(--muted);">
-                <span>Hızlı eklemek için tıkla:</span>
-                <span id="aiInstrCharCount">0 / 500</span>
+              <div class="ai-instr-toolbar">
+                <div class="ai-instr-toolbar-left">
+                  <button type="button" class="ai-optimize-btn" id="aiOptimizePromptBtn" title="Yazdığın talimatı Prompt Engineering ilkeleriyle netleştir ve güçlendir">
+                    ✨ Talimat Düzenle
+                  </button>
+                  <button type="button" class="ai-undo-btn is-hidden" id="aiUndoPromptBtn" title="Önceki talimat metnine geri dön">
+                    ↩ Geri Al
+                  </button>
+                </div>
+                <span id="aiInstrCharCount" style="font-size:11.5px;color:var(--muted);">0 / 500</span>
               </div>
+              <div style="margin-top:8px;font-size:11.5px;color:var(--muted);">Hızlı ekle:</div>
               <div class="ai-preset-chips" id="aiInstrPresets">
                 <button type="button" class="ai-preset-chip" data-preset="Yanıtları kısa, doğrudan ve özlü tut.">Kısa ve öz yanıt</button>
                 <button type="button" class="ai-preset-chip" data-preset="Sınav ve teslim tarihlerinde önceliği yüksek tut.">Sınav odaklı</button>
@@ -4142,7 +4150,7 @@ const AiProfileManager = {
             <div class="settings-card">
               <div class="settings-row-header">
                 <span class="settings-label">İletişim Tarzı</span>
-                <span class="settings-hint">Tüm sekmelerdeki AI yorum ve önerilerinin genel üslubunu seç.</span>
+                <span class="settings-hint">Tüm sekmelerdeki AI yorum ve yanıtlarının genel üslubunu seç.</span>
               </div>
               <div class="ai-tone-grid" id="aiToneSelector" role="radiogroup" aria-label="İletişim Tarzı">
                 <button type="button" class="ai-tone-card is-selected" data-ai-tone="balanced" role="radio" aria-checked="true">
@@ -4176,12 +4184,21 @@ const AiProfileManager = {
               </div>
             </div>
 
+            <div class="ai-save-bar">
+              <span class="ai-save-bar-hint">Talimat ve iletişim tarzını kaydettiğinde tüm sekmelere ve sohbete anında uygulanır.</span>
+              <button type="button" class="btn-primary" id="aiProfileSaveBtn" style="padding:9px 22px;white-space:nowrap;">Kaydet</button>
+            </div>
+
             <div class="settings-card">
+              <div class="settings-row-header">
+                <span class="settings-label">Otomatik AI Özellikleri</span>
+                <span class="settings-hint">Bu anahtarlar açılıp kapatıldığında kendiliğinden kaydedilir.</span>
+              </div>
               <div class="desktop-toggle-list">
                 <label class="desktop-toggle-row">
                   <span class="desktop-toggle-info">
                     <strong>Aktif Sekme İncelemeleri</strong>
-                    <small>Takvim, Notlar ve Tatil sekmelerinde planlarını inceleyip kısa ve faydalı yorumlar sunar.</small>
+                    <small>Takvim, Notlar ve Tatil sekmelerinde planlarını inceleyip kısa yorumlar sunar.</small>
                   </span>
                   <span class="desktop-switch">
                     <input type="checkbox" id="aiAmbientEnabledToggle" checked />
@@ -4189,22 +4206,19 @@ const AiProfileManager = {
                   </span>
                 </label>
 
-                <label class="desktop-toggle-row">
+                <div class="desktop-toggle-row">
                   <span class="desktop-toggle-info">
-                    <strong>Arka Planda Sessiz Düzenleyici</strong>
-                    <small>Yeni kayıt eklediğinde eksik kısa takvim başlığını, etiketi ve önceliği sessizce tamamlar.</small>
+                    <strong>Otomatik Takvim & Not Etiketleyici</strong>
+                    <small>Yeni kayıtlarda eksik kısa takvim başlığını, etiketi ve önceliği sessizce tamamlar.</small>
                   </span>
-                  <span class="desktop-switch">
-                    <input type="checkbox" id="aiAutoOrganizeToggle" checked />
-                    <span class="desktop-switch-slider"></span>
-                  </span>
-                </label>
-              </div>
-
-              <div class="backup-actions-row" style="margin-top:12px;">
-                <button type="button" class="btn-primary" id="aiProfileSaveBtn">Kaydet</button>
-                <button type="button" class="btn-soft" id="aiOrganizeNowBtn">✨ Kayıtları Şimdi Düzenle</button>
-                <button type="button" class="btn-soft" id="aiRefreshAmbientBtn">🔄 Yorumları Yenile</button>
+                  <div class="ai-row-controls">
+                    <button type="button" class="ai-inline-action-btn" id="aiOrganizeNowBtn" title="Mevcut kayıtların eksik etiket ve kısa başlıklarını şimdi tamamla">Eksikleri Tara</button>
+                    <label class="desktop-switch" aria-label="Otomatik Takvim ve Not Etiketleyici">
+                      <input type="checkbox" id="aiAutoOrganizeToggle" checked />
+                      <span class="desktop-switch-slider"></span>
+                    </label>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -4281,10 +4295,58 @@ const AiProfileManager = {
   bindPanelEvents() {
     const ta = $("aiPersonalInstrInput");
     const counter = $("aiInstrCharCount");
+    const optBtn = $("aiOptimizePromptBtn");
+    const undoBtn = $("aiUndoPromptBtn");
     const updateCounter = () => {
       if (counter && ta) counter.textContent = `${ta.value.length} / 500`;
     };
     ta?.addEventListener("input", updateCounter);
+
+    optBtn?.addEventListener("click", async () => {
+      if (!ta || optBtn.disabled) return;
+      const rawText = ta.value.trim();
+      if (!rawText) {
+        Toast.show("Önce düzenlenecek kısa bir talimat yaz");
+        ta.focus();
+        return;
+      }
+      const activeToneBtn = document.querySelector("#aiToneSelector .is-selected");
+      const tone = activeToneBtn?.dataset.aiTone || "balanced";
+      const origHtml = optBtn.innerHTML;
+      optBtn.disabled = true;
+      optBtn.innerHTML = `<span class="inline-spinner"></span>Düzenleniyor...`;
+      try {
+        const res = await fetch("/api/ai/optimize-prompt", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ instructions: rawText, tone }),
+        });
+        const d = await res.json();
+        if (!d || !d.ok || !d.optimized) {
+          Toast.show((d && d.error) || "Talimat düzenlenemedi");
+          return;
+        }
+        this._prevInstrDraft = rawText;
+        ta.value = d.optimized.slice(0, 500);
+        updateCounter();
+        undoBtn?.classList.remove("is-hidden");
+        Toast.show("Talimatın Prompt Engineering ile güçlendirildi ✨ — Kaydet'e tıklayıp uygula");
+      } catch (_) {
+        Toast.show("Talimat düzenlenirken bağlantı hatası");
+      } finally {
+        optBtn.disabled = false;
+        optBtn.innerHTML = origHtml;
+      }
+    });
+
+    undoBtn?.addEventListener("click", () => {
+      if (!ta || typeof this._prevInstrDraft !== "string") return;
+      ta.value = this._prevInstrDraft;
+      this._prevInstrDraft = null;
+      updateCounter();
+      undoBtn.classList.add("is-hidden");
+      Toast.show("Önceki talimat metnine geri dönüldü");
+    });
 
     document.querySelectorAll("#aiInstrPresets .ai-preset-chip").forEach((chip) => {
       chip.addEventListener("click", () => {
@@ -4344,6 +4406,8 @@ const AiProfileManager = {
         },
         { immediate: true }
       );
+      $("aiUndoPromptBtn")?.classList.add("is-hidden");
+      this._prevInstrDraft = null;
       Toast.show("AI kişiselleştirme ayarları kaydedildi ✓");
       if (ambEn) AmbientAiManager.refresh(true);
       else AmbientAiManager.clearAll();
@@ -4351,25 +4415,21 @@ const AiProfileManager = {
 
     $("aiOrganizeNowBtn")?.addEventListener("click", async () => {
       const btn = $("aiOrganizeNowBtn");
-      if (btn) btn.disabled = true;
+      if (!btn || btn.disabled) return;
+      const origTxt = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Taranıyor...";
       try {
         const res = await fetch("/api/ai/organize", { method: "POST" });
         const d = await res.json();
         await DataStore.syncFromServer();
-        Toast.show(d.updated ? `${d.updated} kayıt AI ile düzenlendi ✓` : "Tüm kayıtların zaten düzenli görünüyor ✓");
+        Toast.show(d.updated ? `${d.updated} kaydın eksik etiket/başlığı tamamlandı ✓` : "Tüm kayıtların zaten düzenli görünüyor ✓");
       } catch (_) {
-        Toast.show("Düzenleme tamamlanamadı");
+        Toast.show("Tarama tamamlanamadı");
       } finally {
-        if (btn) btn.disabled = false;
+        btn.disabled = false;
+        btn.textContent = origTxt;
       }
-    });
-
-    $("aiRefreshAmbientBtn")?.addEventListener("click", async () => {
-      const btn = $("aiRefreshAmbientBtn");
-      if (btn) btn.disabled = true;
-      await AmbientAiManager.refresh(true);
-      if (btn) btn.disabled = false;
-      Toast.show("Sekme yorumları güncellendi ✓");
     });
   },
 

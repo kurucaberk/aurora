@@ -54,7 +54,7 @@ else:
 
 import server
 
-APP_VERSION = "2.5.1"
+APP_VERSION = "2.5.2"
 # GitHub deposu varsayılanı: yeni sürüm yayınlandığında tüm kurulumlar buradan güncellenir.
 DEFAULT_GITHUB_REPO = "kurucaberk/aurora"
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -1864,6 +1864,7 @@ class AuroraDesktopApp:
         else:
             msg = f"Aurora güncel (v{APP_VERSION})."
             self.notify("Güncelsiniz • Aurora", msg, play_sound=False)
+            self.eval_js_safe("window.AuroraDesktop && window.AuroraDesktop.setUpToDate && window.AuroraDesktop.setUpToDate();")
             if not self.is_hidden_to_tray:
                 self.eval_js_safe(f"typeof Toast !== 'undefined' && Toast.show({json.dumps('✓ ' + msg)});")
 

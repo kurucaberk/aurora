@@ -2023,3 +2023,86 @@ html.desktop-mini .sb-update-btn {
 .desktop-toggle-row:hover {
   border-color: rgba(142, 132, 216, 0.36);
 }
+
+/* ==========================================================================
+   v2.5.2 — ANA SAYFA HIZLI ARA, GÜNCELSİNİZ PİLİ & GÖRSEL SADELEŞTİRME
+   ========================================================================== */
+
+/* Ana sayfadaki Hızlı Ara çubuğunu belirgin, dengeli ve uzun yap */
+html.desktop-app #homeCmdTriggerBtn {
+  min-width: 280px;
+  width: min(370px, 100%);
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  justify-content: space-between;
+  gap: 12px;
+  background-color: var(--surface);
+  border: 1.5px solid var(--border);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.045);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+
+html.desktop-app #homeCmdTriggerBtn:hover {
+  border-color: var(--accent);
+  background-color: var(--surface);
+  color: var(--text);
+  box-shadow: 0 0 0 3px var(--accent-soft), 0 6px 18px rgba(142, 132, 216, 0.14);
+  transform: translateY(-1px);
+}
+
+html.desktop-app #homeCmdTriggerBtn kbd {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  margin-left: auto;
+}
+
+@media (max-width: 768px) {
+  html.desktop-app #homeCmdTriggerBtn {
+    min-width: 0;
+    width: 100%;
+  }
+}
+
+html.desktop-mini #homeCmdTriggerBtn {
+  min-width: 0;
+  width: 100%;
+}
+
+/* Alt bar: Güncelsiniz durumu */
+.sb-update-btn.is-up-to-date {
+  background-color: var(--secondary-soft);
+  color: var(--secondary);
+  border-color: rgba(136, 181, 158, 0.42);
+  font-weight: 700;
+  padding: 2px 11px;
+}
+
+.sb-update-btn.is-up-to-date:hover:not(:disabled) {
+  background-color: var(--accent-soft);
+  color: var(--accent);
+  border-color: rgba(142, 132, 216, 0.42);
+}
+
+/* Üst başlık çubuğu sadeleştirilmiş merkez düzeni */
+.tb-next-event {
+  max-width: 320px;
+  padding: 0 12px;
+}
+
+/* Kartlar arası daha temiz görsel nefes alma alanı */
+html.desktop-app .settings-card {
+  border-radius: 14px;
+}
+
+html.desktop-app .aurora-statusbar {
+  padding: 0 14px;
+}

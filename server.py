@@ -63,7 +63,7 @@ DESKTOP_TOKEN = ""
 DESKTOP_WAKEUP_TOKEN = ""
 DESKTOP_WAKEUP_CALLBACK = None
 
-APP_VERSION = "2.5.1"
+APP_VERSION = "2.5.2"
 APP_NAME = "Aurora — Kişisel Planlama"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 NVIDIA_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
@@ -3220,6 +3220,20 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                     ".aurora-ambient-bar.is-loading{background:linear-gradient(90deg,var(--surface) 25%,var(--accent-soft) 50%,var(--surface) 75%);background-size:200% 100%;animation:auroraAmbientShimmer 1.6s ease-in-out infinite;}"
                     "html.desktop-sleeping .aurora-ambient-bar.is-loading,html.perf-lite .aurora-ambient-bar.is-loading{animation:none!important;}"
                     "button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid rgba(142,132,216,0.65);outline-offset:2px;}"
+                    ".ai-instr-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;flex-wrap:wrap;}"
+                    ".ai-instr-toolbar-left{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}"
+                    ".ai-optimize-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:9px;border:1px solid rgba(142,132,216,0.48);background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:700;cursor:pointer;transition:background-color .14s ease,border-color .14s ease,color .14s ease,transform .1s ease;}"
+                    ".ai-optimize-btn:hover:not(:disabled){background:var(--accent);color:#fff;border-color:var(--accent);}"
+                    "[data-theme='dark'] .ai-optimize-btn:hover:not(:disabled){color:#1A1B22;}"
+                    ".ai-optimize-btn:disabled{opacity:.65;cursor:default;}"
+                    ".ai-undo-btn{display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border-radius:9px;border:1px solid var(--border);background:var(--bg);color:var(--muted);font-size:11.5px;font-weight:600;cursor:pointer;}"
+                    ".ai-undo-btn:hover{border-color:var(--accent);color:var(--text);}"
+                    ".ai-save-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-radius:14px;background:var(--surface);border:1px solid var(--border);}"
+                    ".ai-save-bar-hint{font-size:12px;color:var(--muted);line-height:1.4;}"
+                    ".ai-inline-action-btn{padding:5px 10px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--muted);font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap;transition:border-color .14s ease,color .14s ease,background-color .14s ease;}"
+                    ".ai-inline-action-btn:hover:not(:disabled){border-color:var(--accent);color:var(--accent);background:var(--accent-soft);}"
+                    ".ai-inline-action-btn:disabled{opacity:.55;cursor:default;}"
+                    ".ai-row-controls{display:flex;align-items:center;gap:10px;flex-shrink:0;}"
                     if is_desktop
                     else ""
                 )
@@ -3300,6 +3314,8 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             return self._handle_ai_organize()
         if path == "/api/ai/polish":
             return self._handle_ai_polish()
+        if path == "/api/ai/optimize-prompt":
+            return self._handle_ai_optimize_prompt()
         if path == "/api/ai/test":
             return self._handle_ai_test()
         if path == "/api/desktop/wakeup":
@@ -4611,6 +4627,63 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             return self._send_json(200, {"ok": False, "error": str(e)})
         except Exception as e:
             return self._send_json(200, {"ok": False, "error": f"Düzenleme başarısız: {e}"})
+
+    def _handle_ai_optimize_prompt(self) -> None:
+        """Kullanıcının ham kişisel talimatını Prompt Engineering ilkeleriyle net, yapılı ve etkili hâle getirir."""
+        body = self._read_json_body()
+        if body is None or not isinstance(body, dict):
+            return self._send_json(400, {"error": "Geçersiz JSON gövdesi"})
+
+        raw_instr = str(body.get("instructions") or body.get("text") or "").strip()[:500]
+        tone = str(body.get("tone") or "balanced").strip().lower()
+        if not raw_instr:
+            return self._send_json(400, {"error": "Önce düzenlenecek kısa bir talimat yazmalısın."})
+
+        user_settings = get_user_settings_from_db()
+        api_key, model = get_nvidia_credentials(user_settings)
+        if not api_key:
+            return self._send_json(200, {"ok": False, "error": "Bu özellik için Ayarlar'dan API anahtarı eklemelisin."})
+
+        tone_label = {
+            "concise": "Kısa ve Net",
+            "motivating": "Motive Edici",
+            "formal": "Resmi",
+            "balanced": "Dengeli",
+        }.get(tone, "Dengeli")
+
+        system_prompt = (
+            "Sen uzman bir Prompt Engineer'sın (istem mühendisi). Görevin, bir kişisel takvim/planlama asistanı (Aurora) "
+            "için kullanıcının yazdığı ham kişisel talimatı, yapay zekânın her seferinde istisnasız ve yüksek doğrulukla "
+            "uygulayacağı net, açık, çelişkisiz ve güçlü bir Türkçe talimat metnine dönüştürmektir.\n"
+            "KURALLAR:\n"
+            "1. Kullanıcının belirttiği tüm tercihleri, üslup isteklerini, öncelik ve çalışma saatlerini EKSİKSİZ koru; kullanıcının söylemediği rastgele kurallar UYDURMA.\n"
+            "2. Belirsiz ifadeleri eyleme dökülebilir, net emir cümlelerine çevir (ör. 'kısa yaz' -> 'Yanıtları en fazla 2-3 cümlede, gereksiz giriş yapmadan doğrudan ver.').\n"
+            "3. Aurora'nın JSON çıktısını veya takvim işlevlerini bozacak kurallar ekleme.\n"
+            "4. Sonuç akıcı Türkçe, 1 paragraf veya kısa net cümleler hâlinde, EN FAZLA 460 karakter olsun.\n"
+            "5. YALNIZCA geçerli JSON döndür (ek açıklama veya markdown çiti yok):\n"
+            '{"optimized": "Düzenlenmiş güçlü talimat metni"}'
+        )
+
+        user_content = json.dumps({
+            "rawInstructions": raw_instr,
+            "selectedTone": tone_label,
+        }, ensure_ascii=False)
+
+        try:
+            ai_res = call_nvidia_chat(
+                api_key, model, system_prompt, user_content,
+                timeout=35, max_tokens=700, temperature=0.2, priority="interactive",
+            )
+            optimized = str(ai_res.get("optimized") or "").strip()[:500]
+            if not optimized:
+                return self._send_json(200, {"ok": False, "error": "Talimat düzenlenemedi, lütfen tekrar dene."})
+            if not user_settings.get("aiKeyVerified"):
+                save_vault_secrets({"verifiedKeyHash": _key_hash(api_key)})
+            return self._send_json(200, {"ok": True, "optimized": optimized})
+        except RateLimitError as e:
+            return self._send_json(200, {"ok": False, "error": str(e)})
+        except Exception as e:
+            return self._send_json(200, {"ok": False, "error": f"Talimat düzenlenemedi: {e}"})
 
     def _handle_ai_test(self) -> None:
         body = self._read_json_body()

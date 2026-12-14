@@ -20,8 +20,10 @@
   let _apiReady = false;
   let _isSleeping = false;
   let _deferredUpdateInfo = null;
+  let _updateUpToDate = false;
+  let _pointerMovedAfterReveal = false;
   let _status = {
-    version: "2.5.1",
+    version: "2.5.2",
     githubRepo: "kurucaberk/aurora",
     isFrozen: false,
     alwaysOnTop: false,
@@ -156,9 +158,17 @@
     const isLite = document.documentElement.classList.contains("perf-lite");
     const sbEco = document.getElementById("sbEcoBtn");
     if (sbEco) {
-      sbEco.textContent = mode === "full" ? "✦ Tam Görsel" : isLite ? "⚡ Eco Modu" : "✦ Otomatik";
+      sbEco.textContent = mode === "full"
+        ? "✨ Efektler: Tam"
+        : isLite
+          ? "⚡ Efektler: Tasarruf"
+          : "✨ Efektler: Dengeli";
       sbEco.classList.toggle("is-eco", isLite);
-      sbEco.title = `Performans Modu: ${mode === "auto" ? "Otomatik (Açıkken Çalışır)" : mode === "full" ? "Tam Görsel (Her Zaman)" : "Tasarruf (Eco)"} — Değiştirmek için tıkla`;
+      sbEco.title = mode === "full"
+        ? "Görsel efektler arka planda da tam kalitede çalışır — Değiştirmek için tıkla"
+        : isLite
+          ? "Düşük CPU tüketimi için görsel efektler azaltıldı — Değiştirmek için tıkla"
+          : "Görsel efektler pencere açıkken çalışır, arka planda durur — Değiştirmek için tıkla";
     }
     const sel = document.getElementById("desktopPerfModeSelect");
     if (sel) sel.value = mode;
@@ -270,7 +280,7 @@
           <img src="aurora-logo.png" alt="Aurora" class="tb-logo" draggable="false" />
           <div class="tb-brand-text" data-win-drag="1">
             <span class="tb-app-name">Aurora</span>
-            <span class="tb-app-ver" id="tbAppVersion">v2.5.1</span>
+            <span class="tb-app-ver" id="tbAppVersion">v2.5.2</span>
           </div>
         </div>
         <div class="tb-nav-history">
@@ -284,14 +294,6 @@
       </div>
 
       <div class="tb-center" id="tbDragCenter" data-win-drag="1">
-        <button type="button" class="tb-spotlight-btn" id="tbSpotlightBtn" tabindex="-1" title="Hızlı Ara veya Komut Çalıştır (Ctrl+K)">
-          <span class="tb-spotlight-left">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-            <span>Ara veya komut çalıştır...</span>
-          </span>
-          <kbd>Ctrl+K</kbd>
-        </button>
-
         <button type="button" class="tb-next-event is-hidden" id="tbNextEventBtn" tabindex="-1" title="Sıradaki kaydı Takvim'de aç">
           <span class="tb-next-dot"></span>
           <span class="tb-next-text" id="tbNextEventText"></span>
@@ -361,9 +363,6 @@
 
     document.getElementById("tbBackBtn")?.addEventListener("click", () => ViewHistory.back());
     document.getElementById("tbForwardBtn")?.addEventListener("click", () => ViewHistory.forward());
-    document.getElementById("tbSpotlightBtn")?.addEventListener("click", () => {
-      if (typeof CommandPalette !== "undefined") CommandPalette.open();
-    });
 
     document.getElementById("tbMinBtn")?.addEventListener("click", () => getApi()?.minimize());
     document.getElementById("tbMaxBtn")?.addEventListener("click", () => getApi()?.toggle_maximize());
@@ -538,8 +537,7 @@
       </div>
 
       <div class="sb-group sb-right">
-        <button type="button" class="sb-item sb-hide-narrow" id="sbClipBtn" title="Akıllı Pano Takipçisini aç/kapat">📋 Pano: Açık</button>
-        <button type="button" class="sb-item" id="sbEcoBtn" title="Düşük kaynak (Eco) / Tam Görsel modu değiştir">✦ Tam Görsel</button>
+        <button type="button" class="sb-item" id="sbEcoBtn" title="Görsel efekt profilini değiştir">✨ Efektler: Dengeli</button>
       </div>
     `;
     document.body.appendChild(bar);
@@ -551,24 +549,16 @@
       if (typeof Router !== "undefined") Router.navigate("home");
     });
 
-    document.getElementById("sbClipBtn")?.addEventListener("click", async () => {
-      const api = getApi();
-      if (!api) return;
-      const next = !_status.clipboardWatch;
-      const res = await api.set_desktop_pref("clipboardWatch", next);
-      if (res && res.ok) {
-        _status.clipboardWatch = res.value;
-        updateStatusBar();
-        const sw = document.getElementById("desktopPrefClip");
-        if (sw) sw.checked = _status.clipboardWatch;
-        showToast(_status.clipboardWatch ? "Akıllı pano takibi açıldı" : "Akıllı pano takibi kapatıldı");
-      }
-    });
-
     document.getElementById("sbEcoBtn")?.addEventListener("click", () => {
-      const currentlyLite = document.documentElement.classList.contains("perf-lite");
-      applyPerfMode(currentlyLite ? "full" : "lite");
-      showToast(currentlyLite ? "Tam görsel moda geçildi" : "Düşük kaynak (Eco) modu açıldı ⚡");
+      const cur = getPerfModePref();
+      const next = cur === "auto" ? "lite" : cur === "lite" ? "full" : "auto";
+      applyPerfMode(next);
+      const labels = {
+        auto: "Efektler: Dengeli (pencere açıkken çalışır) ✨",
+        lite: "Efektler: Tasarruf modu (düşük CPU) ⚡",
+        full: "Efektler: Tam görünüm (her zaman açık) ✨",
+      };
+      showToast(labels[next]);
     });
 
     const sbUpdBtn = document.getElementById("sbCheckUpdateBtn");
@@ -580,7 +570,9 @@
       const api = getApi();
       if (!api || typeof api.check_for_updates !== "function") return;
       if (sbUpdBtn.disabled) return;
+      _updateUpToDate = false;
       sbUpdBtn.disabled = true;
+      sbUpdBtn.classList.remove("is-up-to-date", "is-update-available");
       sbUpdBtn.innerHTML = `<span class="inline-spinner"></span>Denetleniyor...`;
       try {
         const info = await api.check_for_updates("");
@@ -590,9 +582,11 @@
           return;
         }
         if (info.hasUpdate && info.downloadUrl) {
+          _updateUpToDate = false;
           setDeferredUpdateBadge(info);
           showStartupUpdatePopup(info);
         } else {
+          _updateUpToDate = true;
           setDeferredUpdateBadge(null);
           showToast(`✓ Güncelsiniz (v${info.currentVersion || _status.version})`);
         }
@@ -611,10 +605,16 @@
     if (!btn || btn.disabled) return;
     if (_deferredUpdateInfo && _deferredUpdateInfo.hasUpdate && _deferredUpdateInfo.downloadUrl) {
       btn.classList.add("is-update-available");
+      btn.classList.remove("is-up-to-date");
       btn.innerHTML = `<span class="sb-upd-dot" aria-hidden="true"></span><span>✨ Yeni Güncelleme Var</span>`;
       btn.title = `Aurora v${_deferredUpdateInfo.latestVersion} hazır — İndirmek için tıkla`;
-    } else {
+    } else if (_updateUpToDate) {
       btn.classList.remove("is-update-available");
+      btn.classList.add("is-up-to-date");
+      btn.innerHTML = `✓ Güncelsiniz`;
+      btn.title = `Aurora v${_status.version} güncel — Tekrar denetlemek için tıkla`;
+    } else {
+      btn.classList.remove("is-update-available", "is-up-to-date");
       btn.innerHTML = `🔄 Güncelleştirmeleri Denetle`;
       btn.title = "Yeni Aurora sürümünü kontrol et";
     }
@@ -623,9 +623,16 @@
   function setDeferredUpdateBadge(info) {
     if (info && info.ok && info.hasUpdate && info.downloadUrl) {
       _deferredUpdateInfo = info;
+      _updateUpToDate = false;
     } else {
       _deferredUpdateInfo = null;
     }
+    syncDeferredUpdateButton();
+  }
+
+  function setUpToDate() {
+    _deferredUpdateInfo = null;
+    _updateUpToDate = true;
     syncDeferredUpdateButton();
   }
 
@@ -636,12 +643,6 @@
       const done = todayItems.filter((i) => i.completed).length;
       const todayBtn = document.getElementById("sbTodayBtn");
       if (todayBtn) todayBtn.textContent = `Bugün: ${done}/${todayItems.length}`;
-    }
-
-    const clipBtn = document.getElementById("sbClipBtn");
-    if (clipBtn) {
-      clipBtn.textContent = _status.clipboardWatch ? "📋 Pano: Açık" : "📋 Pano: Kapalı";
-      clipBtn.classList.toggle("is-active", _status.clipboardWatch);
     }
 
     syncEcoUi();
@@ -2022,8 +2023,8 @@
 
         <label class="desktop-toggle-row">
           <span class="desktop-toggle-info">
-            <strong>Akıllı Pano Takipçisi</strong>
-            <small>Kopyaladığın metinlerde tarih/saat veya toplantı linki yakalayınca takvim veya çekmece önerir.</small>
+            <strong>Kopyalanan Tarih ve Linkleri Yakala</strong>
+            <small>Ctrl+C ile kopyaladığın metinlerde tarih, saat veya toplantı linki fark edince tek tıkla ekleme şeridi açar (Windows Pano ayarından bağımsızdır).</small>
           </span>
           <span class="desktop-switch">
             <input type="checkbox" id="desktopPrefClip" />
@@ -2077,13 +2078,13 @@
 
         <div class="desktop-toggle-row">
           <span class="desktop-toggle-info">
-            <strong>Görsel Performans Profili</strong>
-            <small>Tam Görsel: arka planda da kar ve ışıklar çalışır • Otomatik: yalnızca uygulama açıkken çalışır.</small>
+            <strong>Görsel Efekt Profili</strong>
+            <small>Dengeli: yalnızca uygulama açıkken çalışır • Tasarruf: düşük CPU • Tam: arka planda da çalışır.</small>
           </span>
-          <select id="desktopPerfModeSelect" class="field-input" style="width:155px;padding:6px 28px 6px 10px;font-size:12.5px;">
-            <option value="auto">Otomatik (GPU)</option>
-            <option value="lite">Tasarruf (Eco)</option>
-            <option value="full">Tam Görsel</option>
+          <select id="desktopPerfModeSelect" class="field-input" style="width:168px;padding:6px 28px 6px 10px;font-size:12.5px;">
+            <option value="auto">Dengeli (Önerilen)</option>
+            <option value="lite">Tasarruf (Düşük CPU)</option>
+            <option value="full">Tam Efekt</option>
           </select>
         </div>
       </div>
@@ -2307,9 +2308,7 @@
     });
     window.addEventListener("focus", () => {
       setSleepState(false);
-      if (document.activeElement && document.activeElement.id === "tbSpotlightBtn") {
-        document.activeElement.blur();
-      }
+      clearStuckNavTitles();
     });
     document.addEventListener("visibilitychange", () => {
       if (getPerfModePref() === "full") setSleepState(false);
@@ -2369,6 +2368,7 @@
     openDrawerItem,
     receiveCapturedScreen,
     showUpdatePopup: (info) => showStartupUpdatePopup(info),
+    setUpToDate,
     onSmartClipboard,
     syncPinState,
     syncMiniState,
@@ -2377,9 +2377,63 @@
     setSleepState,
   };
 
+  function clearStuckNavTitles() {
+    document.querySelectorAll(".sidebar .nav-item").forEach((el) => {
+      const t = el.getAttribute("title");
+      if (t) {
+        if (!el.dataset.auroraTip) el.dataset.auroraTip = t;
+        el.removeAttribute("title");
+      }
+    });
+  }
+
+  function guardNativeTooltips() {
+    clearStuckNavTitles();
+    const sidebar = document.querySelector(".sidebar");
+    if (!sidebar || sidebar.dataset.tipGuarded === "1") return;
+    sidebar.dataset.tipGuarded = "1";
+
+    const hideAll = () => clearStuckNavTitles();
+    window.addEventListener("blur", hideAll);
+    sidebar.addEventListener("pointerdown", hideAll, true);
+    sidebar.addEventListener("click", hideAll, true);
+
+    sidebar.addEventListener(
+      "pointerenter",
+      (e) => {
+        const item = e.target.closest && e.target.closest(".nav-item");
+        if (!item) return;
+        const t = item.getAttribute("title");
+        if (t && !item.dataset.auroraTip) {
+          item.dataset.auroraTip = t;
+        }
+        if (!_pointerMovedAfterReveal) {
+          item.removeAttribute("title");
+          return;
+        }
+        if (item.dataset.auroraTip) {
+          item.setAttribute("title", item.dataset.auroraTip);
+        }
+      },
+      true
+    );
+
+    sidebar.addEventListener(
+      "pointerleave",
+      (e) => {
+        const item = e.target.closest && e.target.closest(".nav-item");
+        if (item) item.removeAttribute("title");
+      },
+      true
+    );
+  }
+
   function revealWindowPainted() {
+    clearStuckNavTitles();
+    _pointerMovedAfterReveal = false;
     requestAnimationFrame(() => {
       document.documentElement.classList.remove("aurora-booting");
+      clearStuckNavTitles();
       if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === "function") {
         document.activeElement.blur();
       }
@@ -2388,6 +2442,13 @@
         if (api && typeof api.notify_app_ready === "function") {
           api.notify_app_ready();
         }
+        setTimeout(() => {
+          const onFirstRealMove = () => {
+            _pointerMovedAfterReveal = true;
+            window.removeEventListener("pointermove", onFirstRealMove, true);
+          };
+          window.addEventListener("pointermove", onFirstRealMove, { capture: true, passive: true });
+        }, 420);
       });
     });
   }
@@ -2524,6 +2585,7 @@
     safeStep("ViewHistory", () => ViewHistory.hookRouter());
     safeStep("NextEventPill", updateNextEventPill);
     safeStep("StatusUpdate", updateStatusBar);
+    safeStep("TooltipGuard", guardNativeTooltips);
     safeStep("HoverShortcuts", () => {
       const qp = document.getElementById("quickPlanInput");
       if (qp && !qp.title) qp.title = "Hızlı Plan Ekle (Ctrl+Alt+N)";

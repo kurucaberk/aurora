@@ -42,7 +42,7 @@
   const SVG_PULSE = `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>`;
 
   let _status = {
-    version: "2.7.1",
+    version: "2.7.2",
     githubRepo: "kurucaberk/aurora",
     isFrozen: false,
     alwaysOnTop: false,
@@ -299,7 +299,7 @@
           <img src="aurora-logo.png" alt="Aurora" class="tb-logo" draggable="false" />
           <div class="tb-brand-text" data-win-drag="1">
             <span class="tb-app-name">Aurora</span>
-            <span class="tb-app-ver" id="tbAppVersion">v2.7.1</span>
+            <span class="tb-app-ver" id="tbAppVersion">v2.7.2</span>
           </div>
         </div>
         <div class="tb-nav-history">
@@ -2535,7 +2535,6 @@
 
     const pubDateTr = formatUpdateDateTr(info);
     const cleanedNotes = cleanUpdateNotes(info.notes);
-    const sizeBadge = info.assetSizeMb ? ` • ${info.assetSizeMb} MB` : "";
 
     const backdrop = document.createElement("div");
     backdrop.id = "auroraUpdateModalBackdrop";
@@ -2549,7 +2548,7 @@
           </div>
           <button type="button" class="icon-action-btn" id="updModalCloseBtn" aria-label="Kapat">${SVG_CLOSE}</button>
         </div>
-        <p class="upd-modal-meta">Mevcut sürüm: v${esc(info.currentVersion)}${pubDateTr ? " • " + esc(pubDateTr) : ""}${sizeBadge}</p>
+        <p class="upd-modal-meta">Mevcut sürüm: v${esc(info.currentVersion)}${pubDateTr ? " • " + esc(pubDateTr) : ""}</p>
         ${cleanedNotes ? `<div class="desktop-update-notes">${esc(cleanedNotes)}</div>` : `<p class="upd-modal-desc">Yeni iyileştirmeler ve hata düzeltmeleri güvenle indirilecek.</p>`}
         <div class="upd-modal-actions">
           <button type="button" class="btn-soft" id="updModalLaterBtn">Daha Sonra</button>

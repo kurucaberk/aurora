@@ -834,12 +834,45 @@ class DataStoreClass {
     return this._writeChain;
   }
 
+  syncExamPriorityFromItem(item) {
+    if (!item || item.completed || !(Number(item.priority) > 0)) return;
+    const settings = this.getUserSettings();
+    const roleCfg = settings?.roleConfig;
+    if (!roleCfg || !Array.isArray(roleCfg.exams) || !roleCfg.exams.length) return;
+
+    const itemText = DateTimeParser.normalize(`${item.title || ""} ${item.content || ""}`);
+    const itemWords = itemText.split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+    if (!itemWords.length) return;
+
+    let changed = false;
+    const nextExams = roleCfg.exams.map((ex) => {
+      if (!ex || typeof ex !== "object") return ex;
+      if ((Number(ex.priority) || 0) > 0 || ex.priorityManual) return ex;
+      const courseWords = DateTimeParser.normalize(ex.course || "")
+        .split(/[^a-z0-9]+/)
+        .filter((w) => w.length >= 3);
+      if (!courseWords.length) return ex;
+      const matched = courseWords.some((cw) => {
+        const stem = cw.length >= 5 ? cw.slice(0, 5) : cw;
+        return itemWords.some((iw) => iw.startsWith(stem) || cw.startsWith(iw.slice(0, 5)));
+      });
+      if (!matched) return ex;
+      changed = true;
+      return { ...ex, priority: Number(item.priority) };
+    });
+
+    if (changed) {
+      this.updateUserSettings({ roleConfig: { ...roleCfg, exams: nextExams } });
+    }
+  }
+
   createItem(payload) {
     const item = this._normalize({ ...payload, updatedAt: new Date().toISOString() });
     this.state.items.unshift(item);
     this._save();
     this._enqueueWrite(() => this._apiRequest("/api/items", "POST", item));
     this._notify("items");
+    this.syncExamPriorityFromItem(item);
     return item;
   }
 
@@ -856,6 +889,7 @@ class DataStoreClass {
     this._save();
     this._enqueueWrite(() => this._apiRequest(`/api/items/${encodeURIComponent(id)}`, "PUT", updated));
     this._notify("items");
+    this.syncExamPriorityFromItem(updated);
     return updated;
   }
 
@@ -2427,6 +2461,7 @@ const CalendarView = {
   _editingOriginalDate: "",
   _editingOriginalTime: "",
   viewMode: "month", // "month" | "timeline"
+  _gridDirty: true,
   _lastScheduleData: null,
   _scheduleReqId: 0,
   _timelineScrollTop: null,
@@ -2822,7 +2857,7 @@ const CalendarView = {
       top.appendChild(numGroup);
 
       const hasActiveCriticalItem = dayItems.some((it) => !it.completed && (Number(it.priority) || 0) === 3);
-      const hasCriticalExam = Boolean(calExam && ((Number(calExam.priority) || 0) === 3 || calExam.type === "Final"));
+      const hasCriticalExam = Boolean(calExam && (Number(calExam.priority) || 0) === 3);
       if ((hasActiveCriticalItem || hasCriticalExam) && str >= today) {
         cell.classList.add("has-critical");
       }
@@ -2885,11 +2920,13 @@ const CalendarView = {
         // Render exam and critical pills first
         let shownSpecial = 0;
         if (calExam) {
-          const exPrio = Number(calExam.priority) || (calExam.type === "Final" ? 3 : 2);
+          const exPrio = Number(calExam.priority) || 0;
           const exPill = document.createElement("span");
-          exPill.className = `cal-pill cal-pill-exam${exPrio === 3 ? " is-prio-3" : ""}`;
-          exPill.title = `${calExam.type}: ${calExam.course}`;
-          exPill.innerHTML = `<span class="cal-pill-prio-dot prio-${exPrio}" aria-hidden="true"></span><span class="cal-pill-label">${escapeHtml(calExam.type || "Sınav")}: ${escapeHtml(calExam.course)}</span>`;
+          exPill.className = `cal-pill cal-pill-exam${exPrio > 0 ? ` is-prio-${exPrio}` : ""}`;
+          const exPrioTxt = exPrio === 3 ? " • Kritik" : exPrio === 2 ? " • Orta" : exPrio === 1 ? " • Düşük" : "";
+          exPill.title = `${calExam.type}: ${calExam.course}${exPrioTxt}`;
+          const dotHtml = exPrio > 0 ? `<span class="cal-pill-prio-dot prio-${exPrio}" aria-hidden="true"></span>` : "";
+          exPill.innerHTML = `${dotHtml}<span class="cal-pill-label">${escapeHtml(calExam.type || "Sınav")}: ${escapeHtml(calExam.course)}</span>`;
           wrap.appendChild(exPill);
           shownSpecial += 1;
         }
@@ -3049,7 +3086,9 @@ const CalendarView = {
         return this.selectedDate >= s && this.selectedDate <= e;
       });
       if (ex) {
-        examBannerHtml = `<div class="cal-exam-banner"><span class="card-dot dot-accent"></span><strong>Sınav:</strong> ${escapeHtml(ex.type)} — ${escapeHtml(ex.course)}${ex.time ? ` • ${escapeHtml(ex.time)}` : ""}</div>`;
+        const exPrio = Number(ex.priority) || 0;
+        const exBadge = exPrio > 0 ? renderPriorityBadge(exPrio) : "";
+        examBannerHtml = `<div class="cal-exam-banner${exPrio === 3 ? " is-critical-banner" : ""}"><span class="card-dot ${exPrio === 3 ? "dot-danger" : "dot-accent"}"></span><span class="cal-banner-text"><strong>Sınav:</strong> ${escapeHtml(ex.type)} — ${escapeHtml(ex.course)}${ex.time ? ` • ${escapeHtml(ex.time)}` : ""}</span>${exBadge}</div>`;
       }
     }
 
@@ -3057,7 +3096,8 @@ const CalendarView = {
     if (calRole === "employee" && calConfig.shiftMode === "shift") {
       const so = Array.isArray(calConfig.shiftOffDates) ? calConfig.shiftOffDates.find((x) => x.date === this.selectedDate) : null;
       if (so) {
-        shiftBannerHtml = `<div class="cal-shift-banner"><span class="card-dot dot-secondary"></span><strong>Vardiya:</strong> ${escapeHtml(so.label || (so.type === "work" ? "Çalışma Günü" : "Vardiya İzni"))}</div>`;
+        const soPrio = Number(so.priority) || 0;
+        shiftBannerHtml = `<div class="cal-shift-banner"><span class="card-dot dot-secondary"></span><span class="cal-banner-text"><strong>Vardiya:</strong> ${escapeHtml(so.label || (so.type === "work" ? "Çalışma Günü" : "Vardiya İzni"))}</span>${soPrio > 0 ? renderPriorityBadge(soPrio) : ""}</div>`;
       } else if (Array.isArray(calConfig.leaveDates)) {
         const lv = calConfig.leaveDates.find((l) => {
           const s = l.startDate || l.date;
@@ -3065,7 +3105,8 @@ const CalendarView = {
           return this.selectedDate >= s && this.selectedDate <= e;
         });
         if (lv) {
-          shiftBannerHtml = `<div class="cal-shift-banner"><span class="card-dot dot-secondary"></span><strong>Planlı İzin:</strong> ${escapeHtml(lv.title)}</div>`;
+          const lvPrio = Number(lv.priority) || 0;
+          shiftBannerHtml = `<div class="cal-shift-banner"><span class="card-dot dot-secondary"></span><span class="cal-banner-text"><strong>Planlı İzin:</strong> ${escapeHtml(lv.title)}</span>${lvPrio > 0 ? renderPriorityBadge(lvPrio) : ""}</div>`;
         }
       }
     }
@@ -3218,7 +3259,7 @@ const CalendarView = {
           title: `${ex.type || "Sınav"}: ${ex.course || ""}`.trim(),
           date: targetDate,
           time: ex.time || "",
-          priority: Number(ex.priority) || 3,
+          priority: Number(ex.priority) || 0,
           item: null,
         });
       });
@@ -3321,8 +3362,20 @@ const CalendarView = {
             b.classList.toggle("is-active", act);
             b.setAttribute("aria-selected", String(act));
           });
-          this.syncCalendarModeUi();
-          if (m === "timeline") this.refreshSmartSchedule();
+          if (m === "timeline") {
+            const localSched = this.computeLocalDaySchedule(this.selectedDate);
+            this._lastScheduleData = localSched;
+            this.syncCalendarModeUi();
+            this.renderTimeline(localSched);
+            this.renderConflictBanner(localSched);
+            this.refreshSmartSchedule();
+          } else {
+            this.syncCalendarModeUi();
+            if (this._gridDirty) {
+              this.renderGrid();
+              this._gridDirty = false;
+            }
+          }
         });
       });
     }
@@ -3459,7 +3512,223 @@ const CalendarView = {
     if (typeof AmbientAiManager !== "undefined") AmbientAiManager.renderCalendarBar();
   },
 
-  async refreshSmartSchedule() {
+  computeLocalDaySchedule(dateStr) {
+    const dNorm = dateStr || DateUtils.toLocalDateStr();
+    const dayItems = DataStore.getItemsByDate(dNorm);
+    const now = new Date();
+    const todayStr = DateUtils.toLocalDateStr(now);
+    const isPastDay = dNorm < todayStr;
+    const isToday = dNorm === todayStr;
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+
+    const toMin = (t) => {
+      if (!t || !/^\d{2}:\d{2}$/.test(t)) return null;
+      const [h, m] = t.split(":").map(Number);
+      return h * 60 + m;
+    };
+    const fmtMin = (m) => {
+      const c = Math.max(0, Math.min(23 * 60 + 59, Math.round(m)));
+      return `${DateUtils.pad(Math.floor(c / 60))}:${DateUtils.pad(c % 60)}`;
+    };
+
+    const timedBlocks = [];
+    const allDayItems = [];
+    dayItems.forEach((it) => {
+      const sm = toMin(it.time);
+      if (sm === null) {
+        allDayItems.push(it);
+        return;
+      }
+      const dur = Math.max(15, Math.min(960, Number(it.durationMin) || 60));
+      const em = Math.min(24 * 60, sm + dur);
+      timedBlocks.push({
+        id: it.id,
+        title: it.title,
+        shortLabel: it.shortLabel || "",
+        type: it.type || "event",
+        date: dNorm,
+        time: fmtMin(sm),
+        endTime: fmtMin(em),
+        startMin: sm,
+        endMin: em,
+        durationMin: dur,
+        priority: Number(it.priority) || 0,
+        completed: Boolean(it.completed),
+        tags: Array.isArray(it.tags) ? it.tags : [],
+        conflict: false,
+        duplicate: false,
+      });
+    });
+
+    timedBlocks.sort((a, b) => (a.startMin - b.startMin) || (b.priority - a.priority) || a.title.localeCompare(b.title));
+
+    const activeBlocks = timedBlocks.filter((b) => !b.completed);
+    const conflicts = [];
+    const duplicates = [];
+    for (let i = 0; i < activeBlocks.length; i++) {
+      for (let j = i + 1; j < activeBlocks.length; j++) {
+        const a = activeBlocks[i];
+        const b = activeBlocks[j];
+        if (a.startMin < b.endMin && b.startMin < a.endMin) {
+          const sameName = DateTimeParser.normalize(a.title) === DateTimeParser.normalize(b.title);
+          if (sameName && Math.abs(a.startMin - b.startMin) <= 30) {
+            a.duplicate = true;
+            b.duplicate = true;
+            duplicates.push({ aId: a.id, bId: b.id, aTitle: a.title, bTitle: b.title, time: a.time });
+          } else {
+            a.conflict = true;
+            b.conflict = true;
+            conflicts.push({
+              aId: a.id, bId: b.id, aTitle: a.title, bTitle: b.title,
+              aTime: a.time, bTime: b.time,
+              overlapStart: fmtMin(Math.max(a.startMin, b.startMin)),
+              overlapEnd: fmtMin(Math.min(a.endMin, b.endMin)),
+            });
+          }
+        }
+      }
+    }
+
+    const clientCtx = this.getClientDayContext(dNorm);
+    const examBusy = clientCtx.exams;
+    const shiftBusy = clientCtx.shifts;
+    const leaveBusy = clientCtx.leaves;
+    const activeAllDay = allDayItems.filter((it) => !it.completed);
+
+    const freeSlots = [];
+    if (!isPastDay) {
+      let dayStart = 0;
+      const dayEnd = 24 * 60;
+      if (isToday) {
+        dayStart = Math.min(dayEnd, Math.ceil((nowMin + 15) / 15) * 15);
+      }
+      const busy = activeBlocks.map((b) => [b.startMin, b.endMin]).sort((x, y) => x[0] - y[0]);
+      const merged = [];
+      busy.forEach(([s, e]) => {
+        if (!merged.length || s > merged[merged.length - 1][1]) merged.push([s, e]);
+        else merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], e);
+      });
+      let cursor = dayStart;
+      merged.forEach(([s, e]) => {
+        if (s > cursor && (s - cursor) >= 30) {
+          freeSlots.push({ startMin: cursor, endMin: Math.min(s, dayEnd), start: fmtMin(cursor), end: fmtMin(Math.min(s, dayEnd)), durationMin: Math.min(s, dayEnd) - cursor });
+        }
+        if (e > cursor) cursor = e;
+      });
+      if (cursor < dayEnd && (dayEnd - cursor) >= 30) {
+        freeSlots.push({ startMin: cursor, endMin: dayEnd, start: fmtMin(cursor), end: fmtMin(dayEnd), durationMin: dayEnd - cursor });
+      }
+    }
+
+    const fixedHolidays = {
+      "01-01": "Yılbaşı",
+      "04-23": "23 Nisan Ulusal Egemenlik ve Çocuk Bayramı",
+      "05-01": "Emek ve Dayanışma Günü",
+      "05-19": "19 Mayıs Atatürk'ü Anma, Gençlik ve Spor Bayramı",
+      "07-15": "Demokrasi ve Millî Birlik Günü",
+      "08-30": "30 Ağustos Zafer Bayramı",
+      "10-29": "29 Ekim Cumhuriyet Bayramı",
+    };
+    const mmDd = dNorm.slice(5, 10);
+    const restKeywords = ["tatil", "yilbasi", "bayram", "izin", "dinlen", "mola", "gezi", "seyahat", "dogum gun"];
+    const restAllDay = activeAllDay.find((it) => {
+      const f = DateTimeParser.normalize(it.title || "");
+      return restKeywords.some((k) => f.includes(k)) || (it.tags || []).some((t) => ["tatil", "dinlenme", "mola", "seyahat"].includes(t));
+    });
+    const holidayLabel = (clientCtx.holiday && clientCtx.holiday.name) || fixedHolidays[mmDd] || (restAllDay ? restAllDay.title : "");
+    const isNewYear = mmDd === "01-01" || DateTimeParser.normalize(holidayLabel).includes("yilbasi");
+
+    let dayInsight = "";
+    if (isPastDay) {
+      const doneCnt = timedBlocks.filter((b) => b.completed).length;
+      if (timedBlocks.length) {
+        dayInsight = doneCnt === timedBlocks.length
+          ? `Bu gündeki ${timedBlocks.length} planın tamamını halletmişsin, eline sağlık.`
+          : `Bu günde ${timedBlocks.length} plandan ${doneCnt} tanesi tamamlanmış görünüyor.`;
+      } else if (examBusy.length) {
+        const exLbl = examBusy.slice(0, 2).map((e) => `${e.type} (${e.course})`).join(", ");
+        dayInsight = `Bu günde ${exLbl} sınavın vardı.`;
+      } else if (holidayLabel) {
+        dayInsight = `${holidayLabel} günüydü.`;
+      } else {
+        dayInsight = "Bu geçmiş günde planlanmış bir şey görünmüyor.";
+      }
+    } else if (conflicts.length) {
+      const c0 = conflicts[0];
+      dayInsight = `${c0.overlapStart} civarında '${c0.aTitle}' ile '${c0.bTitle}' üst üste biniyor; istersen birini başka bir saate alalım.`;
+    } else if (duplicates.length) {
+      const d0 = duplicates[0];
+      dayInsight = `${d0.time} saatinde '${d0.aTitle}' iki kez görünüyor; fazlalığı silebilirsin.`;
+    } else if (examBusy.length) {
+      const exLbl = examBusy.slice(0, 2).map((e) => `${e.type} (${e.course})`).join(", ");
+      dayInsight = activeBlocks.length
+        ? `Bugün ${exLbl} yanında birkaç planın daha var; sınav öncesinde kendine sakin bir nefes payı bırak.`
+        : `Bugün ${exLbl} var; kendini yormadan kısa bir gözden geçirmenin ardından dinlenmen iyi gelir.`;
+    } else if (holidayLabel && !activeBlocks.length) {
+      dayInsight = isNewYear
+        ? "Yılbaşı tatili — bugün işleri bir kenara bırakıp yeni yıla keyifle dinlenerek başlayabilirsin."
+        : `${holidayLabel} — bugün kendini yormadan dinlenmenin ve günün tadını çıkarabilirsin.`;
+    } else if (holidayLabel && activeBlocks.length) {
+      dayInsight = `${holidayLabel} günü, yanında ${activeBlocks.length} planın var; araya bolca dinlenme zamanı bırakmayı unutma.`;
+    } else if (shiftBusy.length && !activeBlocks.length) {
+      dayInsight = `Bugün çalışma vardiyan var (${shiftBusy[0].label}); kişisel işlerini mesai dışına bırakman daha rahat olur.`;
+    } else if (leaveBusy.length && !activeBlocks.length) {
+      dayInsight = `Bugün izinlisin (${leaveBusy[0].title}); keyifle dinlenebilir ya da kendine vakit ayırabilirsin.`;
+    } else if (activeAllDay.length && !activeBlocks.length) {
+      dayInsight = activeAllDay.length === 1
+        ? `Bugün aklında tutman gereken '${activeAllDay[0].title}' var; günün geri kalanı şimdilik serbest.`
+        : `Bugün '${activeAllDay[0].title}' dahil ${activeAllDay.length} gün boyu hatırlatman var; saatlerin ise serbest.`;
+    } else if (!activeBlocks.length) {
+      if (isToday) {
+        const hNow = now.getHours();
+        if (hNow >= 22 || hNow < 5) dayInsight = "Günün sonuna geldik; artık dinlenip yarın için enerji toplayabilirsin.";
+        else if (hNow >= 18) dayInsight = "Akşamın geri kalanı tamamen sana ait; dinlenebilir ya da küçük bir işini aradan çıkarabilirsin.";
+        else dayInsight = "Bugün için planlanmış bir şey yok; günü dilediğin gibi sakin geçirebilirsin.";
+      } else {
+        dayInsight = "Bu gün şimdilik tamamen boş; dilediğin gibi şekillendirebilir ya da kendine ayırabilirsin.";
+      }
+    } else {
+      const upcoming = activeBlocks.filter((b) => !isToday || b.startMin >= nowMin);
+      if (upcoming.length) {
+        const nxt = upcoming[0];
+        const nxtH = Math.floor(nxt.startMin / 60);
+        const partWord = nxtH < 12 ? "Sabah" : (nxtH < 18 ? "Öğleden sonra" : "Akşam");
+        if (upcoming.length === 1) {
+          dayInsight = `${partWord} ${nxt.time}'te '${nxt.title}' var; günün geri kalanı oldukça sakin görünüyor.`;
+        } else if (upcoming.length <= 3) {
+          dayInsight = `Önünde ${nxt.time}'te '${nxt.title}' ile başlayan ${upcoming.length} plan var; tempon gayet dengeli.`;
+        } else {
+          dayInsight = `${nxt.time}'te '${nxt.title}' ile başlayan yoğun bir gün seni bekliyor; aralarda kısa molalar vermeyi unutma.`;
+        }
+      } else {
+        dayInsight = "Bugünkü planlarının vakti geçti; bitirdiklerini işaretleyip günü huzurla kapatabilirsin.";
+      }
+    }
+
+    return {
+      ok: true,
+      _local: true,
+      date: dNorm,
+      isPast: isPastDay,
+      blocks: timedBlocks,
+      allDayItems,
+      conflicts,
+      duplicates,
+      freeSlots,
+      examBusy,
+      shiftBusy,
+      leaveBusy,
+      dayInsight,
+    };
+  },
+
+  _scheduleSignature(data) {
+    if (!data) return "";
+    const bSig = (data.blocks || []).map((b) => `${b.id}:${b.time}:${b.durationMin}:${b.priority}:${b.completed ? 1 : 0}:${b.conflict ? 1 : 0}:${b.duplicate ? 1 : 0}`).join(",");
+    return `${data.date}|${bSig}|${(data.conflicts || []).length}|${(data.duplicates || []).length}|${data.dayInsight || ""}`;
+  },
+
+  async refreshSmartSchedule(forceRedraw = false) {
     const targetDate = this.selectedDate;
     const reqId = ++this._scheduleReqId;
     try {
@@ -3469,7 +3738,10 @@ const CalendarView = {
       if (!res.ok) return;
       const data = await res.json();
       if (!data || !data.ok || reqId !== this._scheduleReqId || targetDate !== this.selectedDate) return;
+      const prevSig = this._scheduleSignature(this._lastScheduleData);
+      const nextSig = this._scheduleSignature(data);
       this._lastScheduleData = data;
+      if (!forceRedraw && prevSig === nextSig) return;
       this.renderConflictBanner(data);
       if (this.viewMode === "timeline") {
         this.renderTimeline(data);
@@ -3552,7 +3824,7 @@ const CalendarView = {
             course: ex.course || "Sınav",
             type: ex.type || "Sınav",
             time: ex.time || "",
-            priority: Number(ex.priority) || 3,
+            priority: Number(ex.priority) || 0,
           });
         }
       });
@@ -4147,9 +4419,18 @@ const CalendarView = {
   render() {
     ViewScheduler.dirty.calendar = false;
     this.mountSmartControls();
+    const localSched = this.computeLocalDaySchedule(this.selectedDate);
+    this._lastScheduleData = localSched;
     this.syncCalendarModeUi();
-    this.renderGrid();
+    if (this.viewMode === "month") {
+      this.renderGrid();
+      this._gridDirty = false;
+    } else {
+      this._gridDirty = true;
+      this.renderTimeline(localSched);
+    }
     this.renderDetail();
+    this.renderConflictBanner(localSched);
     this.renderMobileUpcoming();
     this.refreshSmartSchedule();
   },
@@ -4325,9 +4606,17 @@ const SettingsView = {
               <span class="note-date-meta">${DateUtils.formatShortTurkish(ex.startDate)}${ex.endDate && ex.endDate !== ex.startDate ? " – " + DateUtils.formatShortTurkish(ex.endDate) : ""}</span>
               ${(ex.priority || 0) > 0 ? renderPriorityBadge(ex.priority) : ""}
             </div>
-            <button type="button" class="icon-action-btn is-danger delete-exam-btn" data-exam-id="${escapeHtml(ex.id)}" title="Sınavı Sil" aria-label="Sil">
+            <div class="role-sub-item-actions">
+              <select class="field-input role-exam-prio-select" data-exam-prio-id="${escapeHtml(ex.id)}" aria-label="Sınav önem derecesi" title="Önem derecesini değiştir">
+                <option value="0" ${(Number(ex.priority) || 0) === 0 ? "selected" : ""}>Önem Yok</option>
+                <option value="1" ${Number(ex.priority) === 1 ? "selected" : ""}>Düşük</option>
+                <option value="2" ${Number(ex.priority) === 2 ? "selected" : ""}>Orta</option>
+                <option value="3" ${Number(ex.priority) === 3 ? "selected" : ""}>Kritik</option>
+              </select>
+              <button type="button" class="icon-action-btn is-danger delete-exam-btn" data-exam-id="${escapeHtml(ex.id)}" title="Sınavı Sil" aria-label="Sil">
               ${ICON_DELETE}
             </button>
+            </div>
           </div>
         `).join("")}
       </div>
@@ -4353,6 +4642,16 @@ const SettingsView = {
       }];
       DataStore.updateUserSettings({ roleConfig: { ...roleConfig, exams: newExams } });
       Toast.show(`${type} takvime eklendi`);
+    });
+
+    container.querySelectorAll(".role-exam-prio-select").forEach((sel) => {
+      sel.addEventListener("change", () => {
+        const id = sel.dataset.examPrioId;
+        const newPrio = parseInt(sel.value || "0", 10) || 0;
+        const newExams = exams.map((x) => (x.id === id ? { ...x, priority: newPrio, priorityManual: newPrio === 0 } : x));
+        DataStore.updateUserSettings({ roleConfig: { ...roleConfig, exams: newExams } });
+        Toast.show("Sınav önem derecesi güncellendi");
+      });
     });
 
     container.querySelectorAll(".delete-exam-btn").forEach((btn) => {
@@ -6008,31 +6307,59 @@ const AmbientAiManager = {
       if (bar) bar.remove();
       return;
     }
+    const isAi = typeof opts.isAiStyle === "boolean" ? opts.isAiStyle : (this.mode === "ai");
+    const pillLabel = opts.pillLabel || (isAi ? "AI İnceleme" : "Akıllı Özet");
+    const bodyHtml = hasHtml ? opts.htmlOverride : escapeHtml(text);
+    const nextSig = `${isAi ? "1" : "0"}|${pillLabel}|${bodyHtml}`;
+
+    let isNew = false;
     if (!bar) {
+      isNew = true;
       bar = document.createElement("div");
       bar.className = "aurora-ambient-bar";
       bar.dataset.ambientTab = tabKey;
+      bar.innerHTML = `
+        <div class="aurora-ambient-left">
+          <span class="aurora-ambient-pill">${AURORA_ICONS.sparkle}<span class="aurora-ambient-pill-label"></span></span>
+          <span class="aurora-ambient-text"></span>
+        </div>
+        <button type="button" class="aurora-ambient-refresh" title="Yorumu yenile" aria-label="Yorumu yenile">${ICON_REFRESH}</button>
+      `;
+      bar.querySelector(".aurora-ambient-refresh")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        if (tabKey === "calendar" && typeof CalendarView !== "undefined" && CalendarView.viewMode === "timeline") {
+          await Promise.all([this.refresh(true), CalendarView.refreshSmartSchedule(true)]);
+        } else {
+          await this.refresh(true);
+        }
+        btn.disabled = false;
+      });
       const header = container.querySelector(".view-header");
       if (header) header.insertAdjacentElement("afterend", bar);
       else container.prepend(bar);
     }
-    const isAi = this.mode === "ai";
-    const pillLabel = opts.pillLabel || (isAi ? "AI İnceleme" : "Akıllı Özet");
+
+    if (bar.dataset.lastRenderSig === nextSig) return;
+    const prevBodyHtml = bar.dataset.lastBodyHtml || "";
+    bar.dataset.lastRenderSig = nextSig;
+    bar.dataset.lastBodyHtml = bodyHtml;
+
     bar.classList.toggle("is-ai", isAi);
-    const bodyHtml = hasHtml ? opts.htmlOverride : escapeHtml(text);
-    bar.innerHTML = `
-      <div class="aurora-ambient-left">
-        <span class="aurora-ambient-pill">${AURORA_ICONS.sparkle}<span>${escapeHtml(pillLabel)}</span></span>
-        <span class="aurora-ambient-text">${bodyHtml}</span>
-      </div>
-      <button type="button" class="aurora-ambient-refresh" title="Yorumu yenile" aria-label="Yorumu yenile">${ICON_REFRESH}</button>
-    `;
-    bar.querySelector(".aurora-ambient-refresh")?.addEventListener("click", async (e) => {
-      const btn = e.currentTarget;
-      btn.disabled = true;
-      await this.refresh(true);
-      btn.disabled = false;
-    });
+    const pillLblEl = bar.querySelector(".aurora-ambient-pill-label");
+    if (pillLblEl && pillLblEl.textContent !== pillLabel) {
+      pillLblEl.textContent = pillLabel;
+    }
+
+    const textEl = bar.querySelector(".aurora-ambient-text");
+    if (textEl) {
+      textEl.innerHTML = bodyHtml;
+      if (!isNew && prevBodyHtml && prevBodyHtml !== bodyHtml && !PerfManager.isLite) {
+        textEl.classList.remove("is-swapping");
+        void textEl.offsetWidth;
+        textEl.classList.add("is-swapping");
+      }
+    }
   },
 
   renderCalendarBar() {
@@ -6041,6 +6368,7 @@ const AmbientAiManager = {
     if (!isTimeline) {
       this._mountBar("view-calendar", "calendar", {
         pillLabel: isAi ? "Aylık İnceleme" : "Aylık Özet",
+        isAiStyle: isAi,
       });
       return;
     }
@@ -6048,41 +6376,29 @@ const AmbientAiManager = {
     const now = new Date();
     const todayStr = DateUtils.toLocalDateStr(now);
     const isToday = selDate === todayStr;
-    const schedMatches = CalendarView._lastScheduleData && CalendarView._lastScheduleData.date === selDate;
-    const schedData = schedMatches ? CalendarView._lastScheduleData : null;
-    const schedInsight = schedData ? (schedData.dayInsight || "") : "";
+
+    // Guarantee synchronous data for the active date so switching days never flashes another day's insight
+    const schedData = (CalendarView._lastScheduleData && CalendarView._lastScheduleData.date === selDate)
+      ? CalendarView._lastScheduleData
+      : CalendarView.computeLocalDaySchedule(selDate);
+    const schedInsight = schedData?.dayInsight || "";
     const clientCtx = CalendarView.getClientDayContext(selDate);
     const hasConflicts = Boolean(schedData && Array.isArray(schedData.conflicts) && schedData.conflicts.length);
     const hasTimedBlocks = Boolean(schedData && Array.isArray(schedData.blocks) && schedData.blocks.some((b) => !b.completed));
 
-    let instantFallback = "";
-    if (clientCtx.exams.length) {
-      const exLbl = clientCtx.exams.slice(0, 2).map((e) => `${e.type} (${e.course})`).join(", ");
-      instantFallback = `Bugün ${exLbl} var; kendini yormadan kısa bir gözden geçirmenin ardından dinlenmen iyi gelir.`;
-    } else if (clientCtx.holiday) {
-      const isNewYear = selDate.endsWith("-01-01") || /y[ıi]lba[şs][ıi]/i.test(clientCtx.holiday.name || "");
-      instantFallback = isNewYear
-        ? "Yılbaşı tatili — bugün işleri bir kenara bırakıp yeni yıla keyifle dinlenerek başlayabilirsin."
-        : `${clientCtx.holiday.name} — bugün işleri bir kenara bırakıp keyifle dinlenebilirsin.`;
-    } else if (clientCtx.shifts.length) {
-      instantFallback = `Bugün çalışma vardiyan var (${clientCtx.shifts[0].label}); kişisel işlerini mesai dışına bırakman daha rahat olur.`;
-    }
-
     const aiDayInsight = (this.insights && this.insights.calendarDay) || "";
     const isCalmHoliday = Boolean(clientCtx.holiday && !clientCtx.exams.length && !hasConflicts && !hasTimedBlocks);
-    const rawText = isCalmHoliday
-      ? instantFallback
-      : isToday
-        ? (clientCtx.exams.length ? (schedInsight || instantFallback) : (isAi && aiDayInsight ? aiDayInsight : (schedInsight || instantFallback || aiDayInsight || this.insights?.calendar || "")))
-        : (schedInsight || instantFallback || aiDayInsight || this.insights?.calendar || "");
+    const useAiToday = Boolean(isToday && isAi && aiDayInsight && !clientCtx.exams.length && !isCalmHoliday && !hasConflicts);
+    const rawText = useAiToday ? aiDayInsight : schedInsight;
 
-    const pillLabel = isAi && isToday && !clientCtx.exams.length ? "Günlük İnceleme" : "Günlük Özet";
+    const pillLabel = useAiToday ? "Günlük İnceleme" : "Günlük Özet";
     if (isToday && rawText) {
       const liveClock = `${DateUtils.pad(now.getHours())}:${DateUtils.pad(now.getMinutes())}`;
       const body = this._stripLeadingClock(rawText);
       this._mountBar("view-calendar", "calendar", {
         htmlOverride: `Bugün <span id="calLiveInsightClock">${liveClock}</span>, ${escapeHtml(body)}`,
         pillLabel,
+        isAiStyle: useAiToday,
       });
       return;
     }
@@ -6090,6 +6406,7 @@ const AmbientAiManager = {
     this._mountBar("view-calendar", "calendar", {
       textOverride: rawText,
       pillLabel,
+      isAiStyle: false,
     });
   },
 

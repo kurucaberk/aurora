@@ -64,7 +64,7 @@ DESKTOP_TOKEN = ""
 DESKTOP_WAKEUP_TOKEN = ""
 DESKTOP_WAKEUP_CALLBACK = None
 
-APP_VERSION = "2.7.0"
+APP_VERSION = "2.7.2"
 APP_NAME = "Aurora — Kişisel Planlama"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 NVIDIA_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
@@ -1030,7 +1030,7 @@ def analyze_day_schedule(date_str: str, items: list[dict], user_settings: dict) 
                     "course": str(ex.get("course") or "Sınav").strip(),
                     "type": str(ex.get("type") or "Sınav").strip(),
                     "time": normalize_time_str(ex.get("time", "")),
-                    "priority": normalize_priority(ex.get("priority", 3)),
+                    "priority": normalize_priority(ex.get("priority", 0)),
                 })
 
     shift_busy = []
@@ -1387,6 +1387,7 @@ def get_export_json_bytes(include_key: bool = False) -> bytes:
             "FROM items ORDER BY updated_at DESC"
         ).fetchall()
         items = [row_to_item(r) for r in item_rows]
+        _sync_exam_priorities_in_role_config(conn, user_settings, items, allow_default_exam_ai=False)
 
     payload = {
         "app": "Aurora",
@@ -2584,6 +2585,64 @@ def get_user_settings_from_db(conn: sqlite3.Connection | None = None, mask_secre
         return _load(c)
 
 
+def _sync_exam_priorities_in_role_config(
+    conn: sqlite3.Connection,
+    user_settings: dict,
+    items: list[dict],
+    allow_default_exam_ai: bool = False,
+) -> bool:
+    """Propagate AI/item priority upgrades into unset roleConfig exams so Settings and Calendar stay consistent."""
+    role_cfg = user_settings.get("roleConfig")
+    if not isinstance(role_cfg, dict):
+        return False
+    exams = role_cfg.get("exams")
+    if not isinstance(exams, list) or not exams:
+        return False
+
+    auto_org = bool(user_settings.get("aiAutoOrganize", True))
+    active_rated = [
+        it for it in items
+        if not it.get("completed") and normalize_priority(it.get("priority", 0)) > 0
+    ]
+
+    changed = False
+    new_exams = []
+    for raw_ex in exams:
+        if not isinstance(raw_ex, dict):
+            new_exams.append(raw_ex)
+            continue
+        ex = dict(raw_ex)
+        cur_p = normalize_priority(ex.get("priority", 0))
+        is_manual = bool(ex.get("priorityManual", False))
+
+        if cur_p == 0 and not is_manual:
+            course_stems = _extract_stems(str(ex.get("course") or ""))
+            matched_prio = 0
+            if course_stems and active_rated:
+                for it in active_rated:
+                    it_stems = _extract_stems(f"{it.get('title') or ''} {it.get('content') or ''}")
+                    if course_stems & it_stems:
+                        matched_prio = max(matched_prio, normalize_priority(it.get("priority", 0)))
+            if matched_prio > 0:
+                ex["priority"] = matched_prio
+                changed = True
+            elif allow_default_exam_ai and auto_org:
+                ex_type_fold = _tr_fold(str(ex.get("type") or ""))
+                ex["priority"] = 3 if "final" in ex_type_fold else 2
+                changed = True
+        new_exams.append(ex)
+
+    if changed:
+        updated_cfg = {**role_cfg, "exams": new_exams}
+        user_settings["roleConfig"] = updated_cfg
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('roleConfig', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (json.dumps(updated_cfg, ensure_ascii=False),),
+        )
+    return changed
+
+
 def get_full_state_dict() -> dict:
     with get_conn() as conn:
         user_settings = get_user_settings_from_db(conn, mask_secret=True)
@@ -3337,8 +3396,12 @@ def run_silent_ai_organize(force: bool = False) -> dict:
         if not str(it.get("shortLabel") or "").strip() or not it.get("tags")
     ][:8]
 
+    exam_synced = False
+    with get_conn() as conn:
+        exam_synced = _sync_exam_priorities_in_role_config(conn, user_settings, items, allow_default_exam_ai=True)
+
     if not candidates:
-        return {"ok": True, "updated": 0, "mode": "none"}
+        return {"ok": True, "updated": 1 if exam_synced else 0, "mode": "exam-sync" if exam_synced else "none"}
 
     api_key, model = get_nvidia_credentials(user_settings)
     use_ai = bool(api_key and user_settings.get("aiAutoOrganize", True))
@@ -4621,6 +4684,9 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                     item["durationMin"],
                 ),
             )
+            if item["priority"] > 0 and not item["completed"]:
+                cur_settings = get_user_settings_from_db(conn)
+                _sync_exam_priorities_in_role_config(conn, cur_settings, [item], allow_default_exam_ai=False)
             conn.execute("DELETE FROM ai_cache WHERE cache_date = ?", (datetime.now().strftime("%Y-%m-%d"),))
 
         invalidate_reminder_cache()
@@ -4671,6 +4737,9 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                     item_id,
                 ),
             )
+            if item["priority"] > 0 and not item["completed"]:
+                cur_settings = get_user_settings_from_db(conn)
+                _sync_exam_priorities_in_role_config(conn, cur_settings, [item], allow_default_exam_ai=False)
             if was_completed != item["completed"]:
                 conn.execute("DELETE FROM ai_cache WHERE cache_date = ?", (datetime.now().strftime("%Y-%m-%d"),))
 

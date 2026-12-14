@@ -21,7 +21,7 @@
   let _isSleeping = false;
   let _deferredUpdateInfo = null;
   let _status = {
-    version: "2.5.0",
+    version: "2.5.1",
     githubRepo: "kurucaberk/aurora",
     isFrozen: false,
     alwaysOnTop: false,
@@ -270,7 +270,7 @@
           <img src="aurora-logo.png" alt="Aurora" class="tb-logo" draggable="false" />
           <div class="tb-brand-text" data-win-drag="1">
             <span class="tb-app-name">Aurora</span>
-            <span class="tb-app-ver" id="tbAppVersion">v2.5.0</span>
+            <span class="tb-app-ver" id="tbAppVersion">v2.5.1</span>
           </div>
         </div>
         <div class="tb-nav-history">

@@ -19,6 +19,7 @@ const ICON_DELETE = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none"
 const ICON_CHECK = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
 
 const $ = (id) => document.getElementById(id);
+const IS_DESKTOP_APP = () => document.documentElement.classList.contains("desktop-app");
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -776,6 +777,13 @@ class DataStoreClass {
     return Promise.resolve(null);
   }
 
+  saveLastView(view) {
+    if (!view) return;
+    this._ensureState().userSettings.lastView = view;
+    this._save(false);
+    this._apiRequest("/api/settings", "PUT", { lastView: view });
+  }
+
   getAllItems() {
     return [...this._ensureState().items];
   }
@@ -1020,7 +1028,11 @@ const ViewScheduler = {
 };
 
 const Router = {
-  validViews: ["home", "calendar", "notes", "holidays", "vision", "ai-profile", "settings"],
+  get validViews() {
+    return IS_DESKTOP_APP()
+      ? ["home", "calendar", "notes", "holidays", "vision", "ai-profile", "settings"]
+      : ["home", "calendar", "notes", "holidays", "vision", "settings"];
+  },
 
   refreshElements() {
     this._panels = Array.from(document.querySelectorAll(".view[data-view-panel]"));
@@ -1030,11 +1042,27 @@ const Router = {
   _panels: null,
   _navButtons: null,
 
+  _canOpenView(view) {
+    if (!view || !this.validViews.includes(view)) return false;
+    if (view === "ai-profile") {
+      if (!IS_DESKTOP_APP()) return false;
+      if (typeof AiProfileManager !== "undefined" && !(AiProfileManager.hasKey && AiProfileManager.verified)) {
+        return false;
+      }
+    }
+    return Boolean(document.querySelector(`.view[data-view-panel="${view}"]`));
+  },
+
   _resolveInitialView() {
     const hashView = window.location.hash.replace(/^#/, "").trim();
-    if (this.validViews.includes(hashView)) return hashView;
-    const saved = sessionStorage.getItem("activeView");
-    if (this.validViews.includes(saved)) return saved;
+    if (this._canOpenView(hashView)) return hashView;
+    const sessView = sessionStorage.getItem("activeView");
+    if (this._canOpenView(sessView)) return sessView;
+    const dbView = DataStore.getUserSettings()?.lastView;
+    if (this._canOpenView(dbView)) return dbView;
+    let localView = "";
+    try { localView = localStorage.getItem("auroraLastView") || ""; } catch (_) {}
+    if (this._canOpenView(localView)) return localView;
     return "home";
   },
 
@@ -1079,6 +1107,10 @@ const Router = {
       b.setAttribute("aria-selected", String(active));
     });
     sessionStorage.setItem("activeView", view);
+    try { localStorage.setItem("auroraLastView", view); } catch (_) {}
+    if (!isInitial) {
+      DataStore.saveLastView(view);
+    }
     if (updateHash && window.location.hash !== `#${view}`) {
       window.location.hash = view;
     }
@@ -3126,6 +3158,7 @@ const VisionView = {
   },
 
   ensureMultiUploadUi() {
+    if (!IS_DESKTOP_APP()) return;
     const fi = $("visionFileInput");
     const fp = $("vision-page-file-input");
     if (fi) fi.multiple = true;
@@ -3232,7 +3265,7 @@ const VisionView = {
     const bindMultiInput = (inp, autoAnalyzeSingle) => {
       if (!inp || inp.dataset.multiBound === "1") return;
       inp.dataset.multiBound = "1";
-      inp.multiple = true;
+      inp.multiple = IS_DESKTOP_APP();
       inp.addEventListener(
         "change",
         (e) => {
@@ -3240,7 +3273,7 @@ const VisionView = {
           if (!files.length) return;
           e.stopImmediatePropagation();
           e.target.value = "";
-          if (files.length === 1 && autoAnalyzeSingle && !this.queuedImages.length) {
+          if (!IS_DESKTOP_APP() || (files.length === 1 && autoAnalyzeSingle && !this.queuedImages.length)) {
             this.handleFileSelect(files[0]);
           } else {
             this.addFilesToQueue(files);
@@ -3265,7 +3298,8 @@ const VisionView = {
         dropZone.classList.remove("drag-over");
         const files = Array.from(e.dataTransfer?.files || []).filter((f) => f && f.type.startsWith("image/"));
         if (!files.length) return;
-        this.addFilesToQueue(files);
+        if (!IS_DESKTOP_APP()) this.handleFileSelect(files[0]);
+        else this.addFilesToQueue(files);
       });
     }
 
@@ -3289,7 +3323,7 @@ const VisionView = {
         }
         if (!pastedFiles.length) return;
         e.preventDefault();
-        if (isQuickPlanFocused && pastedFiles.length === 1 && !this.queuedImages.length) {
+        if (!IS_DESKTOP_APP() || (isQuickPlanFocused && pastedFiles.length === 1 && !this.queuedImages.length)) {
           this.handleFileSelect(pastedFiles[0]);
         } else {
           this.addFilesToQueue(pastedFiles);
@@ -4076,7 +4110,6 @@ const AiProfileManager = {
               <h1 class="view-title">AI Kişiselleştirme</h1>
               <p class="view-subtitle">Aurora yapay zekâsının seninle nasıl konuşacağını ve planlarını nasıl düzenleyeceğini dilediğin gibi ayarla.</p>
             </div>
-            <span class="card-badge" id="aiProfileStatusBadge">✦ AI Aktif</span>
           </header>
 
           <div class="ai-profile-stack">
@@ -4361,10 +4394,6 @@ const AiProfileManager = {
     const ambEl = $("aiAmbientEnabledToggle");
     if (ambEl) ambEl.checked = st.aiAmbientEnabled !== false;
 
-    const badge = $("aiProfileStatusBadge");
-    if (badge) {
-      badge.textContent = this.verified ? "✦ AI Aktif" : "✦ Hazır";
-    }
   },
 
   syncVisibility() {
@@ -4411,6 +4440,8 @@ const AmbientAiManager = {
   mode: "local",
   insights: {},
   _debounceTimer: null,
+  _retryTimer: null,
+  _retryCount: 0,
   _inFlight: false,
 
   init() {
@@ -4424,6 +4455,7 @@ const AmbientAiManager = {
   },
 
   clearAll() {
+    clearTimeout(this._retryTimer);
     this.insights = {};
     document.querySelectorAll(".aurora-ambient-bar").forEach((el) => el.remove());
   },
@@ -4431,6 +4463,7 @@ const AmbientAiManager = {
   async refresh(force = false) {
     if (this._inFlight) return;
     this._inFlight = true;
+    clearTimeout(this._retryTimer);
     document.querySelectorAll(".aurora-ambient-bar").forEach((el) => el.classList.add("is-loading"));
     try {
       const res = await fetch(`/api/ai/ambient?force=${force ? "1" : "0"}`);
@@ -4445,8 +4478,14 @@ const AmbientAiManager = {
         this.mode = d.mode || "local";
         this.insights = d.insights;
         this.renderAll();
-        if (this.mode === "ai" && !AiProfileManager.verified) {
-          AiProfileManager.syncStatusFromServer();
+        if (this.mode === "ai") {
+          this._retryCount = 0;
+          if (!AiProfileManager.verified) {
+            AiProfileManager.syncStatusFromServer();
+          }
+        } else if (AiProfileManager.hasKey && d.rateLimited && this._retryCount < 2) {
+          this._retryCount += 1;
+          this._retryTimer = setTimeout(() => this.refresh(false), 5000);
         }
       }
     } catch (_) {
@@ -4515,8 +4554,10 @@ document.addEventListener("DOMContentLoaded", () => {
     ThemeManager.apply(DataStore.getUserSettings().theme);
   });
   safeInit("SidebarCleanup", () => {
-    ["sidebarBrandBtn", "cmdPaletteBtn", "themeToggleBtn"].forEach((id) => $(id)?.remove());
-    document.querySelectorAll(".sidebar-brand, .sidebar-footer").forEach((el) => el.remove());
+    if (IS_DESKTOP_APP()) {
+      ["sidebarBrandBtn", "cmdPaletteBtn", "themeToggleBtn"].forEach((id) => $(id)?.remove());
+      document.querySelectorAll(".sidebar-brand, .sidebar-footer").forEach((el) => el.remove());
+    }
     const lockSeasonBadge = () => {
       const root = $("view-settings");
       if (!root) return;
@@ -4534,6 +4575,9 @@ document.addEventListener("DOMContentLoaded", () => {
     lockSeasonBadge();
     setTimeout(lockSeasonBadge, 600);
   });
+  if (IS_DESKTOP_APP()) {
+    safeInit("AiProfileManager", () => AiProfileManager.init());
+  }
   safeInit("Router", () => Router.init());
   safeInit("HomeView", () => HomeView.init());
   safeInit("NotesView", () => NotesView.init());
@@ -4541,9 +4585,10 @@ document.addEventListener("DOMContentLoaded", () => {
   safeInit("SettingsView", () => SettingsView.init());
   safeInit("ClockManager", () => ClockManager.start());
   safeInit("VisionView", () => VisionView.init());
-  safeInit("AiProfileManager", () => AiProfileManager.init());
-  safeInit("AiSettingsEnhancer", () => AiSettingsEnhancer.init());
-  safeInit("AmbientAiManager", () => AmbientAiManager.init());
+  if (IS_DESKTOP_APP()) {
+    safeInit("AiSettingsEnhancer", () => AiSettingsEnhancer.init());
+    safeInit("AmbientAiManager", () => AmbientAiManager.init());
+  }
   safeInit("CommandPalette", () => CommandPalette.init());
 
   $("themeToggleBtn")?.addEventListener("click", () => ThemeManager.toggle());
@@ -4551,10 +4596,11 @@ document.addEventListener("DOMContentLoaded", () => {
   DataStore.subscribe((_, type, changedKeys) => {
     if (type === "items") {
       ViewScheduler.markDirty("home", "notes", "calendar");
-      AmbientAiManager.scheduleRefresh();
+      if (IS_DESKTOP_APP()) AmbientAiManager.scheduleRefresh();
     } else if (type === "settings") {
-      AiProfileManager.syncStatusFromServer();
       const keys = Array.isArray(changedKeys) ? changedKeys : null;
+      const onlyUiMeta = keys && keys.every((k) => k === "lastView" || k === "theme");
+      if (IS_DESKTOP_APP() && !onlyUiMeta) AiProfileManager.syncStatusFromServer();
       const roleChanged = !keys || keys.includes("role") || keys.includes("roleConfig");
       const nameChanged = !keys || keys.includes("name");
       if (nameChanged) ClockManager.render(Router.currentView === "home");

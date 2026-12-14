@@ -63,7 +63,7 @@ DESKTOP_TOKEN = ""
 DESKTOP_WAKEUP_TOKEN = ""
 DESKTOP_WAKEUP_CALLBACK = None
 
-APP_VERSION = "2.5.0"
+APP_VERSION = "2.5.1"
 APP_NAME = "Aurora — Kişisel Planlama"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 NVIDIA_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
@@ -83,6 +83,7 @@ DEFAULT_SETTINGS = {
     "aiAutoOrganize": True,
     "aiAmbientEnabled": True,
     "aiKeyVerified": False,
+    "lastView": "home",
 }
 
 BLOCKED_EXTENSIONS = {".py", ".db", ".db-wal", ".db-shm", ".sqlite", ".sqlite3", ".env"}
@@ -592,10 +593,29 @@ def _next_upcoming_slot(now_dt: datetime) -> tuple[str, str]:
     return target.strftime("%Y-%m-%d"), target.strftime("%H:%M")
 
 
-def _is_daily_cache_fresh(cached_data: dict, items: list[dict], now_dt: datetime, today_str: str, now_time: str) -> bool:
-    """Önbelleğin zaman/saat açısından hâlâ geçerli olup olmadığını kontrol eder."""
+def _personal_prompt_sig(user_settings: dict | None = None) -> str:
+    st = user_settings or {}
+    raw = json.dumps({
+        "i": str(st.get("aiPersonalInstructions") or "").strip()[:500],
+        "t": str(st.get("aiTone") or "balanced").strip().lower(),
+    }, ensure_ascii=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
+
+
+def _is_daily_cache_fresh(
+    cached_data: dict,
+    items: list[dict],
+    now_dt: datetime,
+    today_str: str,
+    now_time: str,
+    user_settings: dict | None = None,
+) -> bool:
+    """Önbelleğin zaman/saat ve kişisel AI talimatı açısından hâlâ geçerli olup olmadığını kontrol eder."""
     if not isinstance(cached_data, dict):
         return False
+    if user_settings is not None:
+        if cached_data.get("_promptSig", "") != _personal_prompt_sig(user_settings):
+            return False
     gen_raw = cached_data.get("_generatedAt")
     if not gen_raw or not isinstance(gen_raw, str):
         return False
@@ -1890,11 +1910,16 @@ def get_user_settings_from_db(conn: sqlite3.Connection | None = None, mask_secre
                     user_settings[k] = {}
             elif k in ("aiAutoOrganize", "aiAmbientEnabled"):
                 user_settings[k] = str(v).strip().lower() not in ("false", "0", "no", "off")
-            elif k in ("nvidiaApiKey", "nvidiaModel", "aiKeyVerified", "hasApiKey"):
+            elif k in ("nvidiaApiKey", "aiKeyVerified", "hasApiKey"):
+                continue
+            elif k == "nvidiaModel":
+                if not DESKTOP_MODE and str(v or "").strip():
+                    user_settings[k] = str(v).strip()
                 continue
             else:
                 user_settings[k] = v
-        user_settings["nvidiaModel"] = DEFAULT_MODEL
+        if DESKTOP_MODE or not str(user_settings.get("nvidiaModel") or "").strip():
+            user_settings["nvidiaModel"] = DEFAULT_MODEL
         vault_secrets = load_vault_secrets()
         api_key = str(vault_secrets.get("nvidiaApiKey") or "").strip() or os.environ.get("NVIDIA_API_KEY", "").strip()
         verified_hash = str(vault_secrets.get("verifiedKeyHash") or "").strip()
@@ -1955,8 +1980,11 @@ def get_nvidia_credentials(user_settings: dict, body: dict | None = None) -> tup
     if is_masked_api_key(settings_key):
         settings_key = str(load_vault_secrets().get("nvidiaApiKey") or "").strip()
     api_key = body_key or settings_key or os.environ.get("NVIDIA_API_KEY", "").strip()
-    # Model ID sabittir (değiştirilemez)
-    return api_key, DEFAULT_MODEL
+    if DESKTOP_MODE:
+        return api_key, DEFAULT_MODEL
+    body_model = (body.get("nvidiaModel") or "").strip() if isinstance(body, dict) else ""
+    model = body_model or (user_settings.get("nvidiaModel") or "").strip() or DEFAULT_MODEL
+    return api_key, model
 
 
 def row_to_item(row: sqlite3.Row) -> dict:
@@ -2136,6 +2164,8 @@ class NvidiaRateLimiter:
 
 NVIDIA_RATE_LIMITER = NvidiaRateLimiter(max_concurrent=2)
 _AMBIENT_CACHE_LOCK = threading.Lock()
+_AMBIENT_INFLIGHT_COND = threading.Condition(_AMBIENT_CACHE_LOCK)
+_AMBIENT_INFLIGHT = False
 _AMBIENT_CACHE: dict = {"sig": "", "ts": 0.0, "data": None}
 _ENRICH_LOCK = threading.Lock()
 _LAST_ENRICH_TS: float = 0.0
@@ -2187,27 +2217,46 @@ def _nvidia_request(api_key: str, payload: dict, timeout: int = 60, priority: st
     raise RateLimitError("NVIDIA API isteği tamamlanamadı.")
 
 
-def build_personal_ai_prefix(user_settings: dict | None = None) -> str:
-    """Kullanıcının AI Kişiselleştirme sekmesinde yazdığı talimatları her ilk NVIDIA isteğine ekler."""
+def _get_personal_ai_rules(user_settings: dict | None = None) -> tuple[str, str]:
+    """Kullanıcının seçtiği ton açıklamasını ve özel kişisel talimatını döndürür (yalnızca masaüstü)."""
+    if not DESKTOP_MODE:
+        return "", ""
     st = user_settings or {}
-    parts = []
     tone_map = {
-        "concise": "Yanıtların ekstra kısa, maddesiz ve doğrudan özlü olsun.",
-        "motivating": "Sıcak, pozitif ve harekete geçirici bir ton kullan.",
-        "formal": "Resmi, net ve profesyonel bir üslup kullan.",
+        "concise": "Yanıtların ekstra kısa, maddesiz, gereksiz uzatmasız ve doğrudan özlü olsun.",
+        "motivating": "Sıcak, pozitif, destekleyici ve harekete geçirici bir üslup kullan.",
+        "formal": "Resmi, mesafeli, saygılı ('siz' dili) ve profesyonel bir üslup kullan; asla laubali olma.",
         "balanced": "",
     }
     tone_note = tone_map.get(str(st.get("aiTone") or "balanced").strip().lower(), "")
-    if tone_note:
-        parts.append(tone_note)
-
     instr = str(st.get("aiPersonalInstructions") or "").strip()[:500]
-    if instr:
-        parts.append(f"Kullanıcının özel kişisel talimatı (her zaman uy): {instr}")
+    return tone_note, instr
 
+
+def build_personal_ai_prefix(user_settings: dict | None = None) -> str:
+    """Kullanıcının AI Kişiselleştirme sekmesinde yazdığı talimatları sistem isteminin başına ekler."""
+    tone_note, instr = _get_personal_ai_rules(user_settings)
+    parts = []
+    if tone_note:
+        parts.append(f"İLETİŞİM TARZI: {tone_note}")
+    if instr:
+        parts.append(f"KULLANICI ÖZEL TALİMATI (EN YÜKSEK ÖNCELİKLİ): {instr}")
     if not parts:
         return ""
-    return "KİŞİSELLEŞTİRME TALİMATLARI:\n- " + "\n- ".join(parts) + "\n\n"
+    return "KİŞİSELLEŞTİRME KURALLARI (TÜM VARSAYILAN TONLARDAN ÜSTÜNDÜR):\n- " + "\n- ".join(parts) + "\n\n"
+
+
+def build_personal_ai_enforcement(user_settings: dict | None = None) -> str:
+    """Modelin dikkat penceresinin sonunda (recency) kullanıcı talimatını kesin olarak hatırlatır."""
+    tone_note, instr = _get_personal_ai_rules(user_settings)
+    if not tone_note and not instr:
+        return ""
+    lines = ["\n\nZORUNLU KİŞİSELLEŞTİRME KONTROLÜ (YANITINI YAZMADAN ÖNCE KESİNLİKLE UYGULA):"]
+    if tone_note:
+        lines.append(f"- Seçili iletişim tarzı: {tone_note}")
+    if instr:
+        lines.append(f'- Kullanıcının özel talimatı: "{instr}" — Bu talimatı asla görmezden gelme; yukarıdaki genel üslup ifadeleriyle çelişirse HER ZAMAN kullanıcının bu talimatı geçerlidir.')
+    return "\n".join(lines)
 
 
 _LOCAL_KEYWORD_RULES = [
@@ -2372,8 +2421,39 @@ def _compute_ambient_signature(items: list[dict], user_settings: dict) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
 
+def _load_ambient_cache_from_db() -> dict | None:
+    try:
+        with get_conn() as conn:
+            row = conn.execute("SELECT payload FROM ai_cache WHERE cache_date = 'ambient_v1'").fetchone()
+        if row and row["payload"]:
+            parsed = json.loads(row["payload"])
+            if isinstance(parsed, dict) and isinstance(parsed.get("data"), dict):
+                return {
+                    "sig": str(parsed.get("sig") or ""),
+                    "ts": float(parsed.get("ts") or 0.0),
+                    "data": parsed["data"],
+                }
+    except Exception:
+        pass
+    return None
+
+
+def _save_ambient_cache_to_db(sig: str, ts: float, data: dict) -> None:
+    try:
+        payload = json.dumps({"sig": sig, "ts": ts, "data": data}, ensure_ascii=False)
+        with get_conn() as conn:
+            conn.execute(
+                "INSERT INTO ai_cache (cache_date, payload) VALUES ('ambient_v1', ?) "
+                "ON CONFLICT(cache_date) DO UPDATE SET payload = excluded.payload",
+                (payload,),
+            )
+    except Exception:
+        pass
+
+
 def get_ambient_insights(force: bool = False, priority: str = "background") -> dict:
-    """Tüm sekmeler için tek seferde toplu (1 istek) ortam AI değerlendirmesi üretir veya önbellekten döner."""
+    """Tüm sekmeler için tek seferde toplu ortam AI değerlendirmesi üretir; SQLite + tek uçuş kilidiyle tutarlı çalışır."""
+    global _AMBIENT_INFLIGHT
     now_dt = datetime.now()
     today_str = now_dt.strftime("%Y-%m-%d")
     now_time = now_dt.strftime("%H:%M")
@@ -2412,15 +2492,27 @@ def get_ambient_insights(force: bool = False, priority: str = "background") -> d
         }
 
     sig = _compute_ambient_signature(items, user_settings)
-    now_m = time.monotonic()
+    now_wall = time.time()
 
-    with _AMBIENT_CACHE_LOCK:
+    with _AMBIENT_INFLIGHT_COND:
+        # Uygulama yeni açıldıysa RAM önbelleğini SQLite'taki kalıcı AI önbelleğiyle doldur
+        if not _AMBIENT_CACHE.get("data"):
+            db_cached = _load_ambient_cache_from_db()
+            if db_cached:
+                _AMBIENT_CACHE["sig"] = db_cached["sig"]
+                _AMBIENT_CACHE["ts"] = db_cached["ts"]
+                _AMBIENT_CACHE["data"] = db_cached["data"]
+
+        # Başka bir thread (ör. prewarm_ai_systems) zaten NVIDIA çağrısı yapıyorsa çifte istek atma, bitmesini bekle
+        if _AMBIENT_INFLIGHT and not force:
+            _AMBIENT_INFLIGHT_COND.wait(timeout=40.0)
+            now_wall = time.time()
+
         cached_data = _AMBIENT_CACHE.get("data")
         cached_sig = _AMBIENT_CACHE.get("sig")
         cached_ts = float(_AMBIENT_CACHE.get("ts") or 0.0)
-        age = now_m - cached_ts
+        age = max(0.0, now_wall - cached_ts)
         if cached_data and not force:
-            # Aynı veriyle 4 saat, veri değişse bile en az 12 dk soğuma süresi (429 koruması)
             if (cached_sig == sig and age < 14400) or age < 720:
                 return {
                     "ok": True,
@@ -2431,18 +2523,22 @@ def get_ambient_insights(force: bool = False, priority: str = "background") -> d
                     "updatedAt": utc_now_iso(),
                 }
 
+        _AMBIENT_INFLIGHT = True
+
     personal_prefix = build_personal_ai_prefix(user_settings)
+    personal_enforce = build_personal_ai_enforcement(user_settings)
     system_prompt = (
         f"{personal_prefix}"
         "Sen Aurora'nın arka planda çalışan sessiz kişisel düzenleyici yapay zekâsısın.\n"
         f"Bugün: {today_str} ({TR_WEEKDAYS[now_dt.weekday()]}), Saat: {now_time}.\n"
-        "Kullanıcının tüm sekmeleri için TEK SEFERDE çok kısa (her biri en fazla 1 cümle, max 130 karakter), faydalı, doğal Türkçe gözlem/öneri üret:\n"
+        "Kullanıcının tüm sekmeleri için TEK SEFERDE çok kısa (her biri en fazla 1 cümle, max 140 karakter), faydalı, doğal Türkçe gözlem/öneri üret:\n"
         '- "home": Ana sayfa için günün saatine uygun odak yorumu\n'
         '- "calendar": Takvimdeki yoğunluk, çakışma veya boşluk gözlemi\n'
         '- "notes": Tarihsiz, gecikmiş veya kritik notlara dair düzenleyici öneri\n'
         '- "holidays": Rolüne/sınav/vardiya düzenine göre kısa mola veya tatil tavsiyesi\n'
         "YALNIZCA geçerli JSON döndür (ek metin/markdown yok):\n"
         '{"home": "...", "calendar": "...", "notes": "...", "holidays": "..."}'
+        f"{personal_enforce}"
     )
 
     compact_items = [
@@ -2481,10 +2577,14 @@ def get_ambient_insights(force: bool = False, priority: str = "background") -> d
         }
         if not user_settings.get("aiKeyVerified"):
             save_vault_secrets({"verifiedKeyHash": _key_hash(api_key)})
-        with _AMBIENT_CACHE_LOCK:
+        saved_ts = time.time()
+        with _AMBIENT_INFLIGHT_COND:
             _AMBIENT_CACHE["sig"] = sig
-            _AMBIENT_CACHE["ts"] = time.monotonic()
+            _AMBIENT_CACHE["ts"] = saved_ts
             _AMBIENT_CACHE["data"] = merged
+            _AMBIENT_INFLIGHT = False
+            _AMBIENT_INFLIGHT_COND.notify_all()
+        _save_ambient_cache_to_db(sig, saved_ts, merged)
         return {
             "ok": True,
             "mode": "ai",
@@ -2494,24 +2594,31 @@ def get_ambient_insights(force: bool = False, priority: str = "background") -> d
             "updatedAt": utc_now_iso(),
         }
     except RateLimitError:
+        with _AMBIENT_INFLIGHT_COND:
+            _AMBIENT_INFLIGHT = False
+            _AMBIENT_INFLIGHT_COND.notify_all()
+            fallback_ai = _AMBIENT_CACHE.get("data")
         return {
             "ok": True,
-            "mode": "ai" if cached_data else "local",
-            "cached": bool(cached_data),
+            "mode": "ai" if fallback_ai else "local",
+            "cached": bool(fallback_ai),
             "rateLimited": True,
-            "insights": cached_data or local_insights,
+            "insights": fallback_ai or local_insights,
             "updatedAt": utc_now_iso(),
         }
     except Exception:
+        with _AMBIENT_INFLIGHT_COND:
+            _AMBIENT_INFLIGHT = False
+            _AMBIENT_INFLIGHT_COND.notify_all()
+            fallback_ai = _AMBIENT_CACHE.get("data")
         return {
             "ok": True,
-            "mode": "local",
-            "cached": False,
+            "mode": "ai" if fallback_ai else "local",
+            "cached": bool(fallback_ai),
             "rateLimited": False,
-            "insights": cached_data or local_insights,
+            "insights": fallback_ai or local_insights,
             "updatedAt": utc_now_iso(),
         }
-
 
 def run_silent_ai_organize(force: bool = False) -> dict:
     """
@@ -2655,7 +2762,7 @@ def call_nvidia_messages(
     priority: str = "interactive",
 ) -> dict:
     payload = {
-        "model": DEFAULT_MODEL,
+        "model": DEFAULT_MODEL if DESKTOP_MODE else (model or DEFAULT_MODEL),
         "messages": messages,
         "temperature": temperature,
         "max_tokens": max_tokens,
@@ -2744,7 +2851,7 @@ def call_nvidia_chat(
     priority: str = "interactive",
 ) -> dict:
     payload = {
-        "model": DEFAULT_MODEL,
+        "model": DEFAULT_MODEL if DESKTOP_MODE else (model or DEFAULT_MODEL),
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_content},
@@ -2760,7 +2867,7 @@ def call_nvidia_chat(
 
 def call_nvidia_test(api_key: str, model: str, timeout: int = 15, priority: str = "interactive") -> dict:
     payload = {
-        "model": DEFAULT_MODEL,
+        "model": DEFAULT_MODEL if DESKTOP_MODE else (model or DEFAULT_MODEL),
         "messages": [{"role": "user", "content": "Sadece OK yaz"}],
         "temperature": 0.1,
         "max_tokens": 256,
@@ -3057,64 +3164,66 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 "html,body{background-color:#FAF8F5;}"
                 "html[data-theme='dark'],html[data-theme='dark'] body{background-color:#1A1B22;}"
                 "html.aurora-booting body{opacity:0!important;visibility:hidden!important;pointer-events:none!important;}"
-                "#sidebarBrandBtn,.sidebar-brand,#cmdPaletteBtn,#themeToggleBtn,.sidebar-footer{display:none!important;}"
-                "@media (min-width:769px){.sidebar{padding-top:14px!important;}}"
                 "#themeSelector{grid-template-columns:repeat(3,minmax(0,1fr))!important;}"
                 ".theme-preview-system{background:linear-gradient(135deg,#FAF8F5 0%,#FAF8F5 49%,#1A1B22 51%,#1A1B22 100%)!important;border:1px solid var(--border)!important;}"
                 "@media (max-width:520px){#themeSelector{grid-template-columns:1fr!important;}}"
                 ".settings-season-info .card-badge,.settings-season-info [data-static-badge='1']{cursor:default!important;user-select:none!important;pointer-events:none!important;}"
                 "input,textarea,[contenteditable='true']{user-select:text!important;-webkit-user-select:text!important;}"
-                ".aurora-ambient-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 13px;margin:0 0 14px 0;border-radius:12px;background:var(--surface);border:1px solid var(--border);font-size:12.5px;color:var(--text);line-height:1.45;}"
-                ".aurora-ambient-bar.is-ai{border-color:rgba(142,132,216,0.42);background:linear-gradient(90deg,var(--accent-soft),var(--surface));}"
-                ".aurora-ambient-left{display:flex;align-items:center;gap:8px;min-width:0;flex:1;}"
-                ".aurora-ambient-pill{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);white-space:nowrap;flex-shrink:0;}"
-                ".aurora-ambient-bar:not(.is-ai) .aurora-ambient-pill{background:var(--secondary-soft);color:var(--secondary);}"
-                ".aurora-ambient-text{min-width:0;color:var(--text);}"
-                ".ai-model-readonly-pill{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 11px;border-radius:9px;background:var(--bg);border:1px solid var(--border);font-size:12px;color:var(--muted);}"
-                ".ai-model-readonly-pill code{font-family:ui-monospace,Consolas,monospace;color:var(--text);font-size:11.5px;}"
-                ".ai-model-lock-badge{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:999px;background:var(--accent-soft);color:var(--accent);white-space:nowrap;}"
-                ".ai-key-info-banner{margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--border);font-size:12px;line-height:1.5;color:var(--muted);}"
-                ".ai-key-info-banner strong{color:var(--text);}"
-                ".vision-multi-queue{margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--bg);border:1px solid var(--border);display:flex;flex-direction:column;gap:10px;}"
-                ".vision-queue-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:700;color:var(--text);}"
-                ".vision-queue-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px;}"
-                ".vision-thumb-card{position:relative;border-radius:9px;overflow:hidden;border:1px solid var(--border);background:var(--surface);aspect-ratio:4/3;}"
-                ".vision-thumb-card img{width:100%;height:100%;object-fit:cover;display:block;}"
-                ".vision-thumb-remove{position:absolute;top:4px;right:4px;width:20px;height:20px;border-radius:50%;background:rgba(15,17,24,0.82);color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center;cursor:pointer;border:none;}"
-                ".vision-confirm-gallery{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;}"
-                ".vision-confirm-gallery img{width:92px;height:68px;object-fit:cover;border-radius:8px;border:1px solid var(--border);}"
-                ".ai-profile-stack{display:flex;flex-direction:column;gap:14px;max-width:760px;}"
-                ".ai-preset-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;}"
-                ".ai-preset-chip{padding:5px 10px;border-radius:999px;border:1px solid var(--border);background:var(--bg);color:var(--muted);font-size:11.5px;font-weight:600;cursor:pointer;}"
-                ".ai-preset-chip:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft);}"
-                "#navAiProfileBtn .nav-label{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;text-align:center;}"
-                ".aurora-ambient-refresh{width:24px;height:24px;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;transition:background-color .14s ease,color .14s ease;}"
-                ".aurora-ambient-refresh:hover{background:var(--bg);color:var(--accent);border-color:var(--border);}"
-                ".ai-tone-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:4px;}"
-                ".ai-tone-card{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:12px 13px;border-radius:12px;background:var(--bg);border:1.5px solid var(--border);color:var(--text);text-align:left;cursor:pointer;transition:border-color .16s ease,background-color .16s ease,box-shadow .16s ease,transform .12s ease;}"
-                ".ai-tone-card:hover{border-color:rgba(142,132,216,0.55);background:var(--surface);transform:translateY(-1px);}"
-                ".ai-tone-card.is-selected{background:var(--accent-soft);border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 6px 16px rgba(142,132,216,0.18);}"
-                ".ai-tone-card-top{display:flex;align-items:center;justify-content:space-between;width:100%;gap:6px;}"
-                ".ai-tone-card-title{font-size:13px;font-weight:700;color:var(--text);display:inline-flex;align-items:center;gap:6px;}"
-                ".ai-tone-card.is-selected .ai-tone-card-title{color:var(--accent);}"
-                ".ai-tone-card-check{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--border);display:inline-flex;align-items:center;justify-content:center;font-size:10px;color:transparent;flex-shrink:0;}"
-                ".ai-tone-card.is-selected .ai-tone-card-check{background:var(--accent);border-color:var(--accent);color:#fff;}"
-                "[data-theme='dark'] .ai-tone-card.is-selected .ai-tone-card-check{color:#1A1B22;}"
-                ".ai-tone-card-sub{font-size:11.5px;color:var(--muted);line-height:1.35;}"
-                ".vision-limit-pill{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:4px 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:11.5px;font-weight:600;}"
-                ".note-ai-polish-btn{display:inline-flex;align-items:center;gap:5px;padding:8px 13px;border-radius:var(--radius-sm);border:1px solid rgba(142,132,216,0.45);background:var(--accent-soft);color:var(--accent);font-size:12.5px;font-weight:600;cursor:pointer;transition:background-color .14s ease,border-color .14s ease;}"
-                ".note-ai-polish-btn:hover:not(:disabled){border-color:var(--accent);}"
-                ".note-ai-polish-btn:disabled{opacity:.65;cursor:default;}"
-                "@media (max-width:680px){.ai-tone-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}"
-                "@keyframes auroraAmbientShimmer{0%{background-position:200% 0;}100%{background-position:-200% 0;}}"
-                ".aurora-ambient-bar{box-shadow:0 2px 10px rgba(0,0,0,0.03);transition:border-color .18s ease,background-color .18s ease,opacity .18s ease;}"
-                ".aurora-ambient-bar.is-loading .aurora-ambient-text{opacity:.55;}"
-                ".aurora-ambient-bar.is-loading{background:linear-gradient(90deg,var(--surface) 25%,var(--accent-soft) 50%,var(--surface) 75%);background-size:200% 100%;animation:auroraAmbientShimmer 1.6s ease-in-out infinite;}"
-                "html.desktop-sleeping .aurora-ambient-bar.is-loading,html.perf-lite .aurora-ambient-bar.is-loading{animation:none!important;}"
-                ".aurora-ambient-refresh:disabled{opacity:.45;cursor:default;}"
-                "button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid rgba(142,132,216,0.65);outline-offset:2px;}"
-                ".ai-key-info-banner{border-left:3px solid var(--accent);}"
-                "</style>"
+                + (
+                    "#sidebarBrandBtn,.sidebar-brand,#cmdPaletteBtn,#themeToggleBtn,.sidebar-footer{display:none!important;}"
+                    "@media (min-width:769px){.sidebar{padding-top:14px!important;}}"
+                    ".aurora-ambient-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 13px;margin:0 0 14px 0;border-radius:12px;background:var(--surface);border:1px solid var(--border);font-size:12.5px;color:var(--text);line-height:1.45;box-shadow:0 2px 10px rgba(0,0,0,0.03);transition:border-color .18s ease,background-color .18s ease,opacity .18s ease;}"
+                    ".aurora-ambient-bar.is-ai{border-color:rgba(142,132,216,0.42);background:linear-gradient(90deg,var(--accent-soft),var(--surface));}"
+                    ".aurora-ambient-left{display:flex;align-items:center;gap:8px;min-width:0;flex:1;}"
+                    ".aurora-ambient-pill{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);white-space:nowrap;flex-shrink:0;}"
+                    ".aurora-ambient-bar:not(.is-ai) .aurora-ambient-pill{background:var(--secondary-soft);color:var(--secondary);}"
+                    ".aurora-ambient-text{min-width:0;color:var(--text);}"
+                    ".ai-model-readonly-pill{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 11px;border-radius:9px;background:var(--bg);border:1px solid var(--border);font-size:12px;color:var(--muted);}"
+                    ".ai-model-readonly-pill code{font-family:ui-monospace,Consolas,monospace;color:var(--text);font-size:11.5px;}"
+                    ".ai-model-lock-badge{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:999px;background:var(--accent-soft);color:var(--accent);white-space:nowrap;}"
+                    ".ai-key-info-banner{margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--border);border-left:3px solid var(--accent);font-size:12px;line-height:1.5;color:var(--muted);}"
+                    ".ai-key-info-banner strong{color:var(--text);}"
+                    ".vision-multi-queue{margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--bg);border:1px solid var(--border);display:flex;flex-direction:column;gap:10px;}"
+                    ".vision-queue-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:700;color:var(--text);}"
+                    ".vision-queue-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px;}"
+                    ".vision-thumb-card{position:relative;border-radius:9px;overflow:hidden;border:1px solid var(--border);background:var(--surface);aspect-ratio:4/3;}"
+                    ".vision-thumb-card img{width:100%;height:100%;object-fit:cover;display:block;}"
+                    ".vision-thumb-remove{position:absolute;top:4px;right:4px;width:20px;height:20px;border-radius:50%;background:rgba(15,17,24,0.82);color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center;cursor:pointer;border:none;}"
+                    ".vision-confirm-gallery{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;}"
+                    ".vision-confirm-gallery img{width:92px;height:68px;object-fit:cover;border-radius:8px;border:1px solid var(--border);}"
+                    ".ai-profile-stack{display:flex;flex-direction:column;gap:14px;max-width:760px;}"
+                    ".ai-preset-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;}"
+                    ".ai-preset-chip{padding:5px 10px;border-radius:999px;border:1px solid var(--border);background:var(--bg);color:var(--muted);font-size:11.5px;font-weight:600;cursor:pointer;}"
+                    ".ai-preset-chip:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft);}"
+                    "#navAiProfileBtn .nav-label{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;text-align:center;}"
+                    ".aurora-ambient-refresh{width:24px;height:24px;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;transition:background-color .14s ease,color .14s ease;}"
+                    ".aurora-ambient-refresh:hover{background:var(--bg);color:var(--accent);border-color:var(--border);}"
+                    ".aurora-ambient-refresh:disabled{opacity:.45;cursor:default;}"
+                    ".ai-tone-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:4px;}"
+                    ".ai-tone-card{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:12px 13px;border-radius:12px;background:var(--bg);border:1.5px solid var(--border);color:var(--text);text-align:left;cursor:pointer;transition:border-color .16s ease,background-color .16s ease,box-shadow .16s ease,transform .12s ease;}"
+                    ".ai-tone-card:hover{border-color:rgba(142,132,216,0.55);background:var(--surface);transform:translateY(-1px);}"
+                    ".ai-tone-card.is-selected{background:var(--accent-soft);border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 6px 16px rgba(142,132,216,0.18);}"
+                    ".ai-tone-card-top{display:flex;align-items:center;justify-content:space-between;width:100%;gap:6px;}"
+                    ".ai-tone-card-title{font-size:13px;font-weight:700;color:var(--text);display:inline-flex;align-items:center;gap:6px;}"
+                    ".ai-tone-card.is-selected .ai-tone-card-title{color:var(--accent);}"
+                    ".ai-tone-card-check{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--border);display:inline-flex;align-items:center;justify-content:center;font-size:10px;color:transparent;flex-shrink:0;}"
+                    ".ai-tone-card.is-selected .ai-tone-card-check{background:var(--accent);border-color:var(--accent);color:#fff;}"
+                    "[data-theme='dark'] .ai-tone-card.is-selected .ai-tone-card-check{color:#1A1B22;}"
+                    ".ai-tone-card-sub{font-size:11.5px;color:var(--muted);line-height:1.35;}"
+                    ".vision-limit-pill{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:4px 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:11.5px;font-weight:600;}"
+                    ".note-ai-polish-btn{display:inline-flex;align-items:center;gap:5px;padding:8px 13px;border-radius:var(--radius-sm);border:1px solid rgba(142,132,216,0.45);background:var(--accent-soft);color:var(--accent);font-size:12.5px;font-weight:600;cursor:pointer;transition:background-color .14s ease,border-color .14s ease;}"
+                    ".note-ai-polish-btn:hover:not(:disabled){border-color:var(--accent);}"
+                    ".note-ai-polish-btn:disabled{opacity:.65;cursor:default;}"
+                    "@media (max-width:680px){.ai-tone-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}"
+                    "@keyframes auroraAmbientShimmer{0%{background-position:200% 0;}100%{background-position:-200% 0;}}"
+                    ".aurora-ambient-bar.is-loading .aurora-ambient-text{opacity:.55;}"
+                    ".aurora-ambient-bar.is-loading{background:linear-gradient(90deg,var(--surface) 25%,var(--accent-soft) 50%,var(--surface) 75%);background-size:200% 100%;animation:auroraAmbientShimmer 1.6s ease-in-out infinite;}"
+                    "html.desktop-sleeping .aurora-ambient-bar.is-loading,html.perf-lite .aurora-ambient-bar.is-loading{animation:none!important;}"
+                    "button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid rgba(142,132,216,0.65);outline-offset:2px;}"
+                    if is_desktop
+                    else ""
+                )
+                + "</style>"
             )
 
             if "<head>" in html_text:
@@ -3422,7 +3531,10 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
         allowed = {
             "name", "role", "theme", "roleConfig", "nvidiaApiKey",
             "aiPersonalInstructions", "aiTone", "aiAutoOrganize", "aiAmbientEnabled",
+            "lastView",
         }
+        if not DESKTOP_MODE:
+            allowed.add("nvidiaModel")
         updates = {}
         new_api_key = None
         for k, v in body.items():
@@ -3438,9 +3550,14 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                     updates[k] = tone if tone in ("balanced", "concise", "motivating", "formal") else "balanced"
                 elif k in ("aiAutoOrganize", "aiAmbientEnabled"):
                     updates[k] = "1" if bool(v) else "0"
+                elif k == "lastView":
+                    lv = str(v or "home").strip().lower()
+                    if lv in ("home", "calendar", "notes", "holidays", "vision", "ai-profile", "settings"):
+                        updates[k] = lv
                 else:
                     updates[k] = str(v)
-        updates["nvidiaModel"] = DEFAULT_MODEL
+        if DESKTOP_MODE:
+            updates["nvidiaModel"] = DEFAULT_MODEL
 
         if new_api_key is not None and not is_masked_api_key(new_api_key):
             prev_secrets = load_vault_secrets()
@@ -3449,13 +3566,15 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             if new_api_key != prev_key:
                 secret_patch["verifiedKeyHash"] = ""
             save_vault_secrets(secret_patch)
-            if new_api_key and new_api_key != prev_key:
+            if DESKTOP_MODE and new_api_key and new_api_key != prev_key:
                 prewarm_ai_systems()
 
-        if any(k in updates for k in ("aiPersonalInstructions", "aiTone")):
+        ai_profile_changed = any(k in updates for k in ("aiPersonalInstructions", "aiTone"))
+        if ai_profile_changed:
             with _AMBIENT_CACHE_LOCK:
                 _AMBIENT_CACHE["sig"] = ""
                 _AMBIENT_CACHE["ts"] = 0.0
+                _AMBIENT_CACHE["data"] = None
 
         with get_conn() as conn:
             for key, value in updates.items():
@@ -3465,6 +3584,8 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                     (key, value),
                 )
             conn.execute("DELETE FROM settings WHERE key = 'nvidiaApiKey'")
+            if ai_profile_changed:
+                conn.execute("DELETE FROM ai_cache WHERE cache_date IN ('ambient_v1', ?)", (datetime.now().strftime("%Y-%m-%d"),))
             current = get_user_settings_from_db(conn, mask_secret=True)
 
         self._send_json(200, {"userSettings": current})
@@ -3501,7 +3622,8 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
 
         invalidate_reminder_cache()
         sync_item_to_vault(item)
-        _schedule_debounced_organize()
+        if DESKTOP_MODE:
+            _schedule_debounced_organize()
         self._send_json(201, {"item": item})
 
     def _handle_update_item(self, item_id: str) -> None:
@@ -3613,7 +3735,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
         if not force and cache_row and cache_row["payload"]:
             try:
                 cached_data = json.loads(cache_row["payload"])
-                if _is_daily_cache_fresh(cached_data, items, now_dt, today_str, now_time):
+                if _is_daily_cache_fresh(cached_data, items, now_dt, today_str, now_time, user_settings=user_settings):
                     if isinstance(cached_data.get("quickActions"), list):
                         for act in cached_data["quickActions"]:
                             if isinstance(act, dict):
@@ -3648,9 +3770,14 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 "data": fb,
             })
 
+        daily_tone_desc = {
+            "concise": "çok kısa, doğrudan ve özlü",
+            "motivating": "sıcak, pozitif ve motive edici",
+            "formal": "resmi, saygılı ('siz' dili) ve profesyonel",
+        }.get(str(user_settings.get("aiTone") or "balanced").strip().lower(), "kısa, doğal ve aksiyon odaklı")
         system_prompt = (
             f"{build_personal_ai_prefix(user_settings)}"
-            "Sen Aurora kişisel planlama asistanısın. Kullanıcının günlük durumuna göre ultra kısa, motive edici, doğal Türkçe ve aksiyon odaklı öneri üretirsin.\n"
+            f"Sen Aurora kişisel planlama asistanısın. Kullanıcının günlük durumuna göre {daily_tone_desc} Türkçe öneri üretirsin.\n"
             "Yanıtını SADECE şu JSON şemasında ver:\n"
             '{"headline": "kısa başlık", "suggestion": "1-2 cümle kişisel öneri", "quickActions": [{"label": "buton metni", "title": "etkinlik başlığı", "date": "YYYY-MM-DD", "time": "HH:MM", "priority": 1|2|3, "tags": ["tag1","tag2"]}]}.\n'
             f"KRITIK ZAMAN KURALI: Bugünün tarihi {today_str} (YYYY-MM-DD) ve ŞU ANKİ SAAT {now_time} (24 saat). ASLA bugünden önceki bir tarih üretme.\n"
@@ -3661,6 +3788,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             "Önem derecesi (priority): 1=Düşük, 2=Orta, 3=Kritik (rezervasyon, bilet, sınav, başvuru, teslim).\n"
             "Etiketler: En fazla 1-2 adet, tek kelimeli, küçük harfli Türkçe etiket (tatil, bilet, otel, sınav, iş, ders, hazırlık, seyahat, rezervasyon, ulaşım, alışveriş, mola, dinlenme, çalışma, teslim, proje, yaratıcı, iletişim, özet, tekrar, plan, not, hatırlatma, toplantı, randevu, sağlık, spor, eğlence, aile, arkadaş, kişisel, diğer). 'ai' etiketi ASLA kullanma.\n"
             "Başka hiçbir metin veya markdown çiti ekleme."
+            f"{build_personal_ai_enforcement(user_settings)}"
         )
 
         holiday_items = [it for it in items if "tatil" in (it.get("tags") or [])]
@@ -3711,6 +3839,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                     act["mode"] = "open"
             ai_res["quickActions"] = sanitized_actions
             ai_res["_generatedAt"] = now_dt.isoformat()
+            ai_res["_promptSig"] = _personal_prompt_sig(user_settings)
             with get_conn() as conn:
                 conn.execute(
                     "INSERT INTO ai_cache (cache_date, payload) VALUES (?, ?) "
@@ -3889,6 +4018,12 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             "roleConfig": user_settings.get("roleConfig", {}),
             "pendingItems": pending_ctx,
         }
+        if DESKTOP_MODE:
+            _ci = str(user_settings.get("aiPersonalInstructions") or "").strip()[:500]
+            if _ci:
+                context_payload["userCustomInstructions"] = _ci
+            if user_settings.get("aiTone") and user_settings.get("aiTone") != "balanced":
+                context_payload["preferredTone"] = user_settings.get("aiTone")
         if delete_check_ctx is not None:
             context_payload["deleteCheck"] = delete_check_ctx
 
@@ -3897,7 +4032,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             f"{identity_line}\n"
             f"Bugün: {today_str} ({weekday_tr}), Saat: {now_time} ({time_period_hint}).\n"
             f"{_build_week_calendar_guide(now_dt)}\n"
-            "Kullanıcıyla doğal, kısa, samimi ve pratik Türkçe sohbet et. Önceki sohbet mesajlarını (`history`) mutlaka hatırla ve aynı şeyi tekrar etme.\n"
+            "Kullanıcıyla seçili iletişim tarzına ve özel talimatlarına tam uyarak doğal, net ve pratik Türkçe sohbet et. Önceki sohbet mesajlarını (`history`) mutlaka hatırla ve aynı şeyi tekrar etme.\n"
             "KURALLAR:\n"
             "1. KİMLİK: Adın Aurora ve rolün yalnızca 'kişisel asistan'dır. Rolleri karıştırma (Aurora sensin, kullanıcı değil).\n"
             f"{time_tone_rule}\n"
@@ -3912,8 +4047,9 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             "6. KRİTİK DÜRÜSTLÜK KURALI: Sen takvime doğrudan kayıt ekleyemez veya silemezsin; işlem YALNIZCA kullanıcı mesajın altındaki butonlara tıkladığında gerçekleşir. Bu yüzden `reply` içinde ASLA 'ekledim', 'sildim', 'kaldırdım' deme; yalnızca gerçekten `actions` ürettiğinde 'Aşağıda hazırladım, butonlarla silebilir/ekleyebilirsin' de.\n"
             "7. `op: add` için mevcut `pendingItems` içinde aynı tarihte zaten var olan işi tekrar ekleme; her ekleme için 1 kelimelik `shortLabel` ver. Tüm yeni tarihler bugün veya sonrası, bugünkü saatler şimdiki saatten sonra olmalı.\n"
             "YALNIZCA GEÇERLİ JSON DÖNDÜR (markdown çiti veya ek metin yok):\n"
-            '{"reply": "Kısa, samimi, faydalı Türkçe yanıt", "actions": [{"op": "add|delete", "itemId": "sadece delete için pendingItems id", "label": "Kısa buton metni", "title": "Başlık", "shortLabel": "TekKelime", "content": "", "type": "event|note", "date": "YYYY-MM-DD", "time": "HH:MM veya boş", "priority": 0|1|2|3, "tags": ["plan"]}]}\n\n'
+            '{"reply": "Seçili üsluba ve kullanıcı talimatlarına uygun faydalı Türkçe yanıt", "actions": [{"op": "add|delete", "itemId": "sadece delete için pendingItems id", "label": "Kısa buton metni", "title": "Başlık", "shortLabel": "TekKelime", "content": "", "type": "event|note", "date": "YYYY-MM-DD", "time": "HH:MM veya boş", "priority": 0|1|2|3, "tags": ["plan"]}]}\n\n'
             f"Kullanıcı Bağlamı: {json.dumps(context_payload, ensure_ascii=False)}"
+            f"{build_personal_ai_enforcement(user_settings)}"
         )
 
         messages = [{"role": "system", "content": system_prompt}]
@@ -4087,6 +4223,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             "Önem derecesi (priority): 1=Düşük, 2=Orta, 3=Kritik (rezervasyon, bilet, sınav, başvuru, teslim).\n"
             "Etiketler: En fazla 1-2 adet, tek kelimeli, küçük harfli Türkçe etiket. 'ai' etiketi ASLA kullanma.\n"
             "Başlığı açıklamaya tekrar yazma. Başka hiçbir metin veya markdown çiti ekleme."
+            f"{build_personal_ai_enforcement(user_settings)}"
         )
 
         user_content = json.dumps({"prompt": prompt, "context": context}, ensure_ascii=False)
@@ -4214,6 +4351,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             "    }\n"
             "  ]\n"
             "}"
+            f"{build_personal_ai_enforcement(user_settings)}"
         )
 
         user_meta = {"today": today_str, "imageCount": img_count}
@@ -4337,6 +4475,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             "- tags: max 2 tek kelimeli küçük harf Türkçe etiket ('ai' kullanma).\n"
             "- title: tarih/saat kelimeleri temizlenmiş net başlık (max 70 karakter; boş kalırsa orijinal metni kullan).\n"
             "Başka hiçbir metin veya markdown çiti ekleme."
+            f"{build_personal_ai_enforcement(user_settings)}"
         )
 
         user_content = json.dumps({"text": text, "today": today_str, "weekday": weekday}, ensure_ascii=False)
@@ -4432,6 +4571,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             f"{_build_week_calendar_guide(now_dt)}\n"
             "YALNIZCA geçerli JSON döndür:\n"
             '{"title": "Net kısa başlık (max 70 krk)", "content": "Düzenlenmiş, okunabilir Türkçe içerik", "type": "event|note", "date": "YYYY-MM-DD veya boş", "time": "HH:MM veya boş", "priority": 0|1|2|3, "tags": ["etiket"], "shortLabel": "TekKelime"}'
+            f"{build_personal_ai_enforcement(user_settings)}"
         )
 
         user_content = json.dumps({
@@ -4491,7 +4631,8 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             if result.get("ok"):
                 save_vault_secrets({"nvidiaApiKey": api_key, "verifiedKeyHash": _key_hash(api_key)})
                 result["verified"] = True
-                prewarm_ai_systems()
+                if DESKTOP_MODE:
+                    prewarm_ai_systems()
             return self._send_json(200, result)
         except RateLimitError as e:
             return self._send_json(200, {
@@ -4555,8 +4696,9 @@ def start_embedded_server(preferred_port: int = PORT, desktop_mode: bool = True,
 
 
 def run() -> None:
+    global DESKTOP_MODE
+    DESKTOP_MODE = False
     init_db()
-    prewarm_ai_systems()
     server = ThreadingHTTPServer((HOST, PORT), PlannerRequestHandler)
     print(f"{APP_NAME} sunucusu çalışıyor: http://localhost:{PORT}")
     print(f"SQLite Veritabanı: {DB_PATH}")

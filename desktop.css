@@ -3638,7 +3638,7 @@ html.desktop-app .view:not(#view-aurora-ai) .view-container > :last-child {
 }
 
 /* ==========================================================================
-   v2.7.1 — 40PX BOTTOM CLEARANCE, SELECTABLE MODEL PILL, NOTES PERF & MULTI-HOUR SELECTION
+   v2.7.2 — 40PX BOTTOM CLEARANCE, SELECTABLE MODEL PILL, NOTES PERF & MULTI-HOUR SELECTION
    ========================================================================== */
 
 /* Non-collapsing 40px bottom clearance across all scrollable views (Settings, Holidays, Notes, Calendar, Home) */
@@ -3844,4 +3844,52 @@ html.desktop-app .notes-past-section {
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.26);
   transform: scale(1.01);
   transition: none !important;
+}
+
+/* v2.7.2 — Smooth ambient text swap, inline exam priority & detail banner badges */
+@keyframes auroraAmbientSwap {
+  0% { opacity: 0.35; transform: translateY(3px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+.aurora-ambient-text.is-swapping {
+  display: inline-block;
+  animation: auroraAmbientSwap 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.role-sub-item-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.role-exam-prio-select {
+  width: auto !important;
+  min-width: 102px;
+  padding: 5px 24px 5px 9px !important;
+  font-size: 11.5px !important;
+  height: 30px;
+}
+
+.cal-exam-banner,
+.cal-shift-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cal-banner-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.cal-exam-banner.is-critical-banner {
+  border-color: rgba(244, 63, 94, 0.42) !important;
+  background-color: rgba(244, 63, 94, 0.08) !important;
+}
+
+.card-dot.dot-danger {
+  background-color: #f43f5e;
 }

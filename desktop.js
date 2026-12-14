@@ -23,7 +23,7 @@
   let _updateUpToDate = false;
   let _pointerMovedAfterReveal = false;
   let _status = {
-    version: "2.5.2",
+    version: "2.6.0",
     githubRepo: "kurucaberk/aurora",
     isFrozen: false,
     alwaysOnTop: false,
@@ -280,7 +280,7 @@
           <img src="aurora-logo.png" alt="Aurora" class="tb-logo" draggable="false" />
           <div class="tb-brand-text" data-win-drag="1">
             <span class="tb-app-name">Aurora</span>
-            <span class="tb-app-ver" id="tbAppVersion">v2.5.2</span>
+            <span class="tb-app-ver" id="tbAppVersion">v2.6.0</span>
           </div>
         </div>
         <div class="tb-nav-history">
@@ -291,14 +291,13 @@
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
           </button>
         </div>
-      </div>
-
-      <div class="tb-center" id="tbDragCenter" data-win-drag="1">
         <button type="button" class="tb-next-event is-hidden" id="tbNextEventBtn" tabindex="-1" title="Sıradaki kaydı Takvim'de aç">
           <span class="tb-next-dot"></span>
           <span class="tb-next-text" id="tbNextEventText"></span>
         </button>
       </div>
+
+      <div class="tb-center" id="tbDragCenter" data-win-drag="1"></div>
 
       <div class="tb-right">
         <div class="tb-tools">
@@ -2334,8 +2333,13 @@
   }
 
   function receiveCapturedScreen(dataUrl) {
-    if (!dataUrl || typeof VisionView === "undefined") return;
+    if (!dataUrl) return;
     setSleepState(false);
+    if (window.AuroraAiHub && typeof window.AuroraAiHub.receiveScreenshot === "function") {
+      window.AuroraAiHub.receiveScreenshot(dataUrl);
+      return;
+    }
+    if (typeof VisionView === "undefined") return;
     if (typeof Router !== "undefined") Router.navigate("vision");
     if (Array.isArray(VisionView.queuedImages) && VisionView.queuedImages.length > 0) {
       if (VisionView.queuedImages.length >= (VisionView.MAX_IMAGES || 5)) {

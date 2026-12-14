@@ -63,7 +63,7 @@ DESKTOP_TOKEN = ""
 DESKTOP_WAKEUP_TOKEN = ""
 DESKTOP_WAKEUP_CALLBACK = None
 
-APP_VERSION = "2.5.2"
+APP_VERSION = "2.6.0"
 APP_NAME = "Aurora — Kişisel Planlama"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 NVIDIA_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
@@ -110,6 +110,18 @@ def normalize_priority(value) -> int:
     except (TypeError, ValueError):
         return 0
     return pr if pr in (0, 1, 2, 3) else 0
+
+
+def normalize_duration_min(value, default: int = 60) -> int:
+    try:
+        d = int(value)
+    except (TypeError, ValueError):
+        return default
+    if d < 15:
+        return 15
+    if d > 480:
+        return 480
+    return d
 
 
 def normalize_time_str(value) -> str:
@@ -777,7 +789,8 @@ def build_ics_calendar(items: list[dict]) -> str:
 
         if time_str:
             dt_start = datetime.strptime(f"{date_str} {time_str}", "%Y-%m-%d %H:%M")
-            dt_end = dt_start + timedelta(hours=1)
+            dur_min = normalize_duration_min(it.get("durationMin", 60))
+            dt_end = dt_start + timedelta(minutes=dur_min)
             lines.append(f"DTSTART:{dt_start.strftime('%Y%m%dT%H%M%S')}")
             lines.append(f"DTEND:{dt_end.strftime('%Y%m%dT%H%M%S')}")
         else:
@@ -802,6 +815,430 @@ def build_ics_calendar(items: list[dict]) -> str:
     return "\r\n".join(lines) + "\r\n"
 
 
+def _ics_unescape(text: str) -> str:
+    return (
+        str(text or "")
+        .replace("\\n", "\n")
+        .replace("\\N", "\n")
+        .replace("\\,", ",")
+        .replace("\\;", ";")
+        .replace("\\\\", "\\")
+    ).strip()
+
+
+def _parse_ics_dt(raw_val: str) -> tuple[str, str, datetime | None]:
+    """RFC 5545 DTSTART/DTEND değerini yerel (YYYY-MM-DD, HH:MM, datetime) üçlüsüne çevirir."""
+    v = str(raw_val or "").strip()
+    if not v:
+        return "", "", None
+    m_date = re.match(r"^(\d{4})(\d{2})(\d{2})$", v)
+    if m_date:
+        try:
+            dt = datetime(int(m_date.group(1)), int(m_date.group(2)), int(m_date.group(3)))
+            return dt.strftime("%Y-%m-%d"), "", dt
+        except ValueError:
+            return "", "", None
+    m_dt = re.match(r"^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?(Z?)$", v, re.IGNORECASE)
+    if m_dt:
+        try:
+            dt = datetime(
+                int(m_dt.group(1)), int(m_dt.group(2)), int(m_dt.group(3)),
+                int(m_dt.group(4)), int(m_dt.group(5)), int(m_dt.group(6) or 0),
+            )
+            if m_dt.group(7).upper() == "Z":
+                dt = dt.replace(tzinfo=timezone.utc).astimezone().replace(tzinfo=None)
+            return dt.strftime("%Y-%m-%d"), dt.strftime("%H:%M"), dt
+        except ValueError:
+            return "", "", None
+    return "", "", None
+
+
+def parse_ics_calendar(ics_text: str) -> list[dict]:
+    """RFC 5545 .ics dosyasını Aurora kayıt listesine dönüştürür."""
+    if not isinstance(ics_text, str) or "BEGIN:VEVENT" not in ics_text.upper():
+        return []
+    # Satır katlamasını (CRLF + boşluk/tab) aç
+    unfolded = re.sub(r"\r?\n[ \t]", "", ics_text)
+    raw_lines = unfolded.splitlines()
+
+    events: list[dict] = []
+    cur: dict | None = None
+    for line in raw_lines:
+        s = line.strip()
+        if not s:
+            continue
+        up = s.upper()
+        if up == "BEGIN:VEVENT":
+            cur = {}
+            continue
+        if up == "END:VEVENT":
+            if cur is not None:
+                d_start, t_start, dt_s = _parse_ics_dt(cur.get("DTSTART", ""))
+                _, _, dt_e = _parse_ics_dt(cur.get("DTEND", ""))
+                title = _ics_unescape(cur.get("SUMMARY", "")) or "İçe Aktarılan Etkinlik"
+                desc = _ics_unescape(cur.get("DESCRIPTION", ""))
+                dur = 60
+                if dt_s and dt_e and t_start:
+                    diff_m = int((dt_e - dt_s).total_seconds() // 60)
+                    if 15 <= diff_m <= 480:
+                        dur = diff_m
+                raw_cats = _ics_unescape(cur.get("CATEGORIES", ""))
+                tags = [c.strip().lower()[:14] for c in raw_cats.split(",") if c.strip()][:2]
+                ics_prio = 0
+                try:
+                    p_num = int(cur.get("PRIORITY", "0"))
+                    if 1 <= p_num <= 4:
+                        ics_prio = 3
+                    elif p_num == 5:
+                        ics_prio = 2
+                    elif 6 <= p_num <= 9:
+                        ics_prio = 1
+                except ValueError:
+                    ics_prio = 0
+                completed = str(cur.get("STATUS", "")).upper() == "COMPLETED"
+                if d_start:
+                    events.append({
+                        "type": "event",
+                        "title": title[:100],
+                        "content": desc[:2000],
+                        "date": d_start,
+                        "time": t_start,
+                        "durationMin": dur,
+                        "tags": tags or ["plan"],
+                        "priority": ics_prio,
+                        "completed": completed,
+                        "source": "ics-import",
+                    })
+            cur = None
+            continue
+        if cur is not None and ":" in s:
+            key_part, _, val_part = s.partition(":")
+            base_key = key_part.split(";", 1)[0].strip().upper()
+            if base_key in ("SUMMARY", "DESCRIPTION", "DTSTART", "DTEND", "CATEGORIES", "PRIORITY", "STATUS", "UID"):
+                cur[base_key] = val_part.strip()
+    return events
+
+
+# ==========================================================================
+# AKILLI TAKVİM MOTORU (ÇAKIŞMA, TEKRAR, BOŞ ARALIK & OTO YERLEŞTİRME)
+# ==========================================================================
+def _time_to_min(time_str: str) -> int | None:
+    t = normalize_time_str(time_str)
+    if not t:
+        return None
+    hh, mm = map(int, t.split(":"))
+    return hh * 60 + mm
+
+
+def _min_to_time(mins: int) -> str:
+    mins = max(0, min(23 * 60 + 59, int(mins)))
+    return f"{mins // 60:02d}:{mins % 60:02d}"
+
+
+def _title_similarity(a: str, b: str) -> float:
+    fa = re.sub(r"\s+", " ", _tr_fold(a)).strip()
+    fb = re.sub(r"\s+", " ", _tr_fold(b)).strip()
+    if not fa or not fb:
+        return 0.0
+    if fa == fb:
+        return 1.0
+    return difflib.SequenceMatcher(None, fa, fb).ratio()
+
+
+def analyze_day_schedule(date_str: str, items: list[dict], user_settings: dict) -> dict:
+    """Seçili gün için saatlik blokları, çakışmaları, mükerrer kayıtları ve boş aralıkları hesaplar."""
+    d_norm = normalize_date_str(date_str) or datetime.now().strftime("%Y-%m-%d")
+    day_items = [it for it in items if it.get("date") == d_norm]
+
+    timed_blocks = []
+    all_day_items = []
+    for it in day_items:
+        sm = _time_to_min(it.get("time", ""))
+        if sm is None:
+            all_day_items.append(it)
+            continue
+        dur = normalize_duration_min(it.get("durationMin", 60))
+        em = min(24 * 60, sm + dur)
+        timed_blocks.append({
+            "id": it["id"],
+            "title": it["title"],
+            "shortLabel": it.get("shortLabel") or "",
+            "type": it.get("type") or "event",
+            "date": d_norm,
+            "time": _min_to_time(sm),
+            "endTime": _min_to_time(em),
+            "startMin": sm,
+            "endMin": em,
+            "durationMin": dur,
+            "priority": normalize_priority(it.get("priority", 0)),
+            "completed": bool(it.get("completed", False)),
+            "tags": it.get("tags") or [],
+            "conflict": False,
+            "duplicate": False,
+        })
+
+    timed_blocks.sort(key=lambda x: (x["startMin"], -x["priority"], x["title"]))
+
+    conflicts = []
+    duplicates = []
+    seen_pairs = set()
+
+    active_blocks = [b for b in timed_blocks if not b["completed"]]
+    for i in range(len(active_blocks)):
+        for j in range(i + 1, len(active_blocks)):
+            a = active_blocks[i]
+            b = active_blocks[j]
+            if a["startMin"] < b["endMin"] and b["startMin"] < a["endMin"]:
+                pair_key = (a["id"], b["id"])
+                if pair_key in seen_pairs:
+                    continue
+                seen_pairs.add(pair_key)
+                sim = _title_similarity(a["title"], b["title"])
+                if sim >= 0.82 and abs(a["startMin"] - b["startMin"]) <= 30:
+                    a["duplicate"] = True
+                    b["duplicate"] = True
+                    duplicates.append({
+                        "aId": a["id"], "bId": b["id"],
+                        "aTitle": a["title"], "bTitle": b["title"],
+                        "time": a["time"],
+                    })
+                else:
+                    a["conflict"] = True
+                    b["conflict"] = True
+                    conflicts.append({
+                        "aId": a["id"], "bId": b["id"],
+                        "aTitle": a["title"], "bTitle": b["title"],
+                        "aTime": a["time"], "bTime": b["time"],
+                        "overlapStart": _min_to_time(max(a["startMin"], b["startMin"])),
+                        "overlapEnd": _min_to_time(min(a["endMin"], b["endMin"])),
+                    })
+
+    # Rol bazlı meşguliyet (sınav / vardiya)
+    role = user_settings.get("role", "student")
+    role_cfg = user_settings.get("roleConfig") if isinstance(user_settings.get("roleConfig"), dict) else {}
+    exam_busy = []
+    if role == "student" and isinstance(role_cfg.get("exams"), list):
+        for ex in role_cfg["exams"]:
+            if not isinstance(ex, dict):
+                continue
+            s = normalize_date_str(ex.get("startDate") or ex.get("date"))
+            e = normalize_date_str(ex.get("endDate")) or s
+            if s and s <= d_norm <= e:
+                exam_busy.append({"course": ex.get("course") or "Sınav", "type": ex.get("type") or "Sınav"})
+
+    shift_busy = []
+    if role == "employee" and role_cfg.get("shiftMode") == "shift":
+        for so in (role_cfg.get("shiftOffDates") or []):
+            if isinstance(so, dict) and normalize_date_str(so.get("date")) == d_norm and so.get("type") == "work":
+                shift_busy.append({"label": so.get("label") or "Çalışma Vardiyası"})
+
+    # 08:00 - 22:00 arası boş aralıklar (15 dk esneklikle)
+    day_start = 8 * 60
+    day_end = 22 * 60
+    now_dt = datetime.now()
+    if d_norm == now_dt.strftime("%Y-%m-%d"):
+        cur_m = now_dt.hour * 60 + now_dt.minute + 15
+        # 15 dakikalık ızgaraya yuvarla
+        cur_m = ((cur_m + 14) // 15) * 15
+        day_start = max(day_start, cur_m)
+
+    busy_intervals = sorted(
+        [(b["startMin"], b["endMin"]) for b in active_blocks],
+        key=lambda x: x[0],
+    )
+    merged_busy = []
+    for s, e in busy_intervals:
+        if not merged_busy or s > merged_busy[-1][1]:
+            merged_busy.append([s, e])
+        else:
+            merged_busy[-1][1] = max(merged_busy[-1][1], e)
+
+    free_slots = []
+    cursor = day_start
+    for s, e in merged_busy:
+        if s > cursor and (s - cursor) >= 30:
+            free_slots.append({
+                "startMin": cursor,
+                "endMin": min(s, day_end),
+                "start": _min_to_time(cursor),
+                "end": _min_to_time(min(s, day_end)),
+                "durationMin": min(s, day_end) - cursor,
+            })
+        cursor = max(cursor, e)
+    if cursor < day_end and (day_end - cursor) >= 30:
+        free_slots.append({
+            "startMin": cursor,
+            "endMin": day_end,
+            "start": _min_to_time(cursor),
+            "end": _min_to_time(day_end),
+            "durationMin": day_end - cursor,
+        })
+
+    return {
+        "ok": True,
+        "date": d_norm,
+        "blocks": timed_blocks,
+        "allDayItems": all_day_items,
+        "conflicts": conflicts,
+        "duplicates": duplicates,
+        "freeSlots": free_slots,
+        "examBusy": exam_busy,
+        "shiftBusy": shift_busy,
+    }
+
+
+def find_best_free_slot(
+    duration_min: int,
+    target_date: str,
+    items: list[dict],
+    user_settings: dict,
+    priority: int = 0,
+    exclude_id: str = "",
+) -> dict:
+    """Mevcut planlar, 15 dk nefes payı ve önceliğe göre en uygun boş zaman dilimini hesaplar."""
+    dur = normalize_duration_min(duration_min, default=60)
+    today_dt = datetime.now()
+    today_str = today_dt.strftime("%Y-%m-%d")
+    start_date_str = normalize_date_str(target_date) or today_str
+    if start_date_str < today_str:
+        start_date_str = today_str
+    base_dt = datetime.strptime(start_date_str, "%Y-%m-%d")
+    filtered_items = [it for it in items if it.get("id") != exclude_id]
+
+    instr_folded = _tr_fold(user_settings.get("aiPersonalInstructions") or "")
+    prefers_morning = any(k in instr_folded for k in ("sabah", "09:00", "ogleden once"))
+    prefers_evening = any(k in instr_folded for k in ("aksam", "gece"))
+
+    candidates = []
+    for day_offset in range(4):
+        cand_date = (base_dt + timedelta(days=day_offset)).strftime("%Y-%m-%d")
+        analysis = analyze_day_schedule(cand_date, filtered_items, user_settings)
+        # 15 dk nefes paylı başlangıç önerileri
+        day_load = len([b for b in analysis["blocks"] if not b["completed"]])
+        has_exam = bool(analysis["examBusy"])
+
+        for slot in analysis["freeSlots"]:
+            s_min = slot["startMin"]
+            e_min = slot["endMin"]
+            # Eğer bu boşluk bir etkinliğin hemen ardından geliyorsa 15 dk tampon koy (yeterli yer varsa)
+            adj_start = s_min + 15 if (e_min - (s_min + 15) >= dur and s_min > 8 * 60) else s_min
+            adj_start = ((adj_start + 14) // 15) * 15
+            if adj_start + dur > e_min:
+                adj_start = s_min
+            if adj_start + dur > e_min:
+                continue
+
+            # Skor hesaplama: aynı gün + dengeli yoğunluk + tercih edilen saat dilimi
+            score = 100.0 - (day_offset * 18.0) - (day_load * 4.0)
+            if has_exam:
+                score -= 12.0
+            hour = adj_start // 60
+            if 9 <= hour <= 12:
+                score += 12.0 if (priority >= 2 or prefers_morning) else 6.0
+            elif 14 <= hour <= 17:
+                score += 9.0
+            elif 18 <= hour <= 20:
+                score += 10.0 if prefers_evening else 2.0
+            else:
+                score -= 6.0
+
+            reason_parts = []
+            if day_offset == 0:
+                reason_parts.append("Seçili günde çakışmasız boş aralık")
+            else:
+                dt_c = datetime.strptime(cand_date, "%Y-%m-%d")
+                reason_parts.append(f"{dt_c.day} {TR_MONTHS_DISPLAY[dt_c.month]} en ferah aralık")
+            if 9 <= hour <= 12 and (priority >= 2 or prefers_morning):
+                reason_parts.append("yüksek odak saatleri")
+            elif adj_start > s_min:
+                reason_parts.append("önceki kayıttan 15 dk sonra")
+
+            candidates.append({
+                "score": round(score, 1),
+                "date": cand_date,
+                "time": _min_to_time(adj_start),
+                "endTime": _min_to_time(adj_start + dur),
+                "durationMin": dur,
+                "reason": " • ".join(reason_parts),
+            })
+
+    candidates.sort(key=lambda c: (-c["score"], c["date"], c["time"]))
+    if not candidates:
+        fallback_date = (base_dt + timedelta(days=1)).strftime("%Y-%m-%d")
+        return {
+            "ok": True,
+            "slot": {
+                "date": fallback_date,
+                "time": "10:00",
+                "endTime": _min_to_time(10 * 60 + dur),
+                "durationMin": dur,
+                "reason": "Ertesi sabah ilk uygun saat",
+            },
+            "alternatives": [],
+        }
+
+    return {
+        "ok": True,
+        "slot": candidates[0],
+        "alternatives": candidates[1:4],
+    }
+
+
+def suggest_conflict_resolutions(date_str: str, items: list[dict], user_settings: dict) -> dict:
+    """Seçili gündeki çakışan etkinlikler için otomatik kaydırma önerileri üretir."""
+    d_norm = normalize_date_str(date_str) or datetime.now().strftime("%Y-%m-%d")
+    analysis = analyze_day_schedule(d_norm, items, user_settings)
+    if not analysis["conflicts"]:
+        return {"ok": True, "date": d_norm, "proposals": []}
+
+    working_items = [dict(it) for it in items]
+    by_id = {it["id"]: it for it in working_items}
+    moved_ids = set()
+    proposals = []
+
+    for c in analysis["conflicts"]:
+        a = by_id.get(c["aId"])
+        b = by_id.get(c["bId"])
+        if not a or not b:
+            continue
+        # Daha düşük öncelikli (eşitse daha geç başlayan) kaydı taşı
+        pa = normalize_priority(a.get("priority", 0))
+        pb = normalize_priority(b.get("priority", 0))
+        mover = b if pa >= pb else a
+        anchor = a if mover is b else b
+        if mover["id"] in moved_ids:
+            continue
+        moved_ids.add(mover["id"])
+
+        dur = normalize_duration_min(mover.get("durationMin", 60))
+        res = find_best_free_slot(
+            duration_min=dur,
+            target_date=d_norm,
+            items=working_items,
+            user_settings=user_settings,
+            priority=normalize_priority(mover.get("priority", 0)),
+            exclude_id=mover["id"],
+        )
+        slot = res.get("slot")
+        if slot:
+            old_time = mover.get("time") or ""
+            mover["date"] = slot["date"]
+            mover["time"] = slot["time"]
+            proposals.append({
+                "itemId": mover["id"],
+                "title": mover["title"],
+                "fromDate": d_norm,
+                "fromTime": old_time,
+                "toDate": slot["date"],
+                "toTime": slot["time"],
+                "toEndTime": slot["endTime"],
+                "durationMin": dur,
+                "reason": f"'{anchor['title']}' ile çakışma giderildi",
+            })
+
+    return {"ok": True, "date": d_norm, "proposals": proposals}
+
+
 
 
 def get_export_json_bytes(include_key: bool = False) -> bytes:
@@ -811,7 +1248,7 @@ def get_export_json_bytes(include_key: bool = False) -> bytes:
             user_settings.pop("nvidiaApiKey", None)
 
         item_rows = conn.execute(
-            "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label "
+            "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60) AS duration_min "
             "FROM items ORDER BY updated_at DESC"
         ).fetchall()
         items = [row_to_item(r) for r in item_rows]
@@ -829,7 +1266,7 @@ def get_export_json_bytes(include_key: bool = False) -> bytes:
 def get_export_ics_bytes() -> bytes:
     with get_conn() as conn:
         item_rows = conn.execute(
-            "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label "
+            "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60) AS duration_min "
             "FROM items WHERE date != '' ORDER BY date ASC, time ASC"
         ).fetchall()
         items = [row_to_item(r) for r in item_rows]
@@ -1283,7 +1720,7 @@ def sync_vault_with_db() -> dict:
     with _VAULT_LOCK:
         with get_conn() as conn:
             rows = conn.execute(
-                "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label "
+                "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60) AS duration_min "
                 "FROM items"
             ).fetchall()
             db_items = {r["id"]: row_to_item(r) for r in rows}
@@ -1343,8 +1780,8 @@ def sync_vault_with_db() -> dict:
                         conn.execute(
                             """
                             INSERT OR REPLACE INTO items
-                            (id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            (id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, duration_min)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                             """,
                             (
                                 new_item["id"], new_item["type"], new_item["title"],
@@ -1353,6 +1790,7 @@ def sync_vault_with_db() -> dict:
                                 new_item["source"], new_item["updatedAt"],
                                 new_item["priority"], 1 if new_item["completed"] else 0,
                                 new_item["shortLabel"],
+                                new_item["durationMin"],
                             ),
                         )
                         db_items[new_item["id"]] = new_item
@@ -1848,8 +2286,28 @@ def init_db() -> None:
                 updated_at TEXT,
                 priority INTEGER DEFAULT 0,
                 completed INTEGER DEFAULT 0,
-                short_label TEXT DEFAULT ''
+                short_label TEXT DEFAULT '',
+                duration_min INTEGER DEFAULT 60
             );
+
+            CREATE TABLE IF NOT EXISTS chat_sessions (
+                id TEXT PRIMARY KEY,
+                title TEXT,
+                created_at TEXT,
+                updated_at TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS chat_messages (
+                id TEXT PRIMARY KEY,
+                session_id TEXT,
+                role TEXT,
+                content TEXT,
+                actions_json TEXT,
+                images_count INTEGER DEFAULT 0,
+                created_at TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_chat_msg_session ON chat_messages(session_id, created_at ASC);
 
             CREATE TABLE IF NOT EXISTS habit_profile (
                 key TEXT PRIMARY KEY,
@@ -1872,6 +2330,8 @@ def init_db() -> None:
             conn.execute("ALTER TABLE items ADD COLUMN completed INTEGER DEFAULT 0")
         if "short_label" not in cols:
             conn.execute("ALTER TABLE items ADD COLUMN short_label TEXT DEFAULT ''")
+        if "duration_min" not in cols:
+            conn.execute("ALTER TABLE items ADD COLUMN duration_min INTEGER DEFAULT 60")
 
         for key, value in DEFAULT_SETTINGS.items():
             if key == "nvidiaApiKey":
@@ -1939,7 +2399,7 @@ def get_full_state_dict() -> dict:
         user_settings = get_user_settings_from_db(conn, mask_secret=True)
 
         item_rows = conn.execute(
-            "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label "
+            "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60) AS duration_min "
             "FROM items ORDER BY updated_at DESC"
         ).fetchall()
         items = [row_to_item(r) for r in item_rows]
@@ -2016,6 +2476,7 @@ def row_to_item(row: sqlite3.Row) -> dict:
         "priority": priority,
         "completed": completed,
         "shortLabel": (row["short_label"] or "").strip() if "short_label" in keys else "",
+        "durationMin": normalize_duration_min(row["duration_min"] if "duration_min" in keys else 60),
     }
 
 
@@ -2052,6 +2513,7 @@ def sanitize_item(data: dict | None, item_id: str | None = None) -> dict:
         "priority": priority,
         "completed": completed,
         "shortLabel": str(data.get("shortLabel") or data.get("short_label") or "").strip()[:18],
+        "durationMin": normalize_duration_min(data.get("durationMin", data.get("duration_min", 60))),
     }
 
 
@@ -2372,7 +2834,7 @@ def build_local_ambient_insights(items: list[dict], user_settings: dict, drawer_
     elif len(unscheduled_notes) >= 4:
         notes_text = f"{len(unscheduled_notes)} tarihsiz notun bekliyor; önemli olanlara tarih ekleyip Takvim'e taşıyabilirsin."
     elif critical_items:
-        notes_text = f"{len(critical_items)} kritik (★★★) kaydın aktif durumda — en yakını: {critical_items[0]['title']}."
+        notes_text = f"{len(critical_items)} kritik kaydın aktif durumda — en yakını: {critical_items[0]['title']}."
     else:
         notes_text = "Notların düzenli görünüyor; yeni not eklerken tarih yazarsan otomatik Takvim'e işlenir."
 
@@ -2461,7 +2923,7 @@ def get_ambient_insights(force: bool = False, priority: str = "background") -> d
     with get_conn() as conn:
         user_settings = get_user_settings_from_db(conn)
         rows = conn.execute(
-            "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label "
+            "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60) AS duration_min "
             "FROM items ORDER BY COALESCE(completed, 0) ASC, date ASC, priority DESC, updated_at DESC LIMIT 35"
         ).fetchall()
         items = [row_to_item(r) for r in rows]
@@ -2635,7 +3097,7 @@ def run_silent_ai_organize(force: bool = False) -> dict:
     with get_conn() as conn:
         user_settings = get_user_settings_from_db(conn)
         rows = conn.execute(
-            "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label "
+            "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60) AS duration_min "
             "FROM items WHERE COALESCE(completed, 0) = 0 ORDER BY updated_at DESC LIMIT 20"
         ).fetchall()
         items = [row_to_item(r) for r in rows]
@@ -2750,6 +3212,127 @@ def prewarm_ai_systems() -> None:
             pass
 
     threading.Thread(target=_worker, name="AuroraAiPrewarm", daemon=True).start()
+
+
+# ==========================================================================
+# KALICI AI SOHBET GEÇMİŞİ (SQLite chat_sessions & chat_messages)
+# ==========================================================================
+def list_chat_sessions(limit: int = 50) -> list[dict]:
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT s.id, s.title, s.created_at, s.updated_at,
+                   (SELECT COUNT(*) FROM chat_messages m WHERE m.session_id = s.id) AS msg_count,
+                   (SELECT content FROM chat_messages m WHERE m.session_id = s.id ORDER BY m.created_at DESC LIMIT 1) AS last_preview
+            FROM chat_sessions s
+            ORDER BY s.updated_at DESC
+            LIMIT ?
+            """,
+            (int(limit),),
+        ).fetchall()
+    return [
+        {
+            "id": r["id"],
+            "title": r["title"] or "Yeni Sohbet",
+            "createdAt": r["created_at"] or "",
+            "updatedAt": r["updated_at"] or "",
+            "messageCount": int(r["msg_count"] or 0),
+            "preview": str(r["last_preview"] or "")[:90],
+        }
+        for r in rows
+    ]
+
+
+def create_chat_session(title: str = "Yeni Sohbet") -> dict:
+    now = utc_now_iso()
+    sid = f"chat_{int(time.time() * 1000)}_{secrets.token_hex(3)}"
+    clean_title = (str(title or "").strip()[:80]) or "Yeni Sohbet"
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO chat_sessions (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+            (sid, clean_title, now, now),
+        )
+    return {"id": sid, "title": clean_title, "createdAt": now, "updatedAt": now, "messageCount": 0, "preview": ""}
+
+
+def get_chat_session_detail(session_id: str) -> dict | None:
+    with get_conn() as conn:
+        srow = conn.execute(
+            "SELECT id, title, created_at, updated_at FROM chat_sessions WHERE id = ?",
+            (session_id,),
+        ).fetchone()
+        if not srow:
+            return None
+        mrows = conn.execute(
+            "SELECT id, role, content, actions_json, images_count, created_at "
+            "FROM chat_messages WHERE session_id = ? ORDER BY created_at ASC",
+            (session_id,),
+        ).fetchall()
+    msgs = []
+    for m in mrows:
+        try:
+            acts = json.loads(m["actions_json"]) if m["actions_json"] else []
+            if not isinstance(acts, list):
+                acts = []
+        except json.JSONDecodeError:
+            acts = []
+        msgs.append({
+            "id": m["id"],
+            "role": m["role"],
+            "content": m["content"] or "",
+            "actions": acts,
+            "imagesCount": int(m["images_count"] or 0),
+            "createdAt": m["created_at"] or "",
+        })
+    return {
+        "id": srow["id"],
+        "title": srow["title"] or "Yeni Sohbet",
+        "createdAt": srow["created_at"] or "",
+        "updatedAt": srow["updated_at"] or "",
+        "messages": msgs,
+    }
+
+
+def append_chat_turn(
+    session_id: str,
+    user_text: str,
+    assistant_reply: str,
+    actions: list[dict],
+    images_count: int = 0,
+) -> dict | None:
+    if not session_id:
+        return None
+    now1 = utc_now_iso()
+    time.sleep(0.002)
+    now2 = utc_now_iso()
+    uid = f"msg_{int(time.time() * 1000)}_{secrets.token_hex(2)}u"
+    aid = f"msg_{int(time.time() * 1000)}_{secrets.token_hex(2)}a"
+    with get_conn() as conn:
+        srow = conn.execute("SELECT id, title FROM chat_sessions WHERE id = ?", (session_id,)).fetchone()
+        if not srow:
+            auto_title = (user_text.splitlines()[0].strip()[:52] if user_text else "Görsel Analizi") or "Yeni Sohbet"
+            conn.execute(
+                "INSERT INTO chat_sessions (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                (session_id, auto_title, now1, now2),
+            )
+            title_out = auto_title
+        else:
+            title_out = srow["title"] or "Yeni Sohbet"
+            if title_out in ("Yeni Sohbet", "") and (user_text or images_count):
+                title_out = (user_text.splitlines()[0].strip()[:52] if user_text else "Görsel Analizi") or "Yeni Sohbet"
+            conn.execute(
+                "UPDATE chat_sessions SET title = ?, updated_at = ? WHERE id = ?",
+                (title_out, now2, session_id),
+            )
+        conn.execute(
+            "INSERT INTO chat_messages (id, session_id, role, content, actions_json, images_count, created_at) VALUES (?, ?, 'user', ?, '[]', ?, ?)",
+            (uid, session_id, user_text, int(images_count), now1),
+        )
+        conn.execute(
+            "INSERT INTO chat_messages (id, session_id, role, content, actions_json, images_count, created_at) VALUES (?, ?, 'assistant', ?, ?, 0, ?)",
+            (aid, session_id, assistant_reply, json.dumps(actions or [], ensure_ascii=False), now2),
+        )
+    return {"id": session_id, "title": title_out, "updatedAt": now2}
 
 
 def call_nvidia_messages(
@@ -3083,6 +3666,14 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             return self._handle_ai_ambient()
         if path == "/api/ai/status":
             return self._handle_ai_status()
+        if path == "/api/ai/sessions":
+            return self._handle_list_chat_sessions()
+        if path.startswith("/api/ai/sessions/"):
+            sid = unquote(path[len("/api/ai/sessions/"):]).strip("/")
+            if sid:
+                return self._handle_get_chat_session(sid)
+        if path == "/api/schedule/day":
+            return self._handle_schedule_day()
         if path == "/api/ai/test":
             return self._handle_ai_test()
         if path == "/api/desktop/wakeup":
@@ -3302,6 +3893,14 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             return self._handle_vault_sync()
         if path == "/api/import":
             return self._handle_import_json()
+        if path == "/api/import/ics":
+            return self._handle_import_ics()
+        if path == "/api/schedule/auto-slot":
+            return self._handle_schedule_auto_slot()
+        if path == "/api/schedule/resolve-conflicts":
+            return self._handle_schedule_resolve_conflicts()
+        if path == "/api/ai/sessions":
+            return self._handle_create_chat_session()
         if path == "/api/ai/plan":
             return self._handle_ai_plan()
         if path == "/api/ai/chat":
@@ -3345,6 +3944,10 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             drw_id = unquote(path[len("/api/drawer/"):]).strip("/")
             if drw_id:
                 return self._handle_update_drawer_item(drw_id)
+        if path.startswith("/api/ai/sessions/"):
+            sid = unquote(path[len("/api/ai/sessions/"):]).strip("/")
+            if sid:
+                return self._handle_rename_chat_session(sid)
 
         item_id = self._parse_item_id(path)
         if item_id:
@@ -3364,6 +3967,10 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             drw_id = unquote(path[len("/api/drawer/"):]).strip("/")
             if drw_id:
                 return self._handle_delete_drawer_item(drw_id)
+        if path.startswith("/api/ai/sessions/"):
+            sid = unquote(path[len("/api/ai/sessions/"):]).strip("/")
+            if sid:
+                return self._handle_delete_chat_session(sid)
 
         item_id = self._parse_item_id(path)
         if item_id:
@@ -3445,7 +4052,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 user_settings.pop("nvidiaApiKey", None)
 
             item_rows = conn.execute(
-                "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label "
+                "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60) AS duration_min "
                 "FROM items ORDER BY updated_at DESC"
             ).fetchall()
             items = [row_to_item(r) for r in item_rows]
@@ -3496,8 +4103,8 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                     conn.execute(
                         """
                         INSERT OR REPLACE INTO items
-                        (id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        (id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, duration_min)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             item["id"],
@@ -3512,6 +4119,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                             item["priority"],
                             1 if item["completed"] else 0,
                             item["shortLabel"],
+                            item["durationMin"],
                         ),
                     )
                     imported_count += 1
@@ -3527,7 +4135,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
         today_str = datetime.now().strftime("%Y-%m-%d")
         with get_conn() as conn:
             item_rows = conn.execute(
-                "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label "
+                "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60) AS duration_min "
                 "FROM items WHERE date != '' ORDER BY date ASC, time ASC"
             ).fetchall()
             items = [row_to_item(r) for r in item_rows]
@@ -3538,6 +4146,138 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             "text/calendar; charset=utf-8",
             f"aurora-takvim-{today_str}.ics",
         )
+
+    def _handle_import_ics(self) -> None:
+        body = self._read_json_body()
+        if body is None or not isinstance(body, dict):
+            return self._send_json(400, {"error": "Geçersiz istek gövdesi"})
+        ics_text = str(body.get("icsText") or body.get("content") or "")
+        if not ics_text.strip():
+            return self._send_json(400, {"error": "Boş .ics dosyası"})
+        parsed_events = parse_ics_calendar(ics_text)
+        if not parsed_events:
+            return self._send_json(400, {"error": "Dosyada geçerli takvim etkinliği (VEVENT) bulunamadı."})
+
+        imported = 0
+        skipped = 0
+        with get_conn() as conn:
+            existing_rows = conn.execute("SELECT title, date, time FROM items").fetchall()
+            existing_keys = {
+                (_tr_fold(r["title"] or "").strip(), r["date"] or "", r["time"] or "")
+                for r in existing_rows
+            }
+            for ev in parsed_events:
+                item = local_enrich_item(sanitize_item(ev))
+                key = (_tr_fold(item["title"]).strip(), item["date"], item["time"])
+                if key in existing_keys:
+                    skipped += 1
+                    continue
+                existing_keys.add(key)
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO items
+                    (id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, duration_min)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        item["id"], item["type"], item["title"], item["content"],
+                        item["date"], item["time"],
+                        json.dumps(item["tags"], ensure_ascii=False),
+                        item["source"], item["updatedAt"],
+                        item["priority"], 1 if item["completed"] else 0,
+                        item["shortLabel"], item["durationMin"],
+                    ),
+                )
+                imported += 1
+            conn.execute("DELETE FROM ai_cache WHERE cache_date = ?", (datetime.now().strftime("%Y-%m-%d"),))
+
+        invalidate_reminder_cache()
+        if imported > 0:
+            threading.Thread(target=sync_vault_with_db, daemon=True).start()
+        self._send_json(200, {"ok": True, "imported": imported, "skipped": skipped, "totalParsed": len(parsed_events)})
+
+    def _handle_schedule_day(self) -> None:
+        params = parse_qs(urlparse(self.path).query)
+        date_str = normalize_date_str(params.get("date", [""])[0]) or datetime.now().strftime("%Y-%m-%d")
+        with get_conn() as conn:
+            user_settings = get_user_settings_from_db(conn)
+            rows = conn.execute(
+                "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60) AS duration_min "
+                "FROM items WHERE date = ?",
+                (date_str,),
+            ).fetchall()
+            items = [row_to_item(r) for r in rows]
+        self._send_json(200, analyze_day_schedule(date_str, items, user_settings))
+
+    def _handle_schedule_auto_slot(self) -> None:
+        body = self._read_json_body()
+        if body is None or not isinstance(body, dict):
+            return self._send_json(400, {"error": "Geçersiz JSON gövdesi"})
+        dur = normalize_duration_min(body.get("durationMin", 60))
+        target_date = normalize_date_str(body.get("date")) or datetime.now().strftime("%Y-%m-%d")
+        prio = normalize_priority(body.get("priority", 0))
+        exclude_id = str(body.get("excludeId") or "").strip()
+        end_range = (datetime.strptime(target_date, "%Y-%m-%d") + timedelta(days=5)).strftime("%Y-%m-%d")
+        with get_conn() as conn:
+            user_settings = get_user_settings_from_db(conn)
+            rows = conn.execute(
+                "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60) AS duration_min "
+                "FROM items WHERE date >= ? AND date <= ?",
+                (target_date, end_range),
+            ).fetchall()
+            items = [row_to_item(r) for r in rows]
+        res = find_best_free_slot(dur, target_date, items, user_settings, priority=prio, exclude_id=exclude_id)
+        self._send_json(200, res)
+
+    def _handle_schedule_resolve_conflicts(self) -> None:
+        body = self._read_json_body()
+        if body is None or not isinstance(body, dict):
+            return self._send_json(400, {"error": "Geçersiz JSON gövdesi"})
+        date_str = normalize_date_str(body.get("date")) or datetime.now().strftime("%Y-%m-%d")
+        end_range = (datetime.strptime(date_str, "%Y-%m-%d") + timedelta(days=5)).strftime("%Y-%m-%d")
+        with get_conn() as conn:
+            user_settings = get_user_settings_from_db(conn)
+            rows = conn.execute(
+                "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60) AS duration_min "
+                "FROM items WHERE date >= ? AND date <= ?",
+                (date_str, end_range),
+            ).fetchall()
+            items = [row_to_item(r) for r in rows]
+        res = suggest_conflict_resolutions(date_str, items, user_settings)
+        self._send_json(200, res)
+
+    def _handle_list_chat_sessions(self) -> None:
+        self._send_json(200, {"ok": True, "sessions": list_chat_sessions()})
+
+    def _handle_create_chat_session(self) -> None:
+        body = self._read_json_body() or {}
+        session = create_chat_session(str(body.get("title") or "Yeni Sohbet"))
+        self._send_json(201, {"ok": True, "session": session})
+
+    def _handle_get_chat_session(self, session_id: str) -> None:
+        detail = get_chat_session_detail(session_id)
+        if not detail:
+            return self._send_json(404, {"error": "Sohbet bulunamadı"})
+        self._send_json(200, {"ok": True, "session": detail})
+
+    def _handle_rename_chat_session(self, session_id: str) -> None:
+        body = self._read_json_body() or {}
+        title = str(body.get("title") or "").strip()[:80]
+        if not title:
+            return self._send_json(400, {"error": "Başlık boş olamaz"})
+        with get_conn() as conn:
+            cur = conn.execute("UPDATE chat_sessions SET title = ? WHERE id = ?", (title, session_id))
+            if cur.rowcount == 0:
+                return self._send_json(404, {"error": "Sohbet bulunamadı"})
+        self._send_json(200, {"ok": True, "id": session_id, "title": title})
+
+    def _handle_delete_chat_session(self, session_id: str) -> None:
+        with get_conn() as conn:
+            conn.execute("DELETE FROM chat_messages WHERE session_id = ?", (session_id,))
+            cur = conn.execute("DELETE FROM chat_sessions WHERE id = ?", (session_id,))
+            if cur.rowcount == 0:
+                return self._send_json(404, {"error": "Sohbet bulunamadı"})
+        self._send_json(200, {"ok": True, "deleted": True, "id": session_id})
 
     def _handle_update_settings(self) -> None:
         body = self._read_json_body()
@@ -3568,7 +4308,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                     updates[k] = "1" if bool(v) else "0"
                 elif k == "lastView":
                     lv = str(v or "home").strip().lower()
-                    if lv in ("home", "calendar", "notes", "holidays", "vision", "ai-profile", "settings"):
+                    if lv in ("home", "calendar", "notes", "holidays", "vision", "ai-profile", "aurora-ai", "settings"):
                         updates[k] = lv
                 else:
                     updates[k] = str(v)
@@ -3616,8 +4356,8 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             conn.execute(
                 """
                 INSERT OR REPLACE INTO items
-                (id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, duration_min)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     item["id"],
@@ -3632,6 +4372,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                     item["priority"],
                     1 if item["completed"] else 0,
                     item["shortLabel"],
+                    item["durationMin"],
                 ),
             )
             conn.execute("DELETE FROM ai_cache WHERE cache_date = ?", (datetime.now().strftime("%Y-%m-%d"),))
@@ -3649,7 +4390,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
 
         with get_conn() as conn:
             existing = conn.execute(
-                "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label "
+                "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60) AS duration_min "
                 "FROM items WHERE id = ?",
                 (item_id,),
             ).fetchone()
@@ -3665,7 +4406,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 """
                 UPDATE items
                 SET type = ?, title = ?, content = ?, date = ?, time = ?,
-                    tags = ?, source = ?, updated_at = ?, priority = ?, completed = ?, short_label = ?
+                    tags = ?, source = ?, updated_at = ?, priority = ?, completed = ?, short_label = ?, duration_min = ?
                 WHERE id = ?
                 """,
                 (
@@ -3680,6 +4421,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                     item["priority"],
                     1 if item["completed"] else 0,
                     item["shortLabel"],
+                    item["durationMin"],
                     item_id,
                 ),
             )
@@ -3726,7 +4468,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
         with get_conn() as conn:
             user_settings = get_user_settings_from_db(conn)
             item_rows = conn.execute(
-                "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label "
+                "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60) AS duration_min "
                 "FROM items "
                 "WHERE COALESCE(completed, 0) = 0 AND (date = '' OR date >= ?) "
                 "ORDER BY CASE WHEN date = ? THEN 0 WHEN date > ? THEN 1 ELSE 2 END, "
@@ -3886,10 +4628,17 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             return self._send_json(400, {"error": "Geçersiz JSON gövdesi"})
 
         message = str(body.get("message") or "").strip()
+        session_id = str(body.get("sessionId") or "").strip()
+        raw_imgs = body.get("imageDataUrls") if isinstance(body.get("imageDataUrls"), list) else []
+        chat_images = [u for u in raw_imgs[:MAX_VISION_IMAGES] if isinstance(u, str) and u.startswith("data:image/")]
         history = body.get("history") if isinstance(body.get("history"), list) else []
+        if session_id and not history:
+            s_det = get_chat_session_detail(session_id)
+            if s_det and s_det.get("messages"):
+                history = [{"role": m["role"], "content": m["content"]} for m in s_det["messages"][-12:]]
 
-        if not message:
-            return self._send_json(400, {"error": "Mesaj boş olamaz"})
+        if not message and not chat_images:
+            return self._send_json(400, {"error": "Mesaj veya görsel boş olamaz"})
 
         now_dt = datetime.now()
         today_str = now_dt.strftime("%Y-%m-%d")
@@ -3900,7 +4649,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
         with get_conn() as conn:
             user_settings = get_user_settings_from_db(conn)
             item_rows = conn.execute(
-                "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label "
+                "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60) AS duration_min "
                 "FROM items "
                 "WHERE date = '' OR date >= ? "
                 "ORDER BY COALESCE(completed, 0) ASC, "
@@ -3919,7 +4668,8 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
         api_key, model = get_nvidia_credentials(user_settings)
         if not api_key:
             fb = local_chat_fallback(message, today_str, now_time, user_settings, all_items)
-            return self._send_json(200, {"fallback": True, "reply": fb["reply"], "actions": fb["actions"]})
+            sess_meta = append_chat_turn(session_id, message or f"[{len(chat_images)} görsel]", fb["reply"], fb["actions"], len(chat_images)) if session_id else None
+            return self._send_json(200, {"fallback": True, "reply": fb["reply"], "actions": fb["actions"], "session": sess_meta})
 
         recent_turns = [t for t in history[-10:] if isinstance(t, dict)]
         msg_folded = _tr_fold(message)
@@ -4074,7 +4824,14 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             c = str(turn.get("content") or "").strip()
             if r in ("user", "assistant") and c:
                 messages.append({"role": r, "content": c[:1200]})
-        messages.append({"role": "user", "content": message[:1500]})
+        if chat_images:
+            user_prompt_text = message[:1500] or "Ekteki görselleri incele, Türkçe özetle ve takvime eklenebilecek etkinlik/notları actions dizisinde hazırla (biletlerde kalkış tarih ve saatini kullan)."
+            user_parts = [{"type": "text", "text": user_prompt_text + f" (Ekli görsel sayısı: {len(chat_images)}. Biletlerde KESİNLİKLE kalkış saatini kullan.)"}]
+            for img_u in chat_images:
+                user_parts.append({"type": "image_url", "image_url": {"url": img_u}})
+            messages.append({"role": "user", "content": user_parts})
+        else:
+            messages.append({"role": "user", "content": message[:1500]})
 
         try:
             ai_res = call_nvidia_messages(api_key, model, messages, timeout=60, max_tokens=1600, temperature=0.3)
@@ -4176,7 +4933,8 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                                 "label": f"{it['title']} ({it['date']})" if it.get("date") else it["title"],
                             })
 
-            return self._send_json(200, {"fallback": False, "reply": reply, "actions": final_actions})
+            sess_meta = append_chat_turn(session_id, message or f"[{len(chat_images)} görsel gönderildi]", reply, final_actions, len(chat_images)) if session_id else None
+            return self._send_json(200, {"fallback": False, "reply": reply, "actions": final_actions, "session": sess_meta})
         except Exception as e:
             fb = local_chat_fallback(message, today_str, now_time, user_settings, items)
             return self._send_json(200, {
@@ -4477,19 +5235,22 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
 
         system_prompt = (
             f"{build_personal_ai_prefix(user_settings)}"
-            "Sen Aurora'nın hızlı Türkçe doğal dil tarih/saat ayrıştırıcısısın. "
-            "Kullanıcının girdiği metinden kesin tarih (YYYY-MM-DD), saat (HH:MM), temiz başlık, tür, öncelik, etiket ve açıklama çıkarırsın.\n"
+            "Sen Aurora'nın hızlı Türkçe doğal dil ayrıştırıcısısın. "
+            "Kullanıcının girdiği metin TEK bir iş/not olabileceği gibi BİRDEN FAZLA ayrı iş/not da içerebilir "
+            "(ör. 'Yarın 10da sunumu at acil, bir de yeni uygulama fikrini not al' -> 1 etkinlik + 1 not). "
+            "Her bir ayrı öğeyi `items` dizisine çıkar.\n"
             f"{_build_week_calendar_guide(pq_now_dt)}\n"
             f"Bugünün tarihi: {today_str} ({weekday}). 'Haftaya <gün>' her zaman 'Haftaya / Gelecek hafta' satırındaki tarihtir. ASLA bugünden önceki tarih üretme; yıl belirtilmemiş ve geçmişse bir sonraki yılı kullan.\n"
             "SADECE GEÇERLİ JSON DÖNDÜR:\n"
-            '{"title": "...", "date": "YYYY-MM-DD veya null", "time": "HH:MM veya null", "type": "event|note", "priority": 0|1|2|3, "tags": ["tag1"], "description": ""}\n'
+            '{"items": [{"title": "...", "date": "YYYY-MM-DD veya null", "time": "HH:MM veya null", "durationMin": 60, "type": "event|note", "priority": 0|1|2|3, "tags": ["tag1"], "description": ""}]}\n'
             "Kurallar:\n"
-            "- Göreli tarihler ve kısaltmalar: bugün(+0), yarın/ertesi gün(+1), öbür gün(+2), haftaya/gelecek hafta/bir hafta sonra, N gün/hafta/ay sonra, gelecek ay/öbür ay; "
-            "gün adları ve kısaltmaları (pzt/ptesi, sal/slı, çar/çrş, per/prş, cum/cma, cmt/cts, paz/pzr).\n"
-            "- Günün vakti -> saat (rakamsal saat yoksa): sabah/sabahleyin=09:00, öğle/öğlen/öğleyin=13:00, öğleden sonra=15:00, ikindi/akşamüstü/akşam üzeri=17:00, akşam/akşamleyin=19:00, gece=22:00.\n"
-            "- priority: 0=Yok, 1=Düşük, 2=Orta, 3=Kritik (bilet, sınav, teslim, rezervasyon, randevu).\n"
+            "- Metinde tek iş varsa `items` 1 elemanlı, birden fazla ayrı iş/fikir varsa (max 5) ayrı elemanlı olsun.\n"
+            "- Fikir/not niteliğindeki tarihsiz kısımlar için `type: note`, `date: null`, `time: null` ver.\n"
+            "- Süre belirtilmişse (ör. '30 dk', '2 saat') `durationMin` olarak dakika yaz; yoksa 60.\n"
+            "- Günün vakti -> saat (rakamsal saat yoksa): sabah=09:00, öğle/öğlen=13:00, öğleden sonra=15:00, akşam=19:00, gece=22:00.\n"
+            "- priority: 0=Yok, 1=Düşük, 2=Orta, 3=Kritik (acil, bilet, sınav, teslim, rezervasyon, randevu).\n"
             "- tags: max 2 tek kelimeli küçük harf Türkçe etiket ('ai' kullanma).\n"
-            "- title: tarih/saat kelimeleri temizlenmiş net başlık (max 70 karakter; boş kalırsa orijinal metni kullan).\n"
+            "- title: tarih/saat kelimeleri temizlenmiş net başlık (max 70 karakter).\n"
             "Başka hiçbir metin veya markdown çiti ekleme."
             f"{build_personal_ai_enforcement(user_settings)}"
         )
@@ -4497,27 +5258,36 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
         user_content = json.dumps({"text": text, "today": today_str, "weekday": weekday}, ensure_ascii=False)
 
         try:
-            ai_res = call_nvidia_chat(api_key, model, system_prompt, user_content, timeout=30, max_tokens=800, temperature=0.15)
+            ai_res = call_nvidia_chat(api_key, model, system_prompt, user_content, timeout=30, max_tokens=1100, temperature=0.15)
             if not isinstance(ai_res, dict) or not ai_res:
-                return self._send_json(200, {"fallback": True, "errorReason": "Boş yanıt", "parsed": {}})
+                return self._send_json(200, {"fallback": True, "errorReason": "Boş yanıt", "parsed": {}, "items": []})
 
-            parsed_date = normalize_date_str(ai_res.get("date"))
-            parsed_time = normalize_time_str(ai_res.get("time"))
-            item_type = ai_res.get("type") if ai_res.get("type") in ("event", "note") else ("event" if parsed_time else "note")
+            raw_items = ai_res.get("items") if isinstance(ai_res.get("items"), list) and ai_res.get("items") else [ai_res]
+            parsed_list = []
+            for raw in raw_items[:5]:
+                if not isinstance(raw, dict):
+                    continue
+                parsed_date = normalize_date_str(raw.get("date"))
+                parsed_time = normalize_time_str(raw.get("time"))
+                item_type = raw.get("type") if raw.get("type") in ("event", "note") else ("event" if parsed_time else "note")
+                p_obj = {
+                    "title": str(raw.get("title") or "").strip()[:70] or text[:70],
+                    "date": parsed_date or None,
+                    "time": parsed_time or None,
+                    "durationMin": normalize_duration_min(raw.get("durationMin", 60)),
+                    "type": item_type,
+                    "priority": normalize_priority(raw.get("priority", 0)),
+                    "description": str(raw.get("description") or "").strip(),
+                    "tags": normalize_ai_tags(raw.get("tags", []), item_type=item_type),
+                }
+                if p_obj["date"]:
+                    fix_past_dates(p_obj, ["date"], today_str)
+                parsed_list.append(p_obj)
 
-            parsed = {
-                "title": str(ai_res.get("title") or "").strip()[:70] or text[:70],
-                "date": parsed_date or None,
-                "time": parsed_time or None,
-                "type": item_type,
-                "priority": normalize_priority(ai_res.get("priority", 0)),
-                "description": str(ai_res.get("description") or "").strip(),
-                "tags": normalize_ai_tags(ai_res.get("tags", []), item_type=item_type),
-            }
-            if parsed["date"]:
-                fix_past_dates(parsed, ["date"], today_str)
+            if not parsed_list:
+                return self._send_json(200, {"fallback": True, "errorReason": "Boş sonuç", "parsed": {}, "items": []})
 
-            return self._send_json(200, {"fallback": False, "parsed": parsed})
+            return self._send_json(200, {"fallback": False, "parsed": parsed_list[0], "items": parsed_list})
 
         except Exception as e:
             return self._send_json(200, {"fallback": True, "errorReason": f"NVIDIA API hatası: {e}", "parsed": {}})

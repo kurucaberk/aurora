@@ -54,7 +54,7 @@ else:
 
 import server
 
-APP_VERSION = "2.5.2"
+APP_VERSION = "2.6.0"
 # GitHub deposu varsayılanı: yeni sürüm yayınlandığında tüm kurulumlar buradan güncellenir.
 DEFAULT_GITHUB_REPO = "kurucaberk/aurora"
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"

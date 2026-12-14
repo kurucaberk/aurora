@@ -2,10 +2,10 @@ const STORAGE_KEY = "appState";
 const ROLE_LABELS = { student: "Öğrenci", employee: "Çalışan", freelancer: "Serbest" };
 const TR_MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
 const PRIORITY_OPTIONS_HTML = `
-  <option value="0" selected>Önem Derecesi Yok</option>
-  <option value="1">★ Düşük</option>
-  <option value="2">★★ Orta</option>
-  <option value="3">★★★ Kritik</option>
+  <option value="0" selected>Önem Yok</option>
+  <option value="1">Düşük</option>
+  <option value="2">Orta</option>
+  <option value="3">Kritik</option>
 `;
 const DEFAULT_STATE = {
   userSettings: { name: "", role: "student", theme: "light" },
@@ -622,6 +622,10 @@ class DataStoreClass {
       priority: (typeof raw.priority === "number" && [0, 1, 2, 3].includes(raw.priority)) ? raw.priority : 0,
       completed: Boolean(raw.completed),
       shortLabel: typeof raw.shortLabel === "string" ? raw.shortLabel.trim().slice(0, 18) : "",
+      durationMin: (() => {
+        const n = Number(raw.durationMin ?? raw.duration_min ?? 60);
+        return Number.isFinite(n) ? Math.max(15, Math.min(480, Math.round(n))) : 60;
+      })(),
     };
   }
 
@@ -983,7 +987,7 @@ const PerfManager = {
 };
 
 const ViewScheduler = {
-  dirty: { home: true, calendar: true, notes: true, holidays: false, "ai-profile": true, settings: true },
+  dirty: { home: true, calendar: true, notes: true, holidays: false, "aurora-ai": true, "ai-profile": true, settings: true },
   _rafId: null,
 
   markDirty(...views) {
@@ -1023,6 +1027,8 @@ const ViewScheduler = {
       }
     } else if (view === "ai-profile") {
       if (typeof AiProfileManager !== "undefined") AiProfileManager.renderForm();
+    } else if (view === "aurora-ai") {
+      if (typeof AuroraAiHub !== "undefined") AuroraAiHub.onEnterView();
     }
   },
 };
@@ -1030,7 +1036,7 @@ const ViewScheduler = {
 const Router = {
   get validViews() {
     return IS_DESKTOP_APP()
-      ? ["home", "calendar", "notes", "holidays", "vision", "ai-profile", "settings"]
+      ? ["home", "calendar", "notes", "holidays", "aurora-ai", "vision", "ai-profile", "settings"]
       : ["home", "calendar", "notes", "holidays", "vision", "settings"];
   },
 
@@ -1044,11 +1050,8 @@ const Router = {
 
   _canOpenView(view) {
     if (!view || !this.validViews.includes(view)) return false;
-    if (view === "ai-profile") {
-      if (!IS_DESKTOP_APP()) return false;
-      if (typeof AiProfileManager !== "undefined" && !(AiProfileManager.hasKey && AiProfileManager.verified)) {
-        return false;
-      }
+    if (IS_DESKTOP_APP() && (view === "vision" || view === "ai-profile")) {
+      return Boolean(document.querySelector('.view[data-view-panel="aurora-ai"]'));
     }
     return Boolean(document.querySelector(`.view[data-view-panel="${view}"]`));
   },
@@ -1089,6 +1092,11 @@ const Router = {
   },
 
   navigate(view, { updateHash = true, isInitial = false } = {}) {
+    let openPersonalizeAfter = false;
+    if (IS_DESKTOP_APP() && (view === "vision" || view === "ai-profile") && document.querySelector('.view[data-view-panel="aurora-ai"]')) {
+      openPersonalizeAfter = view === "ai-profile";
+      view = "aurora-ai";
+    }
     const panels = this._panels || Array.from(document.querySelectorAll(".view[data-view-panel]"));
     const navButtons = this._navButtons || Array.from(document.querySelectorAll(".nav-item[data-view]"));
     const panel = panels.find((p) => p.dataset.viewPanel === view);
@@ -1122,6 +1130,9 @@ const Router = {
       const mainEl = document.querySelector(".main-content");
       if (mainEl && mainEl.scrollTop > 0) mainEl.scrollTop = 0;
       if (window.scrollY > 0) window.scrollTo(0, 0);
+    }
+    if (openPersonalizeAfter && typeof AuroraAiHub !== "undefined") {
+      setTimeout(() => AuroraAiHub.openSettingsDrawer(), 40);
     }
   },
 };
@@ -1182,14 +1193,106 @@ const ClockManager = {
 
 const parseTags = (raw) => (raw || "").split(",").map((t) => t.trim()).filter(Boolean);
 
-const renderPriorityBadge = (priority) => {
+const renderPriorityBadge = (priority, { compact = false } = {}) => {
   const p = Number(priority) || 0;
   if (p === 0) return "";
-  const stars = "★".repeat(p);
   const labels = { 1: "Düşük", 2: "Orta", 3: "Kritik" };
   const classNames = { 1: "prio-badge prio-1", 2: "prio-badge prio-2", 3: "prio-badge prio-3" };
-  return `<span class="${classNames[p]}" aria-label="Önem: ${labels[p]}">${stars}</span>`;
+  if (compact) {
+    return `<span class="${classNames[p]} is-dot-only" title="Önem: ${labels[p]}" aria-label="Önem: ${labels[p]}"></span>`;
+  }
+  return `<span class="${classNames[p]}" aria-label="Önem: ${labels[p]}"><span class="prio-dot" aria-hidden="true"></span>${labels[p]}</span>`;
 };
+
+const VoiceInput = {
+  _activeRec: null,
+  _activeBtn: null,
+
+  isSupported() {
+    return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+  },
+
+  stop() {
+    if (this._activeRec) {
+      try { this._activeRec.stop(); } catch (_) {}
+      this._activeRec = null;
+    }
+    if (this._activeBtn) {
+      this._activeBtn.classList.remove("is-listening");
+      this._activeBtn.setAttribute("aria-pressed", "false");
+      this._activeBtn = null;
+    }
+  },
+
+  toggle(btn, targetInput, onUpdate) {
+    if (this._activeBtn === btn && this._activeRec) {
+      this.stop();
+      return;
+    }
+    this.stop();
+    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Rec) {
+      Toast.show("Bu ortamda sesle yazma desteklenmiyor");
+      return;
+    }
+    try {
+      const rec = new Rec();
+      rec.lang = "tr-TR";
+      rec.interimResults = true;
+      rec.continuous = false;
+      const baseText = (targetInput?.value || "").trim();
+      this._activeRec = rec;
+      this._activeBtn = btn;
+      btn.classList.add("is-listening");
+      btn.setAttribute("aria-pressed", "true");
+      Toast.show("Dinliyorum... Türkçe konuşabilirsin 🎤");
+
+      rec.onresult = (ev) => {
+        let finalTranscript = "";
+        let interimTranscript = "";
+        for (let i = ev.resultIndex; i < ev.results.length; i++) {
+          const t = ev.results[i][0]?.transcript || "";
+          if (ev.results[i].isFinal) finalTranscript += t;
+          else interimTranscript += t;
+        }
+        const spoken = (finalTranscript || interimTranscript).trim();
+        if (targetInput && spoken) {
+          targetInput.value = baseText ? `${baseText} ${spoken}` : spoken;
+          if (typeof onUpdate === "function") onUpdate();
+        }
+      };
+
+      rec.onerror = (ev) => {
+        const code = ev?.error || "";
+        if (code === "not-allowed" || code === "service-not-allowed") {
+          Toast.show("Mikrofon izni verilmedi — Windows gizlilik ayarlarını kontrol et");
+        } else if (code !== "aborted" && code !== "no-speech") {
+          Toast.show("Ses algılanamadı, tekrar dene");
+        }
+        this.stop();
+      };
+
+      rec.onend = () => {
+        this.stop();
+        targetInput?.focus();
+      };
+
+      rec.start();
+    } catch (_) {
+      this.stop();
+      Toast.show("Mikrofon başlatılamadı");
+    }
+  },
+};
+
+function stripPriorityStarsInDom(root = document) {
+  const map = { "0": "Önem Yok", "1": "Düşük", "2": "Orta", "3": "Kritik" };
+  root.querySelectorAll('select[id*="Priority"], select[id*="priority"], select.vision-confirm-item-priority-select').forEach((sel) => {
+    Array.from(sel.options).forEach((opt) => {
+      if (opt.value in map) opt.textContent = map[opt.value];
+    });
+  });
+}
 
 const createActionButtons = (onEdit, onDelete) => {
   const wrap = document.createElement("div");
@@ -1414,6 +1517,21 @@ const HomeView = {
       input?.focus();
     });
 
+    // Sesli giriş (Mikrofon) butonu
+    const qpSubmit = form?.querySelector('button[type="submit"]');
+    if (qpSubmit && !$("quickPlanVoiceBtn")) {
+      const micBtn = document.createElement("button");
+      micBtn.type = "button";
+      micBtn.id = "quickPlanVoiceBtn";
+      micBtn.className = "quick-voice-btn";
+      micBtn.title = "Sesli giriş (Türkçe konuşarak plan veya not ekle)";
+      micBtn.setAttribute("aria-label", "Sesli giriş");
+      micBtn.setAttribute("aria-pressed", "false");
+      micBtn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>`;
+      qpSubmit.insertAdjacentElement("beforebegin", micBtn);
+      micBtn.addEventListener("click", () => VoiceInput.toggle(micBtn, input, update));
+    }
+
     input?.addEventListener("input", update);
     input?.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) {
@@ -1453,11 +1571,13 @@ const HomeView = {
         return;
       }
 
+      const hasCompoundClause = /(?:,\s*(?:bir\s+de|ayrıca|ayrica|bi\s+de)|\b(?:ayrıca|ayrica|bir\s+de|bi\s+de|ve\s+bir\s+de)\b|;|\n)/i.test(text);
       let d = DateTimeParser.extract(text);
 
       const settings = DataStore.getUserSettings();
       const hasApiKey = Boolean(settings.hasApiKey || (settings.nvidiaApiKey && settings.nvidiaApiKey.trim().length > 0));
-      const needsAiFallback = (!d.date || !d.time) && hasApiKey;
+      const needsAiFallback = (hasCompoundClause || !d.date || !d.time) && hasApiKey;
+      let multiParsed = null;
 
       if (needsAiFallback) {
         const submitBtn = form.querySelector('button[type="submit"]');
@@ -1480,7 +1600,9 @@ const HomeView = {
 
           if (res.ok) {
             const data = await res.json();
-            if (!data.fallback && data.parsed) {
+            if (!data.fallback && Array.isArray(data.items) && data.items.length > 1) {
+              multiParsed = data.items;
+            } else if (!data.fallback && data.parsed) {
               const p = data.parsed;
               d = {
                 ...d,
@@ -1489,6 +1611,7 @@ const HomeView = {
                 _aiTitle: p.title,
                 _aiType: p.type,
                 _aiPriority: p.priority,
+                _aiDurationMin: p.durationMin,
                 _aiDescription: p.description,
                 _aiTags: Array.isArray(p.tags) ? p.tags : [],
               };
@@ -1502,6 +1625,56 @@ const HomeView = {
             submitBtn.innerHTML = originalBtnHtml;
           }
         }
+      }
+
+      // Çoklu öğe (AI veya yerel bileşik cümle ayrıştırıcı)
+      if (!multiParsed && hasCompoundClause) {
+        const parts = text
+          .split(/(?:,\s*(?:bir\s+de|ayrıca|ayrica|bi\s+de)\s+|\s+(?:ayrıca|ayrica|bir\s+de|bi\s+de|ve\s+bir\s+de)\s+|\s*;\s*|\n+)/i)
+          .map((s) => s.trim())
+          .filter((s) => s.length >= 3);
+        if (parts.length > 1) {
+          multiParsed = parts.slice(0, 5).map((chunk) => {
+            const pd = DateTimeParser.extract(chunk);
+            const isNoteHint = /\b(?:not\s+al|fikir|fikri|notu)\b/i.test(chunk) && !pd.date && !pd.time;
+            return {
+              title: (pd.cleanText || chunk).slice(0, 70),
+              description: pd.cleanText || chunk,
+              date: isNoteHint ? "" : (pd.date || ""),
+              time: pd.time || "",
+              type: isNoteHint ? "note" : (pd.time || pd.date ? "event" : "note"),
+              priority: /\b(?:acil|kritik|önemli|onemli)\b/i.test(chunk) ? 3 : 0,
+              durationMin: 60,
+              tags: [],
+            };
+          });
+        }
+      }
+
+      if (Array.isArray(multiParsed) && multiParsed.length > 1) {
+        let evCount = 0;
+        let noteCount = 0;
+        multiParsed.forEach((p) => {
+          const itemType = p.type === "event" ? "event" : "note";
+          if (itemType === "event") evCount += 1;
+          else noteCount += 1;
+          DataStore.createItem({
+            type: itemType,
+            title: String(p.title || "Plan").trim().slice(0, 70),
+            content: String(p.description || p.title || "").trim(),
+            date: p.date || "",
+            time: p.time || "",
+            durationMin: Number(p.durationMin) || 60,
+            tags: Array.isArray(p.tags) ? p.tags.slice(0, 2) : [],
+            priority: [0, 1, 2, 3].includes(Number(p.priority)) ? Number(p.priority) : 0,
+          });
+        });
+        input.value = "";
+        detectState = { signature: "", mode: "apply", parsed: null };
+        update();
+        const detail = [evCount ? `${evCount} etkinlik` : "", noteCount ? `${noteCount} not` : ""].filter(Boolean).join(", ");
+        Toast.show(`${multiParsed.length} kayıt otomatik ayrıştırıldı (${detail}) ✓`);
+        return;
       }
 
       const targetDate = d.date || DateUtils.toLocalDateStr();
@@ -1522,6 +1695,7 @@ const HomeView = {
         content,
         date: targetDate,
         time: d.time || "",
+        durationMin: Number(d._aiDurationMin) || 60,
         tags,
         priority,
       });
@@ -2126,8 +2300,11 @@ const CalendarView = {
   month: new Date().getMonth(),
   selectedDate: DateUtils.toLocalDateStr(),
   editingId: null,
+  viewMode: "month", // "month" | "timeline"
+  _lastScheduleData: null,
 
   init() {
+    this.mountSmartControls();
     $("calPrevBtn")?.addEventListener("click", () => {
       this.month -= 1;
       if (this.month < 0) { this.month = 11; this.year -= 1; }
@@ -2184,6 +2361,7 @@ const CalendarView = {
     if ($("calItemDate")) $("calItemDate").value = this.selectedDate;
     if ($("calItemTags")) $("calItemTags").value = "";
     if ($("calItemPriority")) $("calItemPriority").value = "0";
+    if ($("calItemDuration")) $("calItemDuration").value = "60";
     if ($("calFormTitle")) $("calFormTitle").textContent = "Bu Güne Kayıt Ekle";
     if ($("calFormSubmitBtn")) $("calFormSubmitBtn").textContent = "Kaydı Ekle";
     if ($("calFormCancelBtn")) $("calFormCancelBtn").classList.add("is-hidden");
@@ -2201,6 +2379,7 @@ const CalendarView = {
     if ($("calItemDate")) $("calItemDate").value = item.date || this.selectedDate;
     if ($("calItemTags")) $("calItemTags").value = item.tags.join(", ");
     if ($("calItemPriority")) $("calItemPriority").value = String(item.priority ?? 0);
+    if ($("calItemDuration")) $("calItemDuration").value = String(item.durationMin || 60);
     if ($("calFormTitle")) $("calFormTitle").textContent = "Kaydı Düzenle";
     if ($("calFormSubmitBtn")) $("calFormSubmitBtn").textContent = "Güncelle";
     if ($("calFormCancelBtn")) $("calFormCancelBtn").classList.remove("is-hidden");
@@ -2224,12 +2403,14 @@ const CalendarView = {
       if (dtContent.date || dtContent.time) content = dtContent.cleanText;
 
       const priority = parseInt($("calItemPriority")?.value || "0", 10) || 0;
+      const durationMin = parseInt($("calItemDuration")?.value || "60", 10) || 60;
       const payload = {
         type: $("calItemType")?.value || "event",
         title,
         content,
         date,
         time,
+        durationMin,
         tags: parseTags($("calItemTags")?.value || ""),
         priority,
       };
@@ -2352,7 +2533,7 @@ const CalendarView = {
       if (dayItems.length) {
         const maxPriority = Math.max(...dayItems.map((it) => it.priority ?? 0));
         if (maxPriority > 0) {
-          const badgeHtml = renderPriorityBadge(maxPriority);
+          const badgeHtml = renderPriorityBadge(maxPriority, { compact: true });
           if (badgeHtml) {
             const temp = document.createElement("div");
             temp.innerHTML = badgeHtml;
@@ -2479,6 +2660,7 @@ const CalendarView = {
         this.selectedDate = str;
         this.resetForm();
         this.renderDetail();
+        this.refreshSmartSchedule();
         if (window.innerWidth <= 768) this.renderMobileUpcoming();
       });
       gridFrag.appendChild(cell);
@@ -2781,10 +2963,325 @@ const CalendarView = {
     listEl.appendChild(frag);
   },
 
+  mountSmartControls() {
+    // 1. Aylık / Günlük Akış görünüm seçici
+    const calTodayBtn = $("calTodayBtn");
+    if (calTodayBtn && !$("calModeSwitcher")) {
+      const sw = document.createElement("div");
+      sw.id = "calModeSwitcher";
+      sw.className = "cal-mode-switcher";
+      sw.setAttribute("role", "tablist");
+      sw.innerHTML = `
+        <button type="button" class="cal-mode-btn is-active" data-cal-mode="month" role="tab" aria-selected="true">Aylık</button>
+        <button type="button" class="cal-mode-btn" data-cal-mode="timeline" role="tab" aria-selected="false">Günlük Akış</button>
+      `;
+      calTodayBtn.insertAdjacentElement("beforebegin", sw);
+      sw.querySelectorAll("[data-cal-mode]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const m = btn.dataset.calMode;
+          if (!m || m === this.viewMode) return;
+          this.viewMode = m;
+          sw.querySelectorAll("[data-cal-mode]").forEach((b) => {
+            const act = b.dataset.calMode === m;
+            b.classList.toggle("is-active", act);
+            b.setAttribute("aria-selected", String(act));
+          });
+          this.syncCalendarModeUi();
+          if (m === "timeline") this.refreshSmartSchedule();
+        });
+      });
+    }
+
+    // 2. Takvim grid altına Günlük Zaman Çizelgesi konteyneri
+    const grid = $("calendarGrid");
+    if (grid && !$("calTimelinePane")) {
+      const pane = document.createElement("div");
+      pane.id = "calTimelinePane";
+      pane.className = "cal-timeline-pane is-hidden";
+      grid.insertAdjacentElement("afterend", pane);
+    }
+
+    // 3. Form içine Süre seçimi + "✨ Uygun Saate Yerleştir" butonu
+    const form = $("calItemForm");
+    if (form && !$("calSmartSlotRow")) {
+      const smartRow = document.createElement("div");
+      smartRow.id = "calSmartSlotRow";
+      smartRow.className = "cal-smart-slot-row";
+      smartRow.innerHTML = `
+        <select id="calItemDuration" class="field-input cal-duration-select" aria-label="Süre">
+          <option value="30">30 dk</option>
+          <option value="45">45 dk</option>
+          <option value="60" selected>1 saat</option>
+          <option value="90">1.5 saat</option>
+          <option value="120">2 saat</option>
+        </select>
+        <button type="button" id="calAutoSlotBtn" class="btn-soft cal-auto-slot-btn" title="Mevcut planların, sınav/vardiya düzenin ve 15 dk nefes payına göre en iyi boş saati bul">
+          ✨ Uygun Saate Yerleştir
+        </button>
+      `;
+      const submitBtn = $("calFormSubmitBtn");
+      const actionsRow = submitBtn?.parentElement;
+      if (actionsRow) actionsRow.insertAdjacentElement("beforebegin", smartRow);
+      else form.appendChild(smartRow);
+
+      $("calAutoSlotBtn")?.addEventListener("click", async () => {
+        const btn = $("calAutoSlotBtn");
+        if (!btn || btn.disabled) return;
+        const origHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = `<span class="inline-spinner"></span>Hesaplanıyor...`;
+        try {
+          const durationMin = parseInt($("calItemDuration")?.value || "60", 10) || 60;
+          const date = $("calItemDate")?.value || this.selectedDate;
+          const priority = parseInt($("calItemPriority")?.value || "0", 10) || 0;
+          const res = await fetch("/api/schedule/auto-slot", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ durationMin, date, priority, excludeId: this.editingId || "" }),
+          });
+          const data = await res.json();
+          if (data && data.ok && data.slot) {
+            const s = data.slot;
+            if ($("calItemDate")) $("calItemDate").value = s.date;
+            if ($("calItemTime")) $("calItemTime").value = s.time;
+            if (typeof PastelPicker !== "undefined") PastelPicker.enhanceInputs(form);
+            Toast.show(`Uygun saat bulundu: ${DateUtils.formatFriendlyTurkish(s.date)} ${s.time}–${s.endTime} (${s.reason})`);
+          } else {
+            Toast.show("Uygun boş saat hesaplanamadı");
+          }
+        } catch (_) {
+          Toast.show("Saat hesaplanırken hata oluştu");
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = origHtml;
+        }
+      });
+    }
+  },
+
+  syncCalendarModeUi() {
+    const grid = $("calendarGrid");
+    const weekdays = grid?.previousElementSibling;
+    const timeline = $("calTimelinePane");
+    const isTl = this.viewMode === "timeline";
+    if (grid) grid.classList.toggle("is-hidden", isTl);
+    if (weekdays && weekdays.classList.contains("calendar-weekdays")) {
+      weekdays.classList.toggle("is-hidden", isTl);
+    }
+    if (timeline) timeline.classList.toggle("is-hidden", !isTl);
+  },
+
+  async refreshSmartSchedule() {
+    const targetDate = this.selectedDate;
+    try {
+      const res = await fetch(`/api/schedule/day?date=${encodeURIComponent(targetDate)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data || !data.ok || targetDate !== this.selectedDate) return;
+      this._lastScheduleData = data;
+      this.renderConflictBanner(data);
+      if (this.viewMode === "timeline") {
+        this.renderTimeline(data);
+      }
+    } catch (_) {}
+  },
+
+  renderConflictBanner(data) {
+    const listEl = $("calDayItemsList");
+    if (!listEl) return;
+    let banner = $("calConflictBanner");
+    const cCount = (data.conflicts || []).length;
+    const dCount = (data.duplicates || []).length;
+
+    if (!cCount && !dCount) {
+      if (banner) banner.remove();
+      return;
+    }
+
+    if (!banner) {
+      banner = document.createElement("div");
+      banner.id = "calConflictBanner";
+      banner.className = "cal-conflict-banner";
+      listEl.insertAdjacentElement("beforebegin", banner);
+    }
+
+    const parts = [];
+    if (cCount) parts.push(`${cCount} saat çakışması`);
+    if (dCount) parts.push(`${dCount} tekrar eden kayıt`);
+
+    banner.innerHTML = `
+      <div class="cal-conflict-info">
+        <strong>⚠ ${escapeHtml(parts.join(" • "))} tespit edildi</strong>
+        <small>Akıllı planlayıcı çakışan kayıtları en yakın boş saate kaydırabilir.</small>
+      </div>
+      ${cCount ? `<button type="button" class="btn-soft cal-resolve-btn" id="calResolveConflictsBtn">✨ Çakışmaları Çöz</button>` : ""}
+    `;
+
+    $("calResolveConflictsBtn")?.addEventListener("click", async () => {
+      const btn = $("calResolveConflictsBtn");
+      if (!btn || btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = "Çözülüyor...";
+      try {
+        const res = await fetch("/api/schedule/resolve-conflicts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ date: this.selectedDate }),
+        });
+        const r = await res.json();
+        const props = Array.isArray(r?.proposals) ? r.proposals : [];
+        if (!props.length) {
+          Toast.show("Çözülecek çakışma kalmadı");
+          return;
+        }
+        props.forEach((p) => {
+          DataStore.updateItem(p.itemId, { date: p.toDate, time: p.toTime });
+        });
+        Toast.show(`${props.length} çakışan kayıt en uygun boş saate taşındı ✓`);
+      } catch (_) {
+        Toast.show("Çakışmalar çözülemedi");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  },
+
+  renderTimeline(data) {
+    const pane = $("calTimelinePane");
+    if (!pane) return;
+    const blocks = Array.isArray(data?.blocks) ? data.blocks : [];
+    const freeSlots = Array.isArray(data?.freeSlots) ? data.freeSlots : [];
+    const START_HOUR = 8;
+    const END_HOUR = 22;
+    const ROW_H = 52;
+    const totalH = (END_HOUR - START_HOUR) * ROW_H;
+
+    const prevDate = DateUtils.toLocalDateStr(DateUtils.addDays(DateUtils.parseLocalDate(this.selectedDate) || new Date(), -1));
+    const nextDate = DateUtils.toLocalDateStr(DateUtils.addDays(DateUtils.parseLocalDate(this.selectedDate) || new Date(), 1));
+
+    pane.innerHTML = `
+      <div class="cal-tl-header">
+        <div class="cal-tl-nav">
+          <button type="button" class="icon-action-btn" id="calTlPrevDayBtn" title="Önceki Gün">‹</button>
+          <strong class="cal-tl-date-title">${escapeHtml(DateUtils.formatLongTurkish(this.selectedDate))}</strong>
+          <button type="button" class="icon-action-btn" id="calTlNextDayBtn" title="Sonraki Gün">›</button>
+        </div>
+        <span class="cal-tl-summary">${blocks.length} saatli kayıt • ${freeSlots.length} boş aralık</span>
+      </div>
+      <div class="cal-tl-scroll">
+        <div class="cal-tl-canvas" style="height:${totalH}px;">
+          <div class="cal-tl-hours">
+            ${Array.from({ length: END_HOUR - START_HOUR }, (_, idx) => {
+              const h = START_HOUR + idx;
+              return `<div class="cal-tl-hour-row" style="height:${ROW_H}px;"><span>${String(h).padStart(2, "0")}:00</span></div>`;
+            }).join("")}
+          </div>
+          <div class="cal-tl-track" id="calTlTrack"></div>
+        </div>
+      </div>
+    `;
+
+    $("calTlPrevDayBtn")?.addEventListener("click", () => this.focusDate(prevDate));
+    $("calTlNextDayBtn")?.addEventListener("click", () => this.focusDate(nextDate));
+
+    const track = $("calTlTrack");
+    if (!track) return;
+
+    // Saat ızgara çizgileri
+    for (let i = 0; i < END_HOUR - START_HOUR; i++) {
+      const line = document.createElement("div");
+      line.className = "cal-tl-gridline";
+      line.style.top = `${i * ROW_H}px`;
+      track.appendChild(line);
+    }
+
+    // Şu anki saat çizgisi (bugünse)
+    const now = new Date();
+    if (this.selectedDate === DateUtils.toLocalDateStr(now)) {
+      const nowMin = now.getHours() * 60 + now.getMinutes();
+      if (nowMin >= START_HOUR * 60 && nowMin <= END_HOUR * 60) {
+        const nowLine = document.createElement("div");
+        nowLine.className = "cal-tl-now-line";
+        nowLine.style.top = `${((nowMin - START_HOUR * 60) / 60) * ROW_H}px`;
+        track.appendChild(nowLine);
+      }
+    }
+
+    // Boş aralık göstergeleri (tıkla -> o saate doldur)
+    freeSlots.forEach((slot) => {
+      if (slot.durationMin < 45) return;
+      const topPx = Math.max(0, ((slot.startMin - START_HOUR * 60) / 60) * ROW_H) + 3;
+      const hPx = Math.max(26, Math.min(44, ((slot.endMin - slot.startMin) / 60) * ROW_H - 6));
+      const pill = document.createElement("button");
+      pill.type = "button";
+      pill.className = "cal-tl-free-slot";
+      pill.style.top = `${topPx}px`;
+      pill.style.height = `${hPx}px`;
+      pill.innerHTML = `<span>+ Boş aralık: ${escapeHtml(slot.start)} – ${escapeHtml(slot.end)}</span>`;
+      pill.addEventListener("click", () => {
+        if ($("calItemDate")) $("calItemDate").value = this.selectedDate;
+        if ($("calItemTime")) $("calItemTime").value = slot.start;
+        $("calItemTitle")?.focus();
+        Toast.show(`${slot.start} saati seçildi`);
+      });
+      track.appendChild(pill);
+    });
+
+    // Çakışan blokları yan yana sütunlara yerleştir
+    const activeSorted = [...blocks].sort((a, b) => a.startMin - b.startMin);
+    const cols = [];
+    const placements = activeSorted.map((b) => {
+      let colIdx = cols.findIndex((endMin) => endMin <= b.startMin);
+      if (colIdx === -1) {
+        colIdx = cols.length;
+        cols.push(b.endMin);
+      } else {
+        cols[colIdx] = b.endMin;
+      }
+      return { block: b, colIdx };
+    });
+    const colCount = Math.max(1, cols.length);
+
+    placements.forEach(({ block, colIdx }) => {
+      const clampedStart = Math.max(START_HOUR * 60, block.startMin);
+      const clampedEnd = Math.min(END_HOUR * 60, Math.max(clampedStart + 30, block.endMin));
+      const topPx = ((clampedStart - START_HOUR * 60) / 60) * ROW_H + 2;
+      const heightPx = Math.max(34, ((clampedEnd - clampedStart) / 60) * ROW_H - 4);
+      const widthPct = 100 / colCount;
+      const leftPct = colIdx * widthPct;
+
+      const el = document.createElement("div");
+      el.className =
+        `cal-tl-block ${block.type === "event" ? "is-event" : "is-note"}` +
+        (block.completed ? " is-completed" : "") +
+        (block.conflict ? " is-conflict" : "") +
+        (block.duplicate ? " is-duplicate" : "") +
+        (block.priority ? ` prio-border-${block.priority}` : "");
+      el.style.top = `${topPx}px`;
+      el.style.height = `${heightPx}px`;
+      el.style.left = `calc(${leftPct}% + 4px)`;
+      el.style.width = `calc(${widthPct}% - 8px)`;
+      el.innerHTML = `
+        <div class="cal-tl-block-head">
+          <span class="cal-tl-block-time">${escapeHtml(block.time)}–${escapeHtml(block.endTime)}</span>
+          ${block.conflict ? `<span class="cal-tl-warn-tag">Çakışma</span>` : ""}
+          ${block.duplicate ? `<span class="cal-tl-warn-tag">Tekrar</span>` : ""}
+          ${block.priority ? renderPriorityBadge(block.priority, { compact: true }) : ""}
+        </div>
+        <div class="cal-tl-block-title">${escapeHtml(block.title)}</div>
+      `;
+      el.addEventListener("click", () => this.loadForEdit(block.id));
+      track.appendChild(el);
+    });
+  },
+
   render() {
+    this.mountSmartControls();
+    this.syncCalendarModeUi();
     this.renderGrid();
     this.renderDetail();
     this.renderMobileUpcoming();
+    this.refreshSmartSchedule();
   },
 };
 
@@ -2834,6 +3331,36 @@ const SettingsView = {
       window.location.href = "/api/export/ics";
       Toast.show("Takvim (.ics) dışa aktarılıyor");
     });
+
+    const expIcs = $("exportIcsBtn");
+    if (expIcs && !$("importIcsInput")) {
+      const lbl = document.createElement("label");
+      lbl.className = "btn-soft";
+      lbl.style.cursor = "pointer";
+      lbl.title = "Google Takvim, Apple Takvim veya okul ders programından (.ics) etkinlikleri içeri aktar";
+      lbl.innerHTML = `📥 Takvim İçe Aktar (.ics)<input type="file" id="importIcsInput" accept=".ics,text/calendar" class="is-hidden" />`;
+      expIcs.insertAdjacentElement("afterend", lbl);
+      $("importIcsInput")?.addEventListener("change", async (e) => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = "";
+        if (!file) return;
+        try {
+          const icsText = await file.text();
+          const res = await fetch("/api/import/ics", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ icsText }),
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) throw new Error(data.error || "Takvim içe aktarılamadı");
+          await DataStore.syncFromServer();
+          const skipTxt = data.skipped ? ` (${data.skipped} tekrar atlandı)` : "";
+          Toast.show(`${data.imported} etkinlik takvime aktarıldı${skipTxt} ✓`);
+        } catch (err) {
+          Toast.show("Takvim içe aktarma hatası: " + err.message);
+        }
+      });
+    }
 
     $("importJsonInput")?.addEventListener("change", async (e) => {
       const file = e.target.files && e.target.files[0];
@@ -3586,9 +4113,9 @@ const VisionView = {
             <input type="time" class="vision-inline-time" data-index="${idx}" value="${escapeHtml(item.time || "")}" aria-label="Saat" />
             <select class="vision-confirm-item-priority-select" data-index="${idx}" aria-label="Önem derecesi">
               <option value="0" ${priority === 0 ? "selected" : ""}>Önem Yok</option>
-              <option value="1" ${priority === 1 ? "selected" : ""}>★ Düşük</option>
-              <option value="2" ${priority === 2 ? "selected" : ""}>★★ Orta</option>
-              <option value="3" ${priority === 3 ? "selected" : ""}>★★★ Kritik</option>
+              <option value="1" ${priority === 1 ? "selected" : ""}>Düşük</option>
+              <option value="2" ${priority === 2 ? "selected" : ""}>Orta</option>
+              <option value="3" ${priority === 3 ? "selected" : ""}>Kritik</option>
             </select>
           </div>
           ${item.description ? `<p class="vision-confirm-item-desc">${escapeHtml(item.description)}</p>` : ""}
@@ -3839,7 +4366,7 @@ const CommandPalette = {
       { kind: "Sayfa", title: "Takvim", meta: "Alt+2", run: () => Router.navigate("calendar") },
       { kind: "Sayfa", title: "Notlar", meta: "Alt+3", run: () => Router.navigate("notes") },
       { kind: "Sayfa", title: "Tatil & Mola Fırsatları", meta: "Alt+4", run: () => Router.navigate("holidays") },
-      { kind: "Sayfa", title: "Görsel AI", meta: "Alt+5", run: () => Router.navigate("vision") },
+      { kind: "Sayfa", title: IS_DESKTOP_APP() ? "Aurora AI" : "Görsel AI", meta: "Alt+5", run: () => Router.navigate(IS_DESKTOP_APP() ? "aurora-ai" : "vision") },
       { kind: "Sayfa", title: "Ayarlar", meta: "Alt+6", run: () => Router.navigate("settings") },
       { kind: "Komut", title: "Açık / Koyu Tema Değiştir", meta: "Alt+T", run: () => ThemeManager.toggle() },
       { kind: "Komut", title: "Yeni Not Oluştur", meta: "Notlar", run: () => { Router.navigate("notes"); NotesView.resetEditor(); $("noteTitleInput")?.focus(); } },
@@ -4459,7 +4986,7 @@ const AiProfileManager = {
   syncVisibility() {
     const navBtn = $("navAiProfileBtn");
     const shouldShow = Boolean(this.hasKey && this.verified);
-    if (navBtn) {
+    if (navBtn && navBtn.dataset.mergedIntoHub !== "1") {
       navBtn.classList.toggle("is-hidden", !shouldShow);
     }
     const notePolishBtn = $("noteAiPolishBtn");
@@ -4597,6 +5124,562 @@ const AmbientAiManager = {
   },
 };
 
+// ==========================================================================
+// v2.6.0 — BİRLEŞİK AURORA AI SEKMESİ (Sohbet + Geçmiş + Görsel + Kişiselleştir)
+// ==========================================================================
+const AuroraAiHub = {
+  sessions: [],
+  activeSessionId: "",
+  messages: [],
+  pendingImages: [],
+  historyOpen: true,
+  settingsOpen: false,
+  sending: false,
+  searchQuery: "",
+
+  init() {
+    if (!IS_DESKTOP_APP()) return;
+    this.mountSidebarAndView();
+    this.loadSessions();
+  },
+
+  mountSidebarAndView() {
+    const navContainer =
+      document.querySelector(".sidebar .nav-list") ||
+      document.querySelector(".sidebar nav") ||
+      document.querySelector(".sidebar");
+
+    if (navContainer) {
+      // Masaüstünde ayrı Görsel AI ve AI Profil sekmelerini tek temiz "Aurora AI" sekmesinde birleştir
+      navContainer.querySelectorAll('.nav-item[data-view="vision"], #navAiProfileBtn').forEach((el) => {
+        el.classList.add("is-hidden");
+        el.dataset.mergedIntoHub = "1";
+      });
+
+      if (!$("navAuroraAiBtn")) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.id = "navAuroraAiBtn";
+        btn.className = "nav-item";
+        btn.dataset.view = "aurora-ai";
+        btn.setAttribute("role", "tab");
+        btn.setAttribute("aria-selected", "false");
+        btn.title = "Aurora AI (Alt+5)";
+        btn.innerHTML = `
+          <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"></path>
+            <path d="M5 19l1-2.5L8.5 15.5 6 14.5 5 12l-1 2.5-2.5 1 2.5 1L5 19z"></path>
+          </svg>
+          <span class="nav-label">Aurora AI</span>
+        `;
+        const settingsNav = navContainer.querySelector('.nav-item[data-view="settings"]');
+        if (settingsNav) navContainer.insertBefore(btn, settingsNav);
+        else navContainer.appendChild(btn);
+        btn.addEventListener("click", () => Router.navigate("aurora-ai"));
+      }
+    }
+
+    const mainEl = document.querySelector(".main-content");
+    if (mainEl && !$("view-aurora-ai")) {
+      const sec = document.createElement("section");
+      sec.className = "view";
+      sec.id = "view-aurora-ai";
+      sec.dataset.viewPanel = "aurora-ai";
+      sec.setAttribute("aria-label", "Aurora AI");
+      sec.innerHTML = `
+        <div class="ai-hub-shell">
+          <aside class="ai-hub-sidebar" id="aiHubSidebar" aria-label="Sohbet geçmişi">
+            <div class="ai-hub-sb-top">
+              <button type="button" class="ai-hub-new-btn" id="aiHubNewChatBtn">
+                <span>＋</span><span>Yeni Sohbet</span>
+              </button>
+              <div class="ai-hub-search-wrap">
+                <input type="text" id="aiHubSearchInput" class="ai-hub-search-input" placeholder="Sohbetlerde ara..." />
+              </div>
+            </div>
+            <div class="ai-hub-sb-label">Son Sohbetler</div>
+            <div class="ai-hub-session-list" id="aiHubSessionList"></div>
+          </aside>
+
+          <div class="ai-hub-main">
+            <header class="ai-hub-topbar">
+              <div class="ai-hub-topbar-left">
+                <button type="button" class="icon-action-btn" id="aiHubToggleSbBtn" title="Sohbet geçmişini göster / gizle" aria-label="Geçmişi aç/kapat">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="9" y1="3" x2="9" y2="21"></line></svg>
+                </button>
+                <span class="ai-hub-chat-title" id="aiHubChatTitle">Yeni Sohbet</span>
+              </div>
+              <div class="ai-hub-topbar-right">
+                <button type="button" class="ai-hub-prefs-btn" id="aiHubOpenPrefsBtn" title="AI Kişiselleştirme ve Talimatlar">
+                  ⚙ Kişiselleştir
+                </button>
+              </div>
+            </header>
+
+            <div class="ai-hub-stage" id="aiHubStage">
+              <div class="ai-hub-welcome" id="aiHubWelcome">
+                <div class="ai-hub-orb" aria-hidden="true">✦</div>
+                <h2>Bugün aklında ne var?</h2>
+                <p>Plan oluştur, takvimindeki çakışmaları düzenle, bilet veya ders programı ekran görüntüsü yükle.</p>
+                <div class="ai-hub-starters">
+                  <button type="button" class="ai-hub-starter-chip" data-starter="Bugünkü ve bu haftaki planlarımı kısaca özetle, öncelik sırası öner.">Bugünkü planımı özetle</button>
+                  <button type="button" class="ai-hub-starter-chip" data-starter="Yarın öğleden sonra 2 saatlik odak çalışma bloğu planla.">Çalışma bloğu planla</button>
+                  <button type="button" class="ai-hub-starter-chip" data-starter-img="1">🖼️ Görsel / Bilet tara</button>
+                </div>
+              </div>
+              <div class="ai-hub-messages is-hidden" id="aiHubMessages"></div>
+            </div>
+
+            <div class="ai-hub-composer-wrap" id="aiHubDropArea">
+              <div class="ai-hub-img-strip is-hidden" id="aiHubImgStrip"></div>
+              <form class="ai-hub-composer" id="aiHubForm">
+                <input type="file" id="aiHubFileInput" accept="image/*" multiple class="is-hidden" />
+                <button type="button" class="ai-hub-attach-btn" id="aiHubAttachBtn" title="Görsel ekle (en fazla 5 görsel — bilet, ders programı, not)">＋</button>
+                <textarea id="aiHubInput" class="ai-hub-input" rows="1" placeholder="Aurora'ya bir şey sor, plan yaz veya görsel yapıştır..."></textarea>
+                <button type="button" class="ai-hub-mic-btn" id="aiHubMicBtn" title="Sesli yaz (Türkçe)" aria-pressed="false">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line></svg>
+                </button>
+                <button type="submit" class="btn-primary ai-hub-send-btn" id="aiHubSendBtn">Gönder</button>
+              </form>
+              <div class="ai-hub-footnote">Görselleri sürükleyip bırakabilir veya Ctrl+V ile yapıştırabilirsin (en fazla 5 görsel)</div>
+            </div>
+          </div>
+
+          <div class="ai-hub-prefs-backdrop is-hidden" id="aiHubPrefsBackdrop">
+            <div class="ai-hub-prefs-drawer" id="aiHubPrefsDrawer" role="dialog" aria-modal="true" aria-label="AI Kişiselleştirme">
+              <div class="ai-hub-prefs-head">
+                <div>
+                  <h3>AI Kişiselleştirme</h3>
+                  <small>Talimatların tüm sohbetlerde ve sekmelerde geçerli olur.</small>
+                </div>
+                <button type="button" class="icon-action-btn" id="aiHubClosePrefsBtn" aria-label="Kapat">✕</button>
+              </div>
+              <div class="ai-hub-prefs-body" id="aiHubPrefsBody"></div>
+            </div>
+          </div>
+        </div>
+      `;
+      mainEl.appendChild(sec);
+      this.bindEvents();
+      this.mountPersonalizeIntoDrawer();
+    }
+
+    Router.refreshElements();
+  },
+
+  mountPersonalizeIntoDrawer() {
+    const body = $("aiHubPrefsBody");
+    const legacyStack = document.querySelector("#view-ai-profile .ai-profile-stack");
+    if (body && legacyStack && !body.contains(legacyStack)) {
+      body.appendChild(legacyStack);
+    }
+  },
+
+  openSettingsDrawer() {
+    this.mountPersonalizeIntoDrawer();
+    if (typeof AiProfileManager !== "undefined") AiProfileManager.renderForm();
+    this.settingsOpen = true;
+    $("aiHubPrefsBackdrop")?.classList.remove("is-hidden");
+  },
+
+  closeSettingsDrawer() {
+    this.settingsOpen = false;
+    $("aiHubPrefsBackdrop")?.classList.add("is-hidden");
+  },
+
+  bindEvents() {
+    $("aiHubNewChatBtn")?.addEventListener("click", () => this.startNewChat());
+    $("aiHubToggleSbBtn")?.addEventListener("click", () => {
+      this.historyOpen = !this.historyOpen;
+      $("aiHubSidebar")?.classList.toggle("is-collapsed", !this.historyOpen);
+    });
+    $("aiHubOpenPrefsBtn")?.addEventListener("click", () => this.openSettingsDrawer());
+    $("aiHubClosePrefsBtn")?.addEventListener("click", () => this.closeSettingsDrawer());
+    $("aiHubPrefsBackdrop")?.addEventListener("click", (e) => {
+      if (e.target === $("aiHubPrefsBackdrop")) this.closeSettingsDrawer();
+    });
+
+    $("aiHubSearchInput")?.addEventListener("input", (e) => {
+      this.searchQuery = e.target.value.trim().toLocaleLowerCase("tr-TR");
+      this.renderSessionList();
+    });
+
+    document.querySelectorAll("#aiHubWelcome .ai-hub-starter-chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        if (chip.dataset.starterImg) {
+          $("aiHubFileInput")?.click();
+          return;
+        }
+        const prompt = chip.dataset.starter || "";
+        const inp = $("aiHubInput");
+        if (inp && prompt) {
+          inp.value = prompt;
+          this.sendMessage();
+        }
+      });
+    });
+
+    const inp = $("aiHubInput");
+    const autoResize = () => {
+      if (!inp) return;
+      inp.style.height = "auto";
+      inp.style.height = `${Math.min(inp.scrollHeight, 140)}px`;
+    };
+    inp?.addEventListener("input", autoResize);
+    inp?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        this.sendMessage();
+      }
+    });
+
+    $("aiHubForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      this.sendMessage();
+    });
+
+    $("aiHubMicBtn")?.addEventListener("click", () => {
+      VoiceInput.toggle($("aiHubMicBtn"), inp, autoResize);
+    });
+
+    $("aiHubAttachBtn")?.addEventListener("click", () => $("aiHubFileInput")?.click());
+    $("aiHubFileInput")?.addEventListener("change", (e) => {
+      const files = Array.from(e.target.files || []).filter((f) => f && f.type.startsWith("image/"));
+      e.target.value = "";
+      if (files.length) this.addImagesFromFiles(files);
+    });
+
+    const dropArea = $("aiHubDropArea");
+    dropArea?.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropArea.classList.add("is-drag-over");
+    });
+    dropArea?.addEventListener("dragleave", () => dropArea.classList.remove("is-drag-over"));
+    dropArea?.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropArea.classList.remove("is-drag-over");
+      const files = Array.from(e.dataTransfer?.files || []).filter((f) => f && f.type.startsWith("image/"));
+      if (files.length) this.addImagesFromFiles(files);
+    });
+
+    document.addEventListener("paste", (e) => {
+      if (Router.currentView !== "aurora-ai") return;
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const imgs = [];
+      for (const it of items) {
+        if (it.type && it.type.startsWith("image/")) {
+          const f = it.getAsFile();
+          if (f) imgs.push(f);
+        }
+      }
+      if (!imgs.length) return;
+      e.preventDefault();
+      this.addImagesFromFiles(imgs);
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && this.settingsOpen) {
+        this.closeSettingsDrawer();
+      }
+    });
+  },
+
+  async addImagesFromFiles(files) {
+    for (const f of files) {
+      if (this.pendingImages.length >= 5) {
+        Toast.show("En fazla 5 görsel eklenebilir");
+        break;
+      }
+      try {
+        const dataUrl = await VisionView.compressImage(f, 1280, 0.80);
+        this.pendingImages.push({ name: f.name || "Görsel", dataUrl });
+      } catch (_) {}
+    }
+    this.renderPendingImages();
+  },
+
+  receiveScreenshot(dataUrl) {
+    if (!dataUrl) return;
+    Router.navigate("aurora-ai");
+    if (this.pendingImages.length >= 5) {
+      Toast.show("En fazla 5 görsel eklenebilir");
+      return;
+    }
+    this.pendingImages.push({ name: "Ekran Taraması", dataUrl });
+    this.renderPendingImages();
+    if (!this.sending && this.pendingImages.length === 1 && !($("aiHubInput")?.value || "").trim()) {
+      this.sendMessage("Bu ekran görüntüsündeki tarih, saat ve planları çıkar.");
+    } else {
+      Toast.show(`Görsel sohbete eklendi (${this.pendingImages.length}/5)`);
+    }
+  },
+
+  renderPendingImages() {
+    const strip = $("aiHubImgStrip");
+    if (!strip) return;
+    if (!this.pendingImages.length) {
+      strip.classList.add("is-hidden");
+      strip.innerHTML = "";
+      return;
+    }
+    strip.classList.remove("is-hidden");
+    strip.innerHTML = "";
+    this.pendingImages.forEach((im, idx) => {
+      const card = document.createElement("div");
+      card.className = "ai-hub-img-thumb";
+      card.innerHTML = `<img src="${escapeHtml(im.dataUrl)}" alt="${escapeHtml(im.name)}" /><button type="button" aria-label="Kaldır">✕</button>`;
+      card.querySelector("button")?.addEventListener("click", () => {
+        this.pendingImages.splice(idx, 1);
+        this.renderPendingImages();
+      });
+      strip.appendChild(card);
+    });
+  },
+
+  onEnterView() {
+    this.mountPersonalizeIntoDrawer();
+    this.loadSessions();
+  },
+
+  async loadSessions() {
+    try {
+      const res = await fetch("/api/ai/sessions");
+      if (!res.ok) return;
+      const d = await res.json();
+      if (d && d.ok && Array.isArray(d.sessions)) {
+        this.sessions = d.sessions;
+        this.renderSessionList();
+      }
+    } catch (_) {}
+  },
+
+  renderSessionList() {
+    const list = $("aiHubSessionList");
+    if (!list) return;
+    const filtered = this.sessions.filter((s) => {
+      if (!this.searchQuery) return true;
+      return `${s.title} ${s.preview}`.toLocaleLowerCase("tr-TR").includes(this.searchQuery);
+    });
+    if (!filtered.length) {
+      list.innerHTML = `<div class="ai-hub-empty-sb">${this.searchQuery ? "Eşleşen sohbet yok" : "Henüz kayıtlı sohbet yok"}</div>`;
+      return;
+    }
+    list.innerHTML = "";
+    filtered.forEach((s) => {
+      const row = document.createElement("div");
+      row.className = "ai-hub-session-row" + (s.id === this.activeSessionId ? " is-active" : "");
+      row.innerHTML = `
+        <button type="button" class="ai-hub-session-btn" title="${escapeHtml(s.title)}">
+          <span class="ai-hub-session-title">${escapeHtml(s.title)}</span>
+        </button>
+        <button type="button" class="ai-hub-session-del" title="Sohbeti Sil" aria-label="Sil">✕</button>
+      `;
+      row.querySelector(".ai-hub-session-btn")?.addEventListener("click", () => this.openSession(s.id));
+      row.querySelector(".ai-hub-session-del")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.deleteSession(s.id);
+      });
+      list.appendChild(row);
+    });
+  },
+
+  startNewChat() {
+    this.activeSessionId = "";
+    this.messages = [];
+    this.pendingImages = [];
+    this.renderPendingImages();
+    if ($("aiHubChatTitle")) $("aiHubChatTitle").textContent = "Yeni Sohbet";
+    this.renderMessages();
+    this.renderSessionList();
+    $("aiHubInput")?.focus();
+  },
+
+  async openSession(sessionId) {
+    try {
+      const res = await fetch(`/api/ai/sessions/${encodeURIComponent(sessionId)}`);
+      if (!res.ok) return;
+      const d = await res.json();
+      if (!d || !d.ok || !d.session) return;
+      this.activeSessionId = d.session.id;
+      this.messages = Array.isArray(d.session.messages) ? d.session.messages : [];
+      if ($("aiHubChatTitle")) $("aiHubChatTitle").textContent = d.session.title || "Sohbet";
+      this.renderMessages();
+      this.renderSessionList();
+    } catch (_) {}
+  },
+
+  async deleteSession(sessionId) {
+    try {
+      const res = await fetch(`/api/ai/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
+      if (!res.ok) return;
+      this.sessions = this.sessions.filter((s) => s.id !== sessionId);
+      if (this.activeSessionId === sessionId) {
+        this.startNewChat();
+      } else {
+        this.renderSessionList();
+      }
+      Toast.show("Sohbet silindi");
+    } catch (_) {}
+  },
+
+  renderMessages() {
+    const welcome = $("aiHubWelcome");
+    const box = $("aiHubMessages");
+    const stage = $("aiHubStage");
+    if (!box) return;
+
+    if (!this.messages.length) {
+      welcome?.classList.remove("is-hidden");
+      box.classList.add("is-hidden");
+      box.innerHTML = "";
+      return;
+    }
+
+    welcome?.classList.add("is-hidden");
+    box.classList.remove("is-hidden");
+    box.innerHTML = "";
+
+    this.messages.forEach((m) => {
+      const item = document.createElement("div");
+      item.className = `ai-hub-msg is-${m.role === "user" ? "user" : "assistant"}`;
+      const imgTag = m.imagesCount ? `<div class="ai-hub-msg-img-badge">🖼️ ${m.imagesCount} görsel eklendi</div>` : "";
+      item.innerHTML = `
+        <div class="ai-hub-bubble">
+          ${imgTag}
+          <div class="ai-hub-msg-text">${escapeHtml(m.content || "")}</div>
+        </div>
+      `;
+
+      if (m.role !== "user" && Array.isArray(m.actions) && m.actions.length) {
+        const actsWrap = document.createElement("div");
+        actsWrap.className = "ai-hub-actions";
+        m.actions.forEach((act) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          const isDel = act.op === "delete";
+          const isOpen = act.mode === "open" && act.existingItemId;
+          btn.className = `ai-hub-act-btn${isDel ? " is-danger" : ""}`;
+          const when = [act.date ? DateUtils.formatFriendlyTurkish(act.date) : "", act.time || ""].filter(Boolean).join(" ");
+          btn.textContent = isDel
+            ? `🗑 Sil: ${act.label || act.title}`
+            : isOpen
+              ? `↗ Takvimde Aç: ${act.title}`
+              : `＋ ${act.title}${when ? " (" + when + ")" : ""}`;
+          btn.addEventListener("click", () => {
+            if (isDel && act.itemId) {
+              DataStore.deleteItem(act.itemId);
+              btn.disabled = true;
+              btn.textContent = `✓ Silindi: ${act.title}`;
+              Toast.show("Kayıt silindi");
+            } else if (isOpen) {
+              if (act.existingDate) CalendarView.focusDate(act.existingDate);
+              Router.navigate("calendar");
+            } else {
+              DataStore.createItem({
+                type: act.type === "note" ? "note" : "event",
+                title: act.title || act.label || "AI Plan",
+                content: act.content || "",
+                date: act.date || "",
+                time: act.time || "",
+                priority: Number(act.priority) || 0,
+                tags: Array.isArray(act.tags) ? act.tags : [],
+                shortLabel: act.shortLabel || "",
+                source: "ai-hub",
+              });
+              btn.disabled = true;
+              btn.textContent = `✓ Eklendi: ${act.title}`;
+              Toast.show("Takvime eklendi ✓");
+            }
+          });
+          actsWrap.appendChild(btn);
+        });
+        item.querySelector(".ai-hub-bubble")?.appendChild(actsWrap);
+      }
+
+      box.appendChild(item);
+    });
+
+    if (stage) {
+      requestAnimationFrame(() => { stage.scrollTop = stage.scrollHeight; });
+    }
+  },
+
+  async sendMessage(overrideText = "") {
+    if (this.sending) return;
+    const inp = $("aiHubInput");
+    const text = (overrideText || inp?.value || "").trim();
+    const imgs = this.pendingImages.map((x) => x.dataUrl);
+    if (!text && !imgs.length) return;
+
+    this.sending = true;
+    const sendBtn = $("aiHubSendBtn");
+    if (sendBtn) sendBtn.disabled = true;
+    if (inp && !overrideText) {
+      inp.value = "";
+      inp.style.height = "auto";
+    }
+    this.pendingImages = [];
+    this.renderPendingImages();
+
+    // Oturum yoksa sunucuda yeni oturum oluştur
+    if (!this.activeSessionId) {
+      try {
+        const sRes = await fetch("/api/ai/sessions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: (text || "Görsel Analizi").slice(0, 52) }),
+        });
+        const sd = await sRes.json();
+        if (sd && sd.ok && sd.session) {
+          this.activeSessionId = sd.session.id;
+          if ($("aiHubChatTitle")) $("aiHubChatTitle").textContent = sd.session.title;
+        }
+      } catch (_) {}
+    }
+
+    const histSnapshot = this.messages.slice(-10).map((m) => ({ role: m.role, content: m.content }));
+    this.messages.push({ role: "user", content: text || "Görseli incele", imagesCount: imgs.length });
+    this.messages.push({ role: "assistant", content: "Düşünüyor...", actions: [], _pending: true });
+    this.renderMessages();
+
+    try {
+      const res = await fetch("/api/ai/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: text,
+          sessionId: this.activeSessionId,
+          history: histSnapshot,
+          imageDataUrls: imgs,
+        }),
+      });
+      const d = await res.json();
+      this.messages = this.messages.filter((m) => !m._pending);
+      this.messages.push({
+        role: "assistant",
+        content: (d && d.reply) || "Yanıt alınamadı, tekrar dener misin?",
+        actions: Array.isArray(d?.actions) ? d.actions : [],
+      });
+      if (d?.session?.title && $("aiHubChatTitle")) {
+        $("aiHubChatTitle").textContent = d.session.title;
+      }
+      this.renderMessages();
+      this.loadSessions();
+    } catch (_) {
+      this.messages = this.messages.filter((m) => !m._pending);
+      this.messages.push({ role: "assistant", content: "Bağlantı hatası oluştu, lütfen tekrar dene.", actions: [] });
+      this.renderMessages();
+    } finally {
+      this.sending = false;
+      if (sendBtn) sendBtn.disabled = false;
+      inp?.focus();
+    }
+  },
+};
+
+window.AuroraAiHub = AuroraAiHub;
+
 document.addEventListener("DOMContentLoaded", () => {
   const safeInit = (name, fn) => {
     try {
@@ -4635,8 +5718,10 @@ document.addEventListener("DOMContentLoaded", () => {
     lockSeasonBadge();
     setTimeout(lockSeasonBadge, 600);
   });
+  safeInit("StripPrioStars", () => stripPriorityStarsInDom(document));
   if (IS_DESKTOP_APP()) {
     safeInit("AiProfileManager", () => AiProfileManager.init());
+    safeInit("AuroraAiHub", () => AuroraAiHub.init());
   }
   safeInit("Router", () => Router.init());
   safeInit("HomeView", () => HomeView.init());

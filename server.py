@@ -3139,9 +3139,7 @@ def _nvidia_request(api_key: str, payload: dict, timeout: int = 60, priority: st
 
 
 def _get_personal_ai_rules(user_settings: dict | None = None) -> tuple[str, str]:
-    """Return the active tone instruction and custom user prompt (desktop mode only)."""
-    if not DESKTOP_MODE:
-        return "", ""
+    """Return the active tone instruction and custom user prompt."""
     st = user_settings or {}
     tone_map = {
         "concise": "Yanıtların ekstra kısa, maddesiz, gereksiz uzatmasız ve doğrudan özlü olsun.",
@@ -4294,6 +4292,10 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 + (
                     "#sidebarBrandBtn,.sidebar-brand,#cmdPaletteBtn,#themeToggleBtn,.sidebar-footer{display:none!important;}"
                     "@media (min-width:769px){.sidebar{padding-top:14px!important;}}"
+                    if is_desktop
+                    else ""
+                )
+                + (
                     ".aurora-ambient-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 13px;margin:0 0 14px 0;border-radius:12px;background:var(--surface);border:1px solid var(--border);font-size:12.5px;color:var(--text);line-height:1.45;box-shadow:0 2px 10px rgba(0,0,0,0.03);transition:border-color .18s ease,background-color .18s ease,opacity .18s ease;}"
                     ".aurora-ambient-bar.is-ai{border-color:rgba(142,132,216,0.42);background:linear-gradient(90deg,var(--accent-soft),var(--surface));}"
                     ".aurora-ambient-left{display:flex;align-items:center;gap:8px;min-width:0;flex:1;}"
@@ -4356,8 +4358,6 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                     ".ai-inline-action-btn:hover:not(:disabled){border-color:var(--accent);color:var(--accent);background:var(--accent-soft);}"
                     ".ai-inline-action-btn:disabled{opacity:.55;cursor:default;}"
                     ".ai-row-controls{display:flex;align-items:center;gap:10px;flex-shrink:0;}"
-                    if is_desktop
-                    else ""
                 )
                 + "</style>"
             )
@@ -4372,6 +4372,8 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 classes = []
                 if is_desktop:
                     classes.extend(["desktop-app", "aurora-booting"])
+                else:
+                    classes.append("web-app")
                 if saved_theme == "dark" and "data-theme=" not in attrs:
                     attrs += ' data-theme="dark"'
                 if classes:
@@ -4394,6 +4396,13 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                     html_text = html_text.replace(
                         "</body>",
                         '  <script src="desktop.js" defer></script>\n</body>',
+                        1,
+                    )
+            else:
+                if "web.css" not in html_text:
+                    html_text = html_text.replace(
+                        "</head>",
+                        '  <link rel="stylesheet" href="web.css" />\n</head>',
                         1,
                     )
 
@@ -4853,7 +4862,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             if new_api_key != prev_key:
                 secret_patch["verifiedKeyHash"] = ""
             save_vault_secrets(secret_patch)
-            if DESKTOP_MODE and new_api_key and new_api_key != prev_key:
+            if new_api_key and new_api_key != prev_key:
                 prewarm_ai_systems()
 
         ai_profile_changed = any(k in updates for k in ("aiPersonalInstructions", "aiTone", "role", "roleConfig"))
@@ -4915,8 +4924,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
 
         invalidate_reminder_cache()
         sync_item_to_vault(item)
-        if DESKTOP_MODE:
-            _schedule_debounced_organize()
+        _schedule_debounced_organize()
         self._send_json(201, {"item": item})
 
     def _handle_update_item(self, item_id: str) -> None:
@@ -5328,12 +5336,11 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             "roleConfig": user_settings.get("roleConfig", {}),
             "pendingItems": pending_ctx,
         }
-        if DESKTOP_MODE:
-            _ci = str(user_settings.get("aiPersonalInstructions") or "").strip()[:500]
-            if _ci:
-                context_payload["userCustomInstructions"] = _ci
-            if user_settings.get("aiTone") and user_settings.get("aiTone") != "balanced":
-                context_payload["preferredTone"] = user_settings.get("aiTone")
+        _ci = str(user_settings.get("aiPersonalInstructions") or "").strip()[:500]
+        if _ci:
+            context_payload["userCustomInstructions"] = _ci
+        if user_settings.get("aiTone") and user_settings.get("aiTone") != "balanced":
+            context_payload["preferredTone"] = user_settings.get("aiTone")
         if delete_check_ctx is not None:
             context_payload["deleteCheck"] = delete_check_ctx
 
@@ -6019,8 +6026,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             if result.get("ok"):
                 save_vault_secrets({"nvidiaApiKey": api_key, "verifiedKeyHash": _key_hash(api_key)})
                 result["verified"] = True
-                if DESKTOP_MODE:
-                    prewarm_ai_systems()
+                prewarm_ai_systems()
             return self._send_json(200, result)
         except RateLimitError as e:
             return self._send_json(200, {
@@ -6087,6 +6093,7 @@ def run() -> None:
     global DESKTOP_MODE
     DESKTOP_MODE = False
     init_db()
+    prewarm_ai_systems()
     server = ThreadingHTTPServer((HOST, PORT), PlannerRequestHandler)
     print(f"{APP_NAME} sunucusu çalışıyor: http://localhost:{PORT}")
     print(f"SQLite Veritabanı: {DB_PATH}")

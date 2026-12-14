@@ -1186,9 +1186,7 @@ const ViewScheduler = {
 
 const Router = {
   get validViews() {
-    return IS_DESKTOP_APP()
-      ? ["home", "calendar", "notes", "holidays", "aurora-ai", "vision", "ai-profile", "settings"]
-      : ["home", "calendar", "notes", "holidays", "vision", "settings"];
+    return ["home", "calendar", "notes", "holidays", "aurora-ai", "vision", "ai-profile", "settings"];
   },
 
   refreshElements() {
@@ -1201,8 +1199,8 @@ const Router = {
 
   _canOpenView(view) {
     if (!view || !this.validViews.includes(view)) return false;
-    if (IS_DESKTOP_APP() && (view === "vision" || view === "ai-profile")) {
-      return Boolean(document.querySelector('.view[data-view-panel="aurora-ai"]'));
+    if (view === "vision" || view === "ai-profile") {
+      if (document.querySelector('.view[data-view-panel="aurora-ai"]')) return true;
     }
     return Boolean(document.querySelector(`.view[data-view-panel="${view}"]`));
   },
@@ -1244,7 +1242,7 @@ const Router = {
 
   navigate(view, { updateHash = true, isInitial = false } = {}) {
     let openPersonalizeAfter = false;
-    if (IS_DESKTOP_APP() && (view === "vision" || view === "ai-profile") && document.querySelector('.view[data-view-panel="aurora-ai"]')) {
+    if ((view === "vision" || view === "ai-profile") && document.querySelector('.view[data-view-panel="aurora-ai"]')) {
       openPersonalizeAfter = view === "ai-profile";
       view = "aurora-ai";
     }
@@ -5200,7 +5198,6 @@ const VisionView = {
   },
 
   ensureMultiUploadUi() {
-    if (!IS_DESKTOP_APP()) return;
     const fi = $("visionFileInput");
     const fp = $("vision-page-file-input");
     if (fi) fi.multiple = true;
@@ -5307,7 +5304,7 @@ const VisionView = {
     const bindMultiInput = (inp, autoAnalyzeSingle) => {
       if (!inp || inp.dataset.multiBound === "1") return;
       inp.dataset.multiBound = "1";
-      inp.multiple = IS_DESKTOP_APP();
+      inp.multiple = true;
       inp.addEventListener(
         "change",
         (e) => {
@@ -5315,7 +5312,7 @@ const VisionView = {
           if (!files.length) return;
           e.stopImmediatePropagation();
           e.target.value = "";
-          if (!IS_DESKTOP_APP() || (files.length === 1 && autoAnalyzeSingle && !this.queuedImages.length)) {
+          if (files.length === 1 && autoAnalyzeSingle && !this.queuedImages.length) {
             this.handleFileSelect(files[0]);
           } else {
             this.addFilesToQueue(files);
@@ -5340,8 +5337,7 @@ const VisionView = {
         dropZone.classList.remove("drag-over");
         const files = Array.from(e.dataTransfer?.files || []).filter((f) => f && f.type.startsWith("image/"));
         if (!files.length) return;
-        if (!IS_DESKTOP_APP()) this.handleFileSelect(files[0]);
-        else this.addFilesToQueue(files);
+        this.addFilesToQueue(files);
       });
     }
 
@@ -5365,7 +5361,7 @@ const VisionView = {
         }
         if (!pastedFiles.length) return;
         e.preventDefault();
-        if (!IS_DESKTOP_APP() || (isQuickPlanFocused && pastedFiles.length === 1 && !this.queuedImages.length)) {
+        if (isQuickPlanFocused && pastedFiles.length === 1 && !this.queuedImages.length) {
           this.handleFileSelect(pastedFiles[0]);
         } else {
           this.addFilesToQueue(pastedFiles);
@@ -5881,7 +5877,7 @@ const CommandPalette = {
       { kind: "Sayfa", title: "Takvim", meta: "Alt+2", run: () => Router.navigate("calendar") },
       { kind: "Sayfa", title: "Notlar", meta: "Alt+3", run: () => Router.navigate("notes") },
       { kind: "Sayfa", title: "Tatil & Mola Fırsatları", meta: "Alt+4", run: () => Router.navigate("holidays") },
-      { kind: "Sayfa", title: IS_DESKTOP_APP() ? "Aurora AI" : "Görsel AI", meta: "Alt+5", run: () => Router.navigate(IS_DESKTOP_APP() ? "aurora-ai" : "vision") },
+      { kind: "Sayfa", title: "Aurora AI", meta: "Alt+5", run: () => Router.navigate("aurora-ai") },
       { kind: "Sayfa", title: "Ayarlar", meta: "Alt+6", run: () => Router.navigate("settings") },
       { kind: "Komut", title: "Açık / Koyu Tema Değiştir", meta: "Alt+T", run: () => ThemeManager.toggle() },
       { kind: "Komut", title: "Yeni Not Oluştur", meta: "Notlar", run: () => { Router.navigate("notes"); NotesView.resetEditor(); $("noteTitleInput")?.focus(); } },
@@ -6013,29 +6009,31 @@ const AiSettingsEnhancer = {
     const root = $("view-settings");
     if (!root) return;
 
-    // Lock model input to the fixed desktop model pill
-    const modelCandidates = Array.from(root.querySelectorAll("input, select")).filter((el) => {
-      const idn = `${el.id || ""} ${el.name || ""} ${el.placeholder || ""}`.toLowerCase();
-      const val = String(el.value || "").toLowerCase();
-      return idn.includes("model") || val.includes("nvidia/") || val.includes("nemotron");
-    });
+    // Lock model input to the fixed model pill in Desktop mode; keep editable in Web mode
+    if (IS_DESKTOP_APP()) {
+      const modelCandidates = Array.from(root.querySelectorAll("input, select")).filter((el) => {
+        const idn = `${el.id || ""} ${el.name || ""} ${el.placeholder || ""}`.toLowerCase();
+        const val = String(el.value || "").toLowerCase();
+        return idn.includes("model") || val.includes("nvidia/") || val.includes("nemotron");
+      });
 
-    modelCandidates.forEach((el) => {
-      if (el.dataset.modelLocked === "1") return;
-      el.dataset.modelLocked = "1";
-      el.value = FIXED_NVIDIA_MODEL;
-      el.readOnly = true;
-      el.disabled = true;
-      el.style.display = "none";
+      modelCandidates.forEach((el) => {
+        if (el.dataset.modelLocked === "1") return;
+        el.dataset.modelLocked = "1";
+        el.value = FIXED_NVIDIA_MODEL;
+        el.readOnly = true;
+        el.disabled = true;
+        el.style.display = "none";
 
-      const pill = document.createElement("div");
-      pill.className = "ai-model-readonly-pill";
-      pill.innerHTML = `
-        <code>${escapeHtml(FIXED_NVIDIA_MODEL)}</code>
-        <span class="ai-model-lock-badge">Sabit Model</span>
-      `;
-      el.insertAdjacentElement("afterend", pill);
-    });
+        const pill = document.createElement("div");
+        pill.className = "ai-model-readonly-pill";
+        pill.innerHTML = `
+          <code>${escapeHtml(FIXED_NVIDIA_MODEL)}</code>
+          <span class="ai-model-lock-badge">Sabit Model</span>
+        `;
+        el.insertAdjacentElement("afterend", pill);
+      });
+    }
 
     // Attach API key guidance banner and sync hooks
     const keyInput = Array.from(root.querySelectorAll("input")).find((el) => {
@@ -6777,7 +6775,6 @@ const AuroraAiHub = {
   searchQuery: "",
 
   init() {
-    if (!IS_DESKTOP_APP()) return;
     this.mountSidebarAndView();
     this.loadSessions();
   },
@@ -6973,6 +6970,20 @@ const AuroraAiHub = {
       e.preventDefault();
       this.sendMessage();
     });
+
+    const hubSendBtn = $("aiHubSendBtn");
+    if (hubSendBtn && VoiceInput.isSupported() && !$("aiHubVoiceBtn")) {
+      const micBtn = document.createElement("button");
+      micBtn.type = "button";
+      micBtn.id = "aiHubVoiceBtn";
+      micBtn.className = "ai-hub-mic-btn";
+      micBtn.title = "Sesli giriş (Türkçe konuş)";
+      micBtn.setAttribute("aria-label", "Sesli giriş");
+      micBtn.setAttribute("aria-pressed", "false");
+      micBtn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>`;
+      hubSendBtn.insertAdjacentElement("beforebegin", micBtn);
+      micBtn.addEventListener("click", () => VoiceInput.toggle(micBtn, inp, autoResize));
+    }
 
 
     $("aiHubAttachBtn")?.addEventListener("click", () => $("aiHubFileInput")?.click());
@@ -7577,10 +7588,8 @@ document.addEventListener("DOMContentLoaded", () => {
     setTimeout(lockSeasonBadge, 600);
   });
   safeInit("StripPrioStars", () => stripPriorityStarsInDom(document));
-  if (IS_DESKTOP_APP()) {
-    safeInit("AiProfileManager", () => AiProfileManager.init());
-    safeInit("AuroraAiHub", () => AuroraAiHub.init());
-  }
+  safeInit("AiProfileManager", () => AiProfileManager.init());
+  safeInit("AuroraAiHub", () => AuroraAiHub.init());
   safeInit("Router", () => Router.init());
   safeInit("HomeView", () => HomeView.init());
   safeInit("NotesView", () => NotesView.init());
@@ -7588,10 +7597,8 @@ document.addEventListener("DOMContentLoaded", () => {
   safeInit("SettingsView", () => SettingsView.init());
   safeInit("ClockManager", () => ClockManager.start());
   safeInit("VisionView", () => VisionView.init());
-  if (IS_DESKTOP_APP()) {
-    safeInit("AiSettingsEnhancer", () => AiSettingsEnhancer.init());
-    safeInit("AmbientAiManager", () => AmbientAiManager.init());
-  }
+  safeInit("AiSettingsEnhancer", () => AiSettingsEnhancer.init());
+  safeInit("AmbientAiManager", () => AmbientAiManager.init());
   safeInit("CommandPalette", () => CommandPalette.init());
   safeInit("DailyAiActionEnhancer", () => DailyAiActionEnhancer.init());
 
@@ -7601,11 +7608,11 @@ document.addEventListener("DOMContentLoaded", () => {
     if (type === "items") {
       ViewScheduler.markDirty("home", "notes", "calendar");
       DailyAiActionEnhancer.scheduleSync();
-      if (IS_DESKTOP_APP()) AmbientAiManager.scheduleRefresh();
+      AmbientAiManager.scheduleRefresh();
     } else if (type === "settings") {
       const keys = Array.isArray(changedKeys) ? changedKeys : null;
       const onlyUiMeta = keys && keys.every((k) => k === "lastView" || k === "theme");
-      if (IS_DESKTOP_APP() && !onlyUiMeta) AiProfileManager.syncStatusFromServer();
+      if (!onlyUiMeta) AiProfileManager.syncStatusFromServer();
       const roleChanged = !keys || keys.includes("role") || keys.includes("roleConfig");
       const nameChanged = !keys || keys.includes("name");
       if (nameChanged) ClockManager.render(Router.currentView === "home");

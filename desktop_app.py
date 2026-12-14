@@ -23,6 +23,7 @@ import time
 import subprocess
 import urllib.error
 import urllib.request
+from urllib.parse import urlparse
 import zipfile
 import webbrowser
 from datetime import datetime
@@ -53,7 +54,7 @@ else:
 
 import server
 
-APP_VERSION = "2.4.7"
+APP_VERSION = "2.5.0"
 # GitHub deposu varsayılanı: yeni sürüm yayınlandığında tüm kurulumlar buradan güncellenir.
 DEFAULT_GITHUB_REPO = "kurucaberk/aurora"
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -130,8 +131,7 @@ def load_desktop_config() -> dict:
 
 def save_desktop_config(cfg: dict) -> None:
     try:
-        server.VAULT_META_DIR.mkdir(parents=True, exist_ok=True)
-        CONFIG_FILE.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        server._atomic_write_json(CONFIG_FILE, cfg)
     except OSError:
         pass
 
@@ -195,15 +195,20 @@ def set_autostart_enabled(enabled: bool) -> bool:
 
 
 def try_wakeup_existing_instance() -> bool:
-    """Aurora zaten açıksa yeni kopya açmak yerine mevcut pencereyi öne getirir."""
+    """Aurora zaten açıksa yeni kopya açmak yerine mevcut pencereyi yetkili sinyalle öne getirir."""
     if not PORT_LOCK_FILE.exists():
         return False
     try:
-        port = int(PORT_LOCK_FILE.read_text(encoding="utf-8").strip())
+        raw_lock = PORT_LOCK_FILE.read_text(encoding="utf-8").strip()
+        port_part, _, wk_tok = raw_lock.partition(":")
+        port = int(port_part.strip())
+        headers = {"Content-Type": "application/json"}
+        if wk_tok.strip():
+            headers["X-Aurora-Wakeup"] = wk_tok.strip()
         req = urllib.request.Request(
             f"http://{server.HOST}:{port}/api/desktop/wakeup",
             data=b"{}",
-            headers={"Content-Type": "application/json"},
+            headers=headers,
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=1.2) as resp:
@@ -212,10 +217,10 @@ def try_wakeup_existing_instance() -> bool:
         return False
 
 
-def write_port_lock(port: int) -> None:
+def write_port_lock(port: int, wakeup_token: str = "") -> None:
     try:
-        server.VAULT_META_DIR.mkdir(parents=True, exist_ok=True)
-        PORT_LOCK_FILE.write_text(str(port), encoding="utf-8")
+        payload = f"{int(port)}:{wakeup_token}" if wakeup_token else str(int(port))
+        server._atomic_write_text(PORT_LOCK_FILE, payload)
         if LEGACY_PORT_LOCK_FILE.exists():
             LEGACY_PORT_LOCK_FILE.unlink()
     except OSError:
@@ -402,8 +407,8 @@ def _clean_release_notes(raw_notes: str) -> str:
         if re.match(r"^#{1,4}\s*what'?s\s+changed\s*$", s, re.IGNORECASE):
             continue
         s = re.sub(r"^#{1,4}\s*", "", s)
-        s = re.sub(r"\*\*([^*]+)\*\*", r"", s)
-        s = re.sub(r"`([^`]+)`", r"", s)
+        s = re.sub(r"\*\*([^*]+)\*\*", r"\1", s)
+        s = re.sub(r"`([^`]+)`", r"\1", s)
         s = re.sub(r"\s+in\s+https?://github\.com/\S+$", "", s)
         if s:
             cleaned_lines.append(s)
@@ -707,6 +712,22 @@ def normalize_github_repo(raw: str) -> str:
     return candidate
 
 
+def _is_trusted_github_url(url: str) -> bool:
+    """Otomatik güncelleyici indirmelerini yalnızca resmi GitHub HTTPS alan adlarıyla sınırlar."""
+    try:
+        p = urlparse(str(url or "").strip())
+        if p.scheme != "https":
+            return False
+        host = (p.hostname or "").lower()
+        return (
+            host == "github.com"
+            or host == "api.github.com"
+            or host.endswith(".githubusercontent.com")
+        )
+    except Exception:
+        return False
+
+
 def _parse_version_tuple(ver_str: str) -> tuple[int, ...]:
     s = str(ver_str or "").strip().lstrip("vV")
     nums = re.findall(r"\d+", s.split("-", 1)[0])
@@ -840,6 +861,7 @@ class AuroraDesktopApp:
         self.http_server = None
         self.port = server.PORT
         self.desktop_token = ""
+        self.wakeup_token = ""
         self.tray_icon = None
         self.is_maximized = False
         self.is_snapped = False
@@ -1391,8 +1413,8 @@ class AuroraDesktopApp:
         url = str(download_url or pending.get("downloadUrl") or "").strip()
         name = str(asset_name or pending.get("assetName") or "Aurora.exe").strip()
 
-        if not url.lower().startswith("https://"):
-            return {"ok": False, "error": "Bu sürümde indirilebilir bir .exe veya .zip dosyası bulunamadı."}
+        if not _is_trusted_github_url(url):
+            return {"ok": False, "error": "Güvenlik nedeniyle yalnızca resmi GitHub sürüm bağlantılarından indirme yapılabilir."}
 
         update_dir = server.VAULT_META_DIR / "_update"
         update_dir.mkdir(parents=True, exist_ok=True)
@@ -1419,7 +1441,7 @@ class AuroraDesktopApp:
             # GitHub Release'de SHA-256 dosyası veya özet bilgisi varsa bütünlüğü doğrula
             expected_sha = str(pending.get("expectedSha256") or "").strip().lower()
             checksum_url = str(pending.get("checksumUrl") or "").strip()
-            if not expected_sha and checksum_url.lower().startswith("https://"):
+            if not expected_sha and _is_trusted_github_url(checksum_url):
                 try:
                     c_req = urllib.request.Request(checksum_url, headers={"User-Agent": f"Aurora-Desktop/{APP_VERSION}"})
                     with urllib.request.urlopen(c_req, timeout=15) as c_resp:
@@ -1436,7 +1458,7 @@ class AuroraDesktopApp:
                         pass
                     return {
                         "ok": False,
-                        "error": "SHA-256 doğrulaması başarısız! İndirilen dosya bozulmuş veya değiştirilmiş olabilir; güncelleme iptal edildi.",
+                        "error": "İndirilen dosyanın bütünlüğü doğrulanamadı; güvenlik için güncelleme iptal edildi.",
                     }
                 checksum_verified = True
 
@@ -1570,7 +1592,7 @@ class AuroraDesktopApp:
             os._exit(0)
 
         threading.Thread(target=_delayed_exit, name="AuroraUpdateQuit", daemon=True).start()
-        verify_note = " (SHA-256 doğrulandı)" if checksum_verified else ""
+        verify_note = " (doğrulandı)" if checksum_verified else ""
         return {
             "ok": True,
             "restarting": True,
@@ -1888,12 +1910,7 @@ class AuroraDesktopApp:
                     now = datetime.now()
                     today_str = now.strftime("%Y-%m-%d")
                     now_mins = now.hour * 60 + now.minute
-                    with server.get_conn() as conn:
-                        rows = conn.execute(
-                            "SELECT id, title, date, time, type FROM items "
-                            "WHERE COALESCE(completed, 0) = 0 AND date = ? AND time != ''",
-                            (today_str,),
-                        ).fetchall()
+                    rows = server.get_today_pending_timed_items()
                     for r in rows:
                         t_str = (r["time"] or "").strip()
                         if len(t_str) != 5 or ":" not in t_str:
@@ -2296,14 +2313,16 @@ class AuroraDesktopApp:
         if try_wakeup_existing_instance():
             return
 
-        self.desktop_token = secrets.token_hex(12)
+        self.desktop_token = secrets.token_hex(16)
+        self.wakeup_token = secrets.token_hex(12)
         self.http_server, self.port = server.start_embedded_server(
             preferred_port=server.PORT,
             desktop_mode=True,
             wakeup_callback=self.show_window,
             desktop_token=self.desktop_token,
+            wakeup_token=self.wakeup_token,
         )
-        write_port_lock(self.port)
+        write_port_lock(self.port, self.wakeup_token)
 
         # Ağır disk I/O işlerini (yedekleme + kasa eşitleme) pencere açılışını bekletmeden arka planda çalıştır
         if self.config.get("autoBackup", True):

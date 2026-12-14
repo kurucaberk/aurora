@@ -1,4 +1,5 @@
 import base64
+import ctypes
 import difflib
 import hashlib
 import html as html_lib
@@ -51,16 +52,22 @@ BACKUP_DIR = VAULT_DIR / "Yedekler"
 
 _VAULT_LOCK = threading.RLock()
 _VAULT_INITIALIZED = False
+_VAULT_ID_INDEX: dict[str, Path] = {}
 _DRAWER_LOCK = threading.RLock()
 _DRAWER_CACHE: list[dict] | None = None
+_REMINDER_CACHE_LOCK = threading.Lock()
+_REMINDER_CACHE: dict = {"date": "", "items": None}
 
 DESKTOP_MODE = os.environ.get("AURORA_DESKTOP_MODE") == "1"
 DESKTOP_TOKEN = ""
+DESKTOP_WAKEUP_TOKEN = ""
 DESKTOP_WAKEUP_CALLBACK = None
 
+APP_VERSION = "2.5.0"
 APP_NAME = "Aurora — Kişisel Planlama"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 NVIDIA_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
+MASK_SENTINEL = "••••"
 
 MAX_VISION_IMAGES = 5
 
@@ -876,6 +883,146 @@ URL_EXTRACT_RE = re.compile(
 HASHTAG_RE = re.compile(r"#([\wçğıöşüÇĞİÖŞÜ-]+)", re.UNICODE)
 
 
+def _atomic_write_text(path: Path, text: str) -> None:
+    """Dosyayı geçici dosyaya yazıp atomik olarak değiştirir (ani kapanmada veri bozulmasını önler)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+            f.flush()
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _atomic_write_json(path: Path, data) -> None:
+    _atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2))
+
+
+class _DATA_BLOB(ctypes.Structure):
+    _fields_ = [("cbData", ctypes.c_uint32), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+
+def _dpapi_protect(plain_text: str) -> str:
+    """Windows DPAPI ile mevcut Windows oturumuna özel şifreleme (şifre sormaz, başka cihazda çözülmez)."""
+    val = str(plain_text or "")
+    if not val:
+        return ""
+    if sys.platform != "win32":
+        return val
+    try:
+        crypt32 = ctypes.windll.crypt32
+        kernel32 = ctypes.windll.kernel32
+        crypt32.CryptProtectData.argtypes = [
+            ctypes.POINTER(_DATA_BLOB), ctypes.c_wchar_p, ctypes.c_void_p,
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(_DATA_BLOB),
+        ]
+        crypt32.CryptProtectData.restype = ctypes.c_bool
+        kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+        kernel32.LocalFree.restype = ctypes.c_void_p
+
+        raw = val.encode("utf-8")
+        buf = ctypes.create_string_buffer(raw, len(raw))
+        in_blob = _DATA_BLOB(len(raw), buf)
+        out_blob = _DATA_BLOB()
+        # CRYPTPROTECT_UI_FORBIDDEN = 0x01
+        if not crypt32.CryptProtectData(ctypes.byref(in_blob), "AuroraSecret", None, None, None, 0x01, ctypes.byref(out_blob)):
+            return val
+        try:
+            enc_bytes = ctypes.string_at(out_blob.pbData, out_blob.cbData)
+            return "dpapi:" + base64.b64encode(enc_bytes).decode("ascii")
+        finally:
+            kernel32.LocalFree(out_blob.pbData)
+    except Exception:
+        return val
+
+
+def _dpapi_unprotect(stored_val: str) -> str:
+    """DPAPI ile şifrelenmiş değeri çözer; düz metin eski kayıtlarla geriye dönük uyumludur."""
+    s = str(stored_val or "").strip()
+    if not s:
+        return ""
+    if not s.startswith("dpapi:"):
+        return s
+    if sys.platform != "win32":
+        return ""
+    try:
+        crypt32 = ctypes.windll.crypt32
+        kernel32 = ctypes.windll.kernel32
+        crypt32.CryptUnprotectData.argtypes = [
+            ctypes.POINTER(_DATA_BLOB), ctypes.c_void_p, ctypes.c_void_p,
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(_DATA_BLOB),
+        ]
+        crypt32.CryptUnprotectData.restype = ctypes.c_bool
+        kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+        kernel32.LocalFree.restype = ctypes.c_void_p
+
+        enc_bytes = base64.b64decode(s[len("dpapi:"):])
+        buf = ctypes.create_string_buffer(enc_bytes, len(enc_bytes))
+        in_blob = _DATA_BLOB(len(enc_bytes), buf)
+        out_blob = _DATA_BLOB()
+        if not crypt32.CryptUnprotectData(ctypes.byref(in_blob), None, None, None, None, 0x01, ctypes.byref(out_blob)):
+            return ""
+        try:
+            plain_bytes = ctypes.string_at(out_blob.pbData, out_blob.cbData)
+            return plain_bytes.decode("utf-8", errors="ignore").strip()
+        finally:
+            kernel32.LocalFree(out_blob.pbData)
+    except Exception:
+        return ""
+
+
+def is_masked_api_key(val: str) -> bool:
+    return MASK_SENTINEL in str(val or "")
+
+
+def mask_api_key(api_key: str) -> str:
+    k = str(api_key or "").strip()
+    if not k:
+        return ""
+    if is_masked_api_key(k):
+        return k
+    if k.startswith("nvapi-") and len(k) > 10:
+        return f"nvapi-{MASK_SENTINEL}{k[-4:]}"
+    if len(k) > 8:
+        return f"{k[:3]}{MASK_SENTINEL}{k[-4:]}"
+    return f"{MASK_SENTINEL}{k[-2:]}" if len(k) >= 2 else MASK_SENTINEL
+
+
+def invalidate_reminder_cache() -> None:
+    with _REMINDER_CACHE_LOCK:
+        _REMINDER_CACHE["date"] = ""
+        _REMINDER_CACHE["items"] = None
+
+
+def get_today_pending_timed_items() -> list[dict]:
+    """Hatırlatma döngüsü için bugünün saatli aktif kayıtlarını bellek önbelleğinden sunar."""
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    with _REMINDER_CACHE_LOCK:
+        if _REMINDER_CACHE["date"] == today_str and _REMINDER_CACHE["items"] is not None:
+            return list(_REMINDER_CACHE["items"])
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT id, title, date, time, type FROM items "
+            "WHERE COALESCE(completed, 0) = 0 AND date = ? AND time != ''",
+            (today_str,),
+        ).fetchall()
+    result = [
+        {"id": r["id"], "title": r["title"] or "Plan", "date": r["date"], "time": (r["time"] or "").strip(), "type": r["type"] or "event"}
+        for r in rows
+    ]
+    with _REMINDER_CACHE_LOCK:
+        _REMINDER_CACHE["date"] = today_str
+        _REMINDER_CACHE["items"] = result
+    return list(result)
+
+
 def _safe_filename(name: str, max_len: int = 68) -> str:
     cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", str(name or "")).strip()
     cleaned = re.sub(r"\s+", " ", cleaned).strip(". ")
@@ -968,6 +1115,9 @@ def _item_to_markdown(item: dict) -> str:
 def _find_vault_file_by_id(item_id: str) -> Path | None:
     if not item_id:
         return None
+    cached = _VAULT_ID_INDEX.get(item_id)
+    if cached and cached.exists():
+        return cached
     marker = f"id: {item_id}"
     for folder in (VAULT_EVENTS_DIR, VAULT_NOTES_DIR):
         if not folder.exists():
@@ -975,15 +1125,20 @@ def _find_vault_file_by_id(item_id: str) -> Path | None:
         for md in folder.glob("*.md"):
             try:
                 head = md.read_text(encoding="utf-8", errors="ignore")[:500]
+                m_id = re.search(r"^id:\s*(.+)$", head, re.MULTILINE)
+                if m_id:
+                    _VAULT_ID_INDEX[m_id.group(1).strip()] = md
                 if marker in head:
+                    _VAULT_ID_INDEX[item_id] = md
                     return md
             except OSError:
                 continue
+    _VAULT_ID_INDEX.pop(item_id, None)
     return None
 
 
 def sync_item_to_vault(item: dict) -> Path | None:
-    """Tek bir Aurora kaydını AuroraKasa altında temiz bir .md dosyasına yazar."""
+    """Tek bir Aurora kaydını AuroraKasa altında temiz bir .md dosyasına atomik olarak yazar."""
     try:
         ensure_vault_structure()
         with _VAULT_LOCK:
@@ -1004,7 +1159,9 @@ def sync_item_to_vault(item: dict) -> Path | None:
                     pass
 
             md_text = _item_to_markdown(item)
-            target.write_text(md_text, encoding="utf-8")
+            _atomic_write_text(target, md_text)
+            if item_id:
+                _VAULT_ID_INDEX[item_id] = target
             if old_path and old_path != target and old_path.exists():
                 try:
                     old_path.unlink()
@@ -1021,6 +1178,7 @@ def remove_item_from_vault(item_id: str) -> None:
             old_path = _find_vault_file_by_id(item_id)
             if old_path and old_path.exists():
                 old_path.unlink()
+            _VAULT_ID_INDEX.pop(item_id, None)
     except Exception:
         pass
 
@@ -1191,6 +1349,8 @@ def sync_vault_with_db() -> dict:
                         exported += 1
 
         export_drawer_markdown(load_drawer_items())
+    if imported or updated_from_md:
+        invalidate_reminder_cache()
 
     return {
         "ok": True,
@@ -1273,7 +1433,7 @@ def save_drawer_items(items: list[dict]) -> None:
     normalized = _sort_drawer_items([_normalize_drawer_item(x) for x in items if isinstance(x, dict)])
     with _DRAWER_LOCK:
         _DRAWER_CACHE = normalized
-        DRAWER_INDEX_FILE.write_text(json.dumps(normalized, ensure_ascii=False, indent=2), encoding="utf-8")
+        _atomic_write_json(DRAWER_INDEX_FILE, normalized)
     snapshot = [dict(x) for x in normalized]
     threading.Thread(target=export_drawer_markdown, args=(snapshot,), name="AuroraDrawerMd", daemon=True).start()
 
@@ -1327,7 +1487,7 @@ def export_drawer_markdown(items: list[dict]) -> None:
                             lines.append(f"  - _Not: {note}_")
                 lines.append("")
         try:
-            (VAULT_DRAWER_DIR / fname).write_text("\n".join(lines), encoding="utf-8")
+            _atomic_write_text(VAULT_DRAWER_DIR / fname, "\n".join(lines))
         except OSError:
             pass
 
@@ -1562,9 +1722,25 @@ def load_vault_secrets() -> dict:
             return {}
         try:
             raw = json.loads(SECRETS_FILE.read_text(encoding="utf-8"))
-            return raw if isinstance(raw, dict) else {}
+            if not isinstance(raw, dict):
+                return {}
         except (OSError, json.JSONDecodeError):
             return {}
+
+        out = dict(raw)
+        raw_key = str(raw.get("nvidiaApiKey") or "").strip()
+        if raw_key.startswith("dpapi:"):
+            out["nvidiaApiKey"] = _dpapi_unprotect(raw_key)
+        elif raw_key and sys.platform == "win32":
+            # Eski düz metin anahtarı sessizce DPAPI şifreli hâle yükselt
+            out["nvidiaApiKey"] = raw_key
+            try:
+                migrated = dict(raw)
+                migrated["nvidiaApiKey"] = _dpapi_protect(raw_key)
+                _atomic_write_json(SECRETS_FILE, migrated)
+            except OSError:
+                pass
+        return out
 
 
 def save_vault_secrets(updates: dict) -> None:
@@ -1574,7 +1750,13 @@ def save_vault_secrets(updates: dict) -> None:
         VAULT_META_DIR.mkdir(parents=True, exist_ok=True)
         current = load_vault_secrets()
         current.update(updates)
-        SECRETS_FILE.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
+        to_disk = dict(current)
+        plain_key = str(to_disk.get("nvidiaApiKey") or "").strip()
+        if plain_key:
+            to_disk["nvidiaApiKey"] = _dpapi_protect(plain_key)
+        else:
+            to_disk["nvidiaApiKey"] = ""
+        _atomic_write_json(SECRETS_FILE, to_disk)
 
 
 def migrate_legacy_root_data_to_vault() -> None:
@@ -1609,10 +1791,9 @@ def migrate_legacy_root_data_to_vault() -> None:
 
 @contextmanager
 def get_conn():
-    VAULT_META_DIR.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=15.0)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA busy_timeout=10000;")
     try:
         with conn:
             yield conn
@@ -1623,7 +1804,11 @@ def get_conn():
 def init_db() -> None:
     ensure_vault_structure()
     migrate_legacy_root_data_to_vault()
+    VAULT_META_DIR.mkdir(parents=True, exist_ok=True)
     with get_conn() as conn:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute("PRAGMA temp_store=MEMORY;")
         conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS settings (
@@ -1691,7 +1876,7 @@ def _key_hash(api_key: str) -> str:
     return hashlib.sha256(k.encode("utf-8")).hexdigest()[:16] if k else ""
 
 
-def get_user_settings_from_db(conn: sqlite3.Connection | None = None) -> dict:
+def get_user_settings_from_db(conn: sqlite3.Connection | None = None, mask_secret: bool = False) -> dict:
     def _load(c: sqlite3.Connection) -> dict:
         rows = c.execute("SELECT key, value FROM settings").fetchall()
         raw_settings = {r["key"]: r["value"] for r in rows}
@@ -1705,15 +1890,16 @@ def get_user_settings_from_db(conn: sqlite3.Connection | None = None) -> dict:
                     user_settings[k] = {}
             elif k in ("aiAutoOrganize", "aiAmbientEnabled"):
                 user_settings[k] = str(v).strip().lower() not in ("false", "0", "no", "off")
-            elif k in ("nvidiaApiKey", "nvidiaModel", "aiKeyVerified"):
+            elif k in ("nvidiaApiKey", "nvidiaModel", "aiKeyVerified", "hasApiKey"):
                 continue
             else:
                 user_settings[k] = v
         user_settings["nvidiaModel"] = DEFAULT_MODEL
         vault_secrets = load_vault_secrets()
-        api_key = str(vault_secrets.get("nvidiaApiKey") or "").strip()
-        user_settings["nvidiaApiKey"] = api_key
+        api_key = str(vault_secrets.get("nvidiaApiKey") or "").strip() or os.environ.get("NVIDIA_API_KEY", "").strip()
         verified_hash = str(vault_secrets.get("verifiedKeyHash") or "").strip()
+        user_settings["hasApiKey"] = bool(api_key)
+        user_settings["nvidiaApiKey"] = mask_api_key(api_key) if mask_secret else api_key
         user_settings["aiKeyVerified"] = bool(api_key and verified_hash and verified_hash == _key_hash(api_key))
         return user_settings
 
@@ -1725,9 +1911,7 @@ def get_user_settings_from_db(conn: sqlite3.Connection | None = None) -> dict:
 
 def get_full_state_dict() -> dict:
     with get_conn() as conn:
-        user_settings = get_user_settings_from_db(conn)
-        if not user_settings.get("nvidiaApiKey"):
-            user_settings["nvidiaApiKey"] = os.environ.get("NVIDIA_API_KEY", "")
+        user_settings = get_user_settings_from_db(conn, mask_secret=True)
 
         item_rows = conn.execute(
             "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label "
@@ -1765,12 +1949,12 @@ def get_full_state_dict() -> dict:
 
 
 def get_nvidia_credentials(user_settings: dict, body: dict | None = None) -> tuple[str, str]:
-    body_key = (body.get("nvidiaApiKey") or "").strip() if isinstance(body, dict) else ""
-    api_key = (
-        body_key
-        or (user_settings.get("nvidiaApiKey") or "").strip()
-        or os.environ.get("NVIDIA_API_KEY", "").strip()
-    )
+    raw_body_key = (body.get("nvidiaApiKey") or "").strip() if isinstance(body, dict) else ""
+    body_key = "" if is_masked_api_key(raw_body_key) else raw_body_key
+    settings_key = (user_settings.get("nvidiaApiKey") or "").strip()
+    if is_masked_api_key(settings_key):
+        settings_key = str(load_vault_secrets().get("nvidiaApiKey") or "").strip()
+    api_key = body_key or settings_key or os.environ.get("NVIDIA_API_KEY", "").strip()
     # Model ID sabittir (değiştirilemez)
     return api_key, DEFAULT_MODEL
 
@@ -1982,7 +2166,7 @@ def _nvidia_request(api_key: str, payload: dict, timeout: int = 60, priority: st
                     "Authorization": f"Bearer {(api_key or '').strip()}",
                     "Content-Type": "application/json",
                     "Accept": "application/json",
-                    "User-Agent": "Aurora-Planner/2.4.6",
+                    "User-Agent": f"Aurora-Planner/{APP_VERSION}",
                 },
                 method="POST",
             )
@@ -2683,10 +2867,46 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             super().log_request(code, size)
 
     def end_headers(self) -> None:
-        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
-        self.send_header("Pragma", "no-cache")
-        self.send_header("Expires", "0")
+        if not getattr(self, "_custom_cache_header", False):
+            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+            self.send_header("Pragma", "no-cache")
+            self.send_header("Expires", "0")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         super().end_headers()
+
+    def _is_valid_local_host(self) -> bool:
+        host_hdr = (self.headers.get("Host") or "").strip().lower()
+        if not host_hdr:
+            return True
+        host_only = host_hdr.split(":", 1)[0]
+        return host_only in ("127.0.0.1", "localhost")
+
+    def _is_valid_local_origin(self) -> bool:
+        for hdr_name in ("Origin", "Referer"):
+            val = (self.headers.get(hdr_name) or "").strip()
+            if not val:
+                continue
+            p = urlparse(val)
+            if p.scheme not in ("http", "https") or (p.hostname or "").lower() not in ("127.0.0.1", "localhost"):
+                return False
+        return True
+
+    def _is_authorized_request(self, parsed, allow_wakeup: bool = False) -> bool:
+        if not self._is_valid_local_host() or not self._is_valid_local_origin():
+            return False
+        if not DESKTOP_MODE or not DESKTOP_TOKEN:
+            return True
+        if allow_wakeup:
+            wk = (self.headers.get("X-Aurora-Wakeup") or "").strip()
+            if not DESKTOP_WAKEUP_TOKEN or (wk and secrets.compare_digest(wk, DESKTOP_WAKEUP_TOKEN)):
+                return True
+        if self._is_desktop_client(parsed):
+            return True
+        hdr_tok = (self.headers.get("X-Aurora-Token") or "").strip()
+        return bool(hdr_tok and secrets.compare_digest(hdr_tok, DESKTOP_TOKEN))
 
     def _send_json(self, status: int, payload: dict) -> None:
         try:
@@ -2741,6 +2961,9 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
 
+        if not self._is_authorized_request(parsed, allow_wakeup=(path == "/api/desktop/wakeup")):
+            return self._send_json(403, {"error": "Bu yerel sunucu yalnızca Aurora masaüstü uygulamasına açıktır."})
+
         if path == "/api/state":
             return self._handle_get_state()
         if path == "/api/drawer":
@@ -2753,10 +2976,6 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             return self._handle_ai_ambient()
         if path == "/api/ai/status":
             return self._handle_ai_status()
-        if path == "/api/ai/organize":
-            return self._handle_ai_organize()
-        if path == "/api/ai/polish":
-            return self._handle_ai_polish()
         if path == "/api/ai/test":
             return self._handle_ai_test()
         if path == "/api/desktop/wakeup":
@@ -2790,16 +3009,17 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def _is_desktop_client(self, parsed) -> bool:
-        """Yalnızca Aurora masaüstü penceresinden gelen isteklere masaüstü arayüzünü verir; tarayıcıya web sürümü döner."""
+        """Yalnızca Aurora masaüstü penceresinden gelen yetkili oturumları doğrular."""
         if not DESKTOP_TOKEN:
             return False
         qs = parse_qs(parsed.query)
-        if qs.get("desktop", [""])[0] == DESKTOP_TOKEN:
+        q_tok = qs.get("desktop", [""])[0]
+        if q_tok and secrets.compare_digest(q_tok, DESKTOP_TOKEN):
             return True
         cookie_hdr = self.headers.get("Cookie") or ""
         for part in cookie_hdr.split(";"):
             k, _, v = part.strip().partition("=")
-            if k == "aurora_desktop" and v == DESKTOP_TOKEN:
+            if k == "aurora_desktop" and v and secrets.compare_digest(v, DESKTOP_TOKEN):
                 return True
         return False
 
@@ -2886,6 +3106,14 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 ".note-ai-polish-btn:hover:not(:disabled){border-color:var(--accent);}"
                 ".note-ai-polish-btn:disabled{opacity:.65;cursor:default;}"
                 "@media (max-width:680px){.ai-tone-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}"
+                "@keyframes auroraAmbientShimmer{0%{background-position:200% 0;}100%{background-position:-200% 0;}}"
+                ".aurora-ambient-bar{box-shadow:0 2px 10px rgba(0,0,0,0.03);transition:border-color .18s ease,background-color .18s ease,opacity .18s ease;}"
+                ".aurora-ambient-bar.is-loading .aurora-ambient-text{opacity:.55;}"
+                ".aurora-ambient-bar.is-loading{background:linear-gradient(90deg,var(--surface) 25%,var(--accent-soft) 50%,var(--surface) 75%);background-size:200% 100%;animation:auroraAmbientShimmer 1.6s ease-in-out infinite;}"
+                "html.desktop-sleeping .aurora-ambient-bar.is-loading,html.perf-lite .aurora-ambient-bar.is-loading{animation:none!important;}"
+                ".aurora-ambient-refresh:disabled{opacity:.45;cursor:default;}"
+                "button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid rgba(142,132,216,0.65);outline-offset:2px;}"
+                ".ai-key-info-banner{border-left:3px solid var(--accent);}"
                 "</style>"
             )
 
@@ -2929,7 +3157,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             if is_desktop and DESKTOP_TOKEN:
-                self.send_header("Set-Cookie", f"aurora_desktop={DESKTOP_TOKEN}; Path=/; SameSite=Lax")
+                self.send_header("Set-Cookie", f"aurora_desktop={DESKTOP_TOKEN}; Path=/; HttpOnly; SameSite=Strict")
             self.end_headers()
             self.wfile.write(body)
         except OSError as e:
@@ -2937,7 +3165,11 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
 
     # --- POST ---
     def do_POST(self) -> None:
-        path = urlparse(self.path).path
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        if not self._is_authorized_request(parsed, allow_wakeup=(path == "/api/desktop/wakeup")):
+            return self._send_json(403, {"error": "Yetkisiz yerel istek reddedildi."})
 
         if path == "/api/items":
             return self._handle_create_item()
@@ -2955,6 +3187,10 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             return self._handle_ai_vision()
         if path == "/api/ai/parse-quick":
             return self._handle_ai_parse_quick()
+        if path == "/api/ai/organize":
+            return self._handle_ai_organize()
+        if path == "/api/ai/polish":
+            return self._handle_ai_polish()
         if path == "/api/ai/test":
             return self._handle_ai_test()
         if path == "/api/desktop/wakeup":
@@ -2969,7 +3205,11 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
 
     # --- PUT ---
     def do_PUT(self) -> None:
-        path = urlparse(self.path).path
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        if not self._is_authorized_request(parsed):
+            return self._send_json(403, {"error": "Yetkisiz yerel istek reddedildi."})
 
         if path == "/api/settings":
             return self._handle_update_settings()
@@ -2989,7 +3229,12 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
 
     # --- DELETE ---
     def do_DELETE(self) -> None:
-        path = urlparse(self.path).path
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        if not self._is_authorized_request(parsed):
+            return self._send_json(403, {"error": "Yetkisiz yerel istek reddedildi."})
+
         if path.startswith("/api/drawer/"):
             drw_id = unquote(path[len("/api/drawer/"):]).strip("/")
             if drw_id:
@@ -3030,7 +3275,6 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
     def _handle_delete_drawer_item(self, item_id: str) -> None:
         if not delete_drawer_item(item_id):
             return self._send_json(404, {"error": "Çekmece kaydı bulunamadı"})
-        remove_item_from_vault(item_id)
         self._send_json(200, {"deleted": True, "id": item_id})
 
     def _handle_get_vault_image(self, path: str) -> None:
@@ -3045,9 +3289,11 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
         mime = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}.get(ext, "application/octet-stream")
         try:
             data = target.read_bytes()
+            self._custom_cache_header = True
             self.send_response(200)
             self.send_header("Content-Type", mime)
             self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "private, max-age=300")
             self.end_headers()
             self.wfile.write(data)
         except OSError:
@@ -3148,6 +3394,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             conn.execute("DELETE FROM ai_cache WHERE cache_date = ?", (datetime.now().strftime("%Y-%m-%d"),))
             total_items = conn.execute("SELECT COUNT(*) FROM items").fetchone()[0]
 
+        invalidate_reminder_cache()
         threading.Thread(target=sync_vault_with_db, daemon=True).start()
         self._send_json(200, {"ok": True, "importedItems": imported_count, "totalItems": total_items})
 
@@ -3195,7 +3442,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                     updates[k] = str(v)
         updates["nvidiaModel"] = DEFAULT_MODEL
 
-        if new_api_key is not None:
+        if new_api_key is not None and not is_masked_api_key(new_api_key):
             prev_secrets = load_vault_secrets()
             prev_key = str(prev_secrets.get("nvidiaApiKey") or "").strip()
             secret_patch = {"nvidiaApiKey": new_api_key}
@@ -3218,7 +3465,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                     (key, value),
                 )
             conn.execute("DELETE FROM settings WHERE key = 'nvidiaApiKey'")
-            current = get_user_settings_from_db(conn)
+            current = get_user_settings_from_db(conn, mask_secret=True)
 
         self._send_json(200, {"userSettings": current})
 
@@ -3252,6 +3499,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             )
             conn.execute("DELETE FROM ai_cache WHERE cache_date = ?", (datetime.now().strftime("%Y-%m-%d"),))
 
+        invalidate_reminder_cache()
         sync_item_to_vault(item)
         _schedule_debounced_organize()
         self._send_json(201, {"item": item})
@@ -3300,6 +3548,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             if was_completed != item["completed"]:
                 conn.execute("DELETE FROM ai_cache WHERE cache_date = ?", (datetime.now().strftime("%Y-%m-%d"),))
 
+        invalidate_reminder_cache()
         sync_item_to_vault(item)
         self._send_json(200, {"item": item})
 
@@ -3310,6 +3559,8 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 return self._send_json(404, {"error": "Kayıt bulunamadı"})
             conn.execute("DELETE FROM ai_cache WHERE cache_date = ?", (datetime.now().strftime("%Y-%m-%d"),))
 
+        invalidate_reminder_cache()
+        remove_item_from_vault(item_id)
         self._send_json(200, {"deleted": True, "id": item_id})
 
     def _handle_update_habit_profile(self) -> None:
@@ -4014,6 +4265,13 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
 
             return self._send_json(200, {"fallback": False, "summary": summary, "items": items})
 
+        except RateLimitError as e:
+            return self._send_json(200, {
+                "fallback": True,
+                "errorReason": str(e),
+                "summary": "Kısa bekleme",
+                "items": [],
+            })
         except urllib.error.HTTPError as e:
             err_body = e.read().decode("utf-8", errors="ignore")
             print(f"[NVIDIA VISION ERROR] code={e.code} body={err_body}")
@@ -4122,6 +4380,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
         self._send_json(200, {
             "ok": True,
             "hasKey": bool(api_key),
+            "maskedKey": mask_api_key(api_key),
             "verified": bool(user_settings.get("aiKeyVerified", False)),
             "model": DEFAULT_MODEL,
             "maxVisionImages": MAX_VISION_IMAGES,
@@ -4278,11 +4537,12 @@ def _pick_free_port(preferred: int = PORT) -> int:
             return s.getsockname()[1]
 
 
-def start_embedded_server(preferred_port: int = PORT, desktop_mode: bool = True, wakeup_callback=None, desktop_token: str = ""):
+def start_embedded_server(preferred_port: int = PORT, desktop_mode: bool = True, wakeup_callback=None, desktop_token: str = "", wakeup_token: str = ""):
     """Masaüstü uygulaması için yerel HTTP sunucusunu arka plan thread'inde başlatır."""
-    global DESKTOP_MODE, DESKTOP_TOKEN, DESKTOP_WAKEUP_CALLBACK
+    global DESKTOP_MODE, DESKTOP_TOKEN, DESKTOP_WAKEUP_TOKEN, DESKTOP_WAKEUP_CALLBACK
     DESKTOP_MODE = desktop_mode
     DESKTOP_TOKEN = desktop_token
+    DESKTOP_WAKEUP_TOKEN = wakeup_token
     DESKTOP_WAKEUP_CALLBACK = wakeup_callback
     init_db()
     chosen_port = _pick_free_port(preferred_port)

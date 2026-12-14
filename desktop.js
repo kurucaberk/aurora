@@ -19,8 +19,9 @@
 
   let _apiReady = false;
   let _isSleeping = false;
+  let _deferredUpdateInfo = null;
   let _status = {
-    version: "2.4.7",
+    version: "2.5.0",
     githubRepo: "kurucaberk/aurora",
     isFrozen: false,
     alwaysOnTop: false,
@@ -269,7 +270,7 @@
           <img src="aurora-logo.png" alt="Aurora" class="tb-logo" draggable="false" />
           <div class="tb-brand-text" data-win-drag="1">
             <span class="tb-app-name">Aurora</span>
-            <span class="tb-app-ver" id="tbAppVersion">v2.4.7</span>
+            <span class="tb-app-ver" id="tbAppVersion">v2.5.0</span>
           </div>
         </div>
         <div class="tb-nav-history">
@@ -572,30 +573,60 @@
 
     const sbUpdBtn = document.getElementById("sbCheckUpdateBtn");
     sbUpdBtn?.addEventListener("click", async () => {
+      if (_deferredUpdateInfo && _deferredUpdateInfo.hasUpdate && _deferredUpdateInfo.downloadUrl) {
+        showStartupUpdatePopup(_deferredUpdateInfo);
+        return;
+      }
       const api = getApi();
       if (!api || typeof api.check_for_updates !== "function") return;
       if (sbUpdBtn.disabled) return;
-      const origText = sbUpdBtn.innerHTML;
       sbUpdBtn.disabled = true;
       sbUpdBtn.innerHTML = `<span class="inline-spinner"></span>Denetleniyor...`;
       try {
         const info = await api.check_for_updates("");
         if (!info || !info.ok) {
           showToast((info && info.error) || "Güncelleme kontrol edilemedi");
+          setDeferredUpdateBadge(null);
           return;
         }
         if (info.hasUpdate && info.downloadUrl) {
+          setDeferredUpdateBadge(info);
           showStartupUpdatePopup(info);
         } else {
+          setDeferredUpdateBadge(null);
           showToast(`✓ Güncelsiniz (v${info.currentVersion || _status.version})`);
         }
       } catch (_) {
         showToast("Güncelleme kontrol edilirken bağlantı hatası");
+        setDeferredUpdateBadge(null);
       } finally {
         sbUpdBtn.disabled = false;
-        sbUpdBtn.innerHTML = origText;
+        syncDeferredUpdateButton();
       }
     });
+  }
+
+  function syncDeferredUpdateButton() {
+    const btn = document.getElementById("sbCheckUpdateBtn");
+    if (!btn || btn.disabled) return;
+    if (_deferredUpdateInfo && _deferredUpdateInfo.hasUpdate && _deferredUpdateInfo.downloadUrl) {
+      btn.classList.add("is-update-available");
+      btn.innerHTML = `<span class="sb-upd-dot" aria-hidden="true"></span><span>✨ Yeni Güncelleme Var</span>`;
+      btn.title = `Aurora v${_deferredUpdateInfo.latestVersion} hazır — İndirmek için tıkla`;
+    } else {
+      btn.classList.remove("is-update-available");
+      btn.innerHTML = `🔄 Güncelleştirmeleri Denetle`;
+      btn.title = "Yeni Aurora sürümünü kontrol et";
+    }
+  }
+
+  function setDeferredUpdateBadge(info) {
+    if (info && info.ok && info.hasUpdate && info.downloadUrl) {
+      _deferredUpdateInfo = info;
+    } else {
+      _deferredUpdateInfo = null;
+    }
+    syncDeferredUpdateButton();
   }
 
   function updateStatusBar() {
@@ -2199,24 +2230,6 @@
   }
 
   function bindDesktopShortcuts() {
-    // Tüm eklentilerde Ctrl+Z, Ctrl+Y, Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+A kısayollarının kesintisiz çalışmasını garanti et
-    document.addEventListener(
-      "keydown",
-      (e) => {
-        const t = e.target;
-        const isEditable = Boolean(
-          t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)
-        );
-        if (isEditable && (e.ctrlKey || e.metaKey) && !e.altKey) {
-          const k = (e.key || "").toLowerCase();
-          if (k === "z" || k === "y" || k === "x" || k === "c" || k === "v" || k === "a") {
-            return;
-          }
-        }
-      },
-      true
-    );
-
     document.addEventListener("keydown", (e) => {
       const t = e.target;
       const isEditable = Boolean(
@@ -2410,9 +2423,12 @@
     `;
     document.body.appendChild(backdrop);
 
+    setDeferredUpdateBadge(info);
+
     const closeModal = () => {
       document.removeEventListener("keydown", onEsc);
       backdrop.remove();
+      setDeferredUpdateBadge(info);
     };
     const onEsc = (e) => {
       if (e.key === "Escape") closeModal();

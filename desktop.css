@@ -1970,3 +1970,56 @@ html.desktop-app #view-settings .settings-stack {
 html.desktop-mini .sb-update-btn {
   display: none;
 }
+
+/* ==========================================================================
+   v2.5.0 — YENİ GÜNCELLEME ROZETİ & GÖRSEL İYİLEŞTİRME
+   ========================================================================== */
+
+.sb-update-btn {
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.sb-update-btn.is-update-available {
+  background-color: var(--accent-soft);
+  color: var(--accent);
+  border-color: rgba(142, 132, 216, 0.55);
+  box-shadow: 0 0 0 1px rgba(142, 132, 216, 0.18);
+  font-weight: 700;
+  padding: 2px 11px;
+}
+
+.sb-update-btn.is-update-available:hover:not(:disabled) {
+  background-color: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+}
+
+[data-theme="dark"] .sb-update-btn.is-update-available:hover:not(:disabled) {
+  color: #1a1b22;
+}
+
+.sb-upd-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--accent);
+  flex-shrink: 0;
+  box-shadow: 0 0 0 3px rgba(142, 132, 216, 0.28);
+}
+
+.sb-update-btn.is-update-available:hover .sb-upd-dot {
+  background-color: currentColor;
+  box-shadow: none;
+}
+
+.aurora-update-modal {
+  border-color: rgba(142, 132, 216, 0.32);
+}
+
+.desktop-toggle-row {
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.desktop-toggle-row:hover {
+  border-color: rgba(142, 132, 216, 0.36);
+}

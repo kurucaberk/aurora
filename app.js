@@ -577,6 +577,10 @@ class DataStoreClass {
     this.listeners = new Set();
     this.apiEnabled = location.protocol === "http:" || location.protocol === "https:";
     this._settingsSyncTimer = null;
+    this._saveTimer = null;
+    this._saveDirty = false;
+    window.addEventListener("pagehide", () => this._flushSaveNow());
+    window.addEventListener("beforeunload", () => this._flushSaveNow());
   }
 
   init() {
@@ -649,12 +653,26 @@ class DataStoreClass {
     }
   }
 
-  _save() {
+  _flushSaveNow() {
+    if (!this._saveDirty || !this.state) return;
+    clearTimeout(this._saveTimer);
+    this._saveTimer = null;
+    this._saveDirty = false;
     try {
       localStorage.setItem(this.key, JSON.stringify(this.state));
     } catch (e) {
       console.error("appState kaydedilemedi:", e);
     }
+  }
+
+  _save(immediate = false) {
+    this._saveDirty = true;
+    clearTimeout(this._saveTimer);
+    if (immediate) {
+      this._flushSaveNow();
+      return;
+    }
+    this._saveTimer = setTimeout(() => this._flushSaveNow(), 220);
   }
 
   async _apiRequest(path, method = "GET", body = null) {
@@ -737,16 +755,24 @@ class DataStoreClass {
   updateUserSettings(partial, { immediate = false } = {}) {
     const changedKeys = Object.keys(partial || {});
     this.state.userSettings = { ...this.state.userSettings, ...partial };
-    this._save();
+    this._save(immediate);
     this._notify("settings", changedKeys);
+
+    const buildPayload = () => {
+      const copy = { ...this.state.userSettings };
+      if (typeof copy.nvidiaApiKey === "string" && copy.nvidiaApiKey.includes("••••")) {
+        delete copy.nvidiaApiKey;
+      }
+      return copy;
+    };
 
     clearTimeout(this._settingsSyncTimer);
     if (immediate) {
-      return this._apiRequest("/api/settings", "PUT", this.state.userSettings);
+      return this._apiRequest("/api/settings", "PUT", buildPayload());
     }
     this._settingsSyncTimer = setTimeout(() => {
-      this._apiRequest("/api/settings", "PUT", this.state.userSettings);
-    }, 200);
+      this._apiRequest("/api/settings", "PUT", buildPayload());
+    }, 220);
     return Promise.resolve(null);
   }
 
@@ -1398,7 +1424,7 @@ const HomeView = {
       let d = DateTimeParser.extract(text);
 
       const settings = DataStore.getUserSettings();
-      const hasApiKey = Boolean(settings.nvidiaApiKey && settings.nvidiaApiKey.trim().length > 0);
+      const hasApiKey = Boolean(settings.hasApiKey || (settings.nvidiaApiKey && settings.nvidiaApiKey.trim().length > 0));
       const needsAiFallback = (!d.date || !d.time) && hasApiKey;
 
       if (needsAiFallback) {
@@ -1710,9 +1736,15 @@ const NotesView = {
   },
 
   bindToolbar() {
+    let searchTimer = null;
     $("notesSearchInput")?.addEventListener("input", (e) => {
-      this.query = e.target.value.trim().toLocaleLowerCase("tr-TR");
-      this.render();
+      const val = e.target.value.trim().toLocaleLowerCase("tr-TR");
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        if (this.query === val) return;
+        this.query = val;
+        this.render();
+      }, 110);
     });
     const syncFilterBtns = () => {
       document.querySelectorAll("#notesFilterGroup .filter-pill[data-filter]").forEach((b) => {
@@ -3403,8 +3435,8 @@ const VisionView = {
     );
     try {
       const settings = DataStore.getUserSettings();
-      const apiKey = (settings.nvidiaApiKey || "").trim();
-      if (!apiKey) {
+      const hasKey = Boolean(settings.hasApiKey || (settings.nvidiaApiKey || "").trim());
+      if (!hasKey) {
         throw new Error("Görsel AI için Ayarlar sekmesinden ücretsiz NVIDIA API anahtarını eklemen gerekir (anahtar yalnızca bilgisayarında saklanır).");
       }
       const todayStr = DateUtils.toLocalDateStr();
@@ -3935,6 +3967,15 @@ const AiSettingsEnhancer = {
       return idn.includes("apikey") || idn.includes("api_key") || idn.includes("nvapi") || idn.includes("nvidia");
     });
 
+    if (keyInput && !keyInput.dataset.maskUxBound) {
+      keyInput.dataset.maskUxBound = "1";
+      keyInput.addEventListener("focus", () => {
+        if (String(keyInput.value || "").includes("••••")) {
+          keyInput.select();
+        }
+      });
+    }
+
     if (keyInput && !root.querySelector("#auroraAiKeyInfoBanner")) {
       const card = keyInput.closest(".settings-card") || keyInput.parentElement;
       if (card) {
@@ -3982,7 +4023,7 @@ const AiProfileManager = {
   init() {
     this.mountSidebarAndPanel();
     const st = DataStore.getUserSettings();
-    this.hasKey = Boolean((st.nvidiaApiKey || "").trim());
+    this.hasKey = Boolean(st.hasApiKey || (st.nvidiaApiKey || "").trim());
     this.verified = Boolean(st.aiKeyVerified && this.hasKey);
     this.ambientEnabled = st.aiAmbientEnabled !== false;
     this.syncVisibility();
@@ -4390,6 +4431,7 @@ const AmbientAiManager = {
   async refresh(force = false) {
     if (this._inFlight) return;
     this._inFlight = true;
+    document.querySelectorAll(".aurora-ambient-bar").forEach((el) => el.classList.add("is-loading"));
     try {
       const res = await fetch(`/api/ai/ambient?force=${force ? "1" : "0"}`);
       if (!res.ok) return;
@@ -4410,6 +4452,7 @@ const AmbientAiManager = {
     } catch (_) {
     } finally {
       this._inFlight = false;
+      document.querySelectorAll(".aurora-ambient-bar").forEach((el) => el.classList.remove("is-loading"));
     }
   },
 

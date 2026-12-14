@@ -137,7 +137,7 @@ jobs:
 
           $assets = @(
             "index.html", "style.css", "app.js", "ai.js", "holidays.js", "picker.js",
-            "seasonal.css", "seasonal.js", "desktop.css", "desktop.js",
+            "seasonal.css", "seasonal.js", "desktop.css", "desktop.js", "web.css",
             "aurora-logo.png", "aurora-logo.ico"
           )
           $argsList = @(

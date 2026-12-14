@@ -3325,3 +3325,205 @@ html.desktop-app #view-aurora-ai.is-active {
   opacity: 1;
   transform: translateX(0);
 }
+
+/* ==========================================================================
+   v2.6.3 — AURORA AI İÇ KAYDIRMA, ÜST-ORTA TEMA TOAST, KRİTİK TAKVİM & ÖZEL SÜRE
+   ========================================================================== */
+
+/* 3. Aurora AI: Dış sayfa sabit, yalnızca sohbet alanı (#aiHubStage) kayar */
+html.desktop-app.is-aurora-ai-view .main-content {
+  overflow: hidden !important;
+  padding: 12px 18px 14px !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+html.desktop-app.is-aurora-ai-view #view-aurora-ai.is-active {
+  flex: 1 1 auto !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+}
+
+.ai-hub-shell {
+  height: 100%;
+  min-height: 0;
+}
+
+.ai-hub-main {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ai-hub-stage,
+.ai-hub-session-list,
+.ai-hub-prefs-body {
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+
+.ai-hub-stage::-webkit-scrollbar,
+.ai-hub-session-list::-webkit-scrollbar,
+.cal-tl-scroll::-webkit-scrollbar {
+  width: 9px;
+}
+
+.ai-hub-stage::-webkit-scrollbar-thumb,
+.ai-hub-session-list::-webkit-scrollbar-thumb,
+.cal-tl-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(142, 132, 216, 0.28);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.ai-hub-stage::-webkit-scrollbar-thumb:hover,
+.ai-hub-session-list::-webkit-scrollbar-thumb:hover,
+.cal-tl-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(142, 132, 216, 0.52);
+}
+
+/* 4. Uyarı baloncuğu (#toast): Üst-orta boş alanda, Aurora temasına birebir uyumlu */
+html.desktop-app #toast,
+html.desktop-app .toast {
+  top: calc(var(--desktop-titlebar-h) + 12px) !important;
+  bottom: auto !important;
+  right: auto !important;
+  left: 50% !important;
+  transform: translate(-50%, -12px) !important;
+  background-color: rgba(255, 255, 255, 0.95) !important;
+  color: var(--text) !important;
+  border: 1px solid rgba(142, 132, 216, 0.34) !important;
+  border-radius: 12px !important;
+  padding: 9px 16px !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.005em;
+  max-width: min(480px, calc(100vw - 44px)) !important;
+  box-shadow: 0 10px 28px rgba(20, 22, 34, 0.14) !important;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  z-index: 960 !important;
+  pointer-events: none;
+}
+
+html.desktop-app[data-theme="dark"] #toast,
+html.desktop-app[data-theme="dark"] .toast {
+  background-color: rgba(31, 33, 45, 0.95) !important;
+  color: var(--text) !important;
+  border-color: rgba(179, 170, 238, 0.34) !important;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.46), 0 1px 0 rgba(255, 255, 255, 0.06) inset !important;
+}
+
+html.desktop-app #toast.is-visible,
+html.desktop-app .toast.is-visible {
+  transform: translate(-50%, 0) !important;
+  opacity: 1 !important;
+}
+
+/* 2. Özel süre girişi (0.5–16 sa) */
+.cal-duration-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.cal-duration-custom input {
+  width: 58px !important;
+  padding: 7px 6px !important;
+  font-size: 12px !important;
+  text-align: center;
+}
+
+.cal-duration-custom span {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* 5. Günlük Akış üst şerit rozetleri (Sınav, Tatil, Vardiya, İzin) */
+.cal-tl-summary.is-exam-day {
+  color: #f43f5e;
+  font-weight: 700;
+}
+
+.cal-tl-allday-chip.is-exam {
+  background-color: rgba(244, 63, 94, 0.15);
+  color: #e11d48;
+  border: 1px solid rgba(244, 63, 94, 0.34);
+}
+
+[data-theme="dark"] .cal-tl-allday-chip.is-exam {
+  color: #fda4af;
+}
+
+.cal-tl-allday-chip.is-holiday {
+  background-color: rgba(245, 158, 11, 0.15);
+  color: #d97706;
+}
+
+[data-theme="dark"] .cal-tl-allday-chip.is-holiday {
+  color: #fbbf24;
+}
+
+.cal-tl-allday-chip.is-shift,
+.cal-tl-allday-chip.is-leave {
+  background-color: var(--secondary-soft);
+  color: var(--secondary);
+}
+
+/* 6. Takvim: Önem derecesi baloncuklarda + Kritik günde uzaktan seçilen renk tonu */
+.cal-day-cell.has-critical {
+  background: linear-gradient(180deg, rgba(244, 63, 94, 0.10) 0%, rgba(244, 63, 94, 0.03) 58%, transparent 100%) !important;
+  border-color: rgba(244, 63, 94, 0.38) !important;
+  box-shadow: inset 0 2.5px 0 rgba(244, 63, 94, 0.78);
+}
+
+[data-theme="dark"] .cal-day-cell.has-critical {
+  background: linear-gradient(180deg, rgba(244, 63, 94, 0.16) 0%, rgba(244, 63, 94, 0.04) 60%, transparent 100%) !important;
+  border-color: rgba(244, 63, 94, 0.42) !important;
+}
+
+.cal-day-cell.has-critical.is-selected {
+  border-color: var(--accent) !important;
+}
+
+.cal-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cal-pill-prio-dot {
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.cal-pill-prio-dot.prio-1 { background-color: #38bdf8; }
+.cal-pill-prio-dot.prio-2 { background-color: #f59e0b; }
+.cal-pill-prio-dot.prio-3 { background-color: #f43f5e; }
+
+.cal-pill.is-prio-3 {
+  background-color: rgba(244, 63, 94, 0.14) !important;
+  border: 1px solid rgba(244, 63, 94, 0.36);
+  color: #be123c !important;
+  font-weight: 700;
+}
+
+[data-theme="dark"] .cal-pill.is-prio-3 {
+  background-color: rgba(244, 63, 94, 0.2) !important;
+  color: #fecdd3 !important;
+}
+
+.cal-pill.is-prio-2 {
+  border-left: 2px solid #f59e0b;
+}
+
+.cal-pill.is-prio-1 {
+  border-left: 2px solid #38bdf8;
+}

@@ -54,7 +54,7 @@ else:
 
 import server
 
-APP_VERSION = "2.6.2"
+APP_VERSION = "2.6.3"
 # GitHub deposu varsayılanı: yeni sürüm yayınlandığında tüm kurulumlar buradan güncellenir.
 DEFAULT_GITHUB_REPO = "kurucaberk/aurora"
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -80,7 +80,6 @@ DEFAULT_DESKTOP_CONFIG = {
     "githubRepo": DEFAULT_GITHUB_REPO,
     "lastInstalledVersion": "",
     "justUpdated": False,
-    "voiceConsent": False,
     "pinnedFiles": [],
     "focusStats": {"date": "", "minutes": 0, "sessions": 0},
 }
@@ -1960,6 +1959,8 @@ class AuroraDesktopApp:
                 try:
                     now = datetime.now()
                     today_str = now.strftime("%Y-%m-%d")
+                    if len(self._notified_keys) > 64:
+                        self._notified_keys = {k for k in self._notified_keys if f":{today_str}:" in k}
                     now_mins = now.hour * 60 + now.minute
                     rows = server.get_today_pending_timed_items()
                     for r in rows:
@@ -2142,7 +2143,6 @@ class AuroraDesktopApp:
                     "dbPath": str(server.DB_PATH),
                     "port": app.port,
                     "upToDateOnBoot": bool(app._up_to_date_on_boot),
-                    "voiceConsent": bool(app.config.get("voiceConsent", False)),
                     "focusStats": fstats,
                     "pinnedFiles": app.config.get("pinnedFiles", []),
                 }
@@ -2165,7 +2165,7 @@ class AuroraDesktopApp:
                     app.config["githubRepo"] = norm
                     save_desktop_config(app.config)
                     return {"ok": True, "value": norm}
-                if key in ("closeToTray", "notifyEnabled", "autoBackup", "clipboardWatch", "ecoSleepOnBlur", "autoUpdateCheck", "voiceConsent"):
+                if key in ("closeToTray", "notifyEnabled", "autoBackup", "clipboardWatch", "ecoSleepOnBlur", "autoUpdateCheck"):
                     app.config[key] = bool(value)
                     save_desktop_config(app.config)
                     return {"ok": True, "value": bool(value)}

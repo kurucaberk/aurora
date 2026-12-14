@@ -63,7 +63,7 @@ DESKTOP_TOKEN = ""
 DESKTOP_WAKEUP_TOKEN = ""
 DESKTOP_WAKEUP_CALLBACK = None
 
-APP_VERSION = "2.6.2"
+APP_VERSION = "2.6.3"
 APP_NAME = "Aurora — Kişisel Planlama"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 NVIDIA_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
@@ -119,8 +119,8 @@ def normalize_duration_min(value, default: int = 60) -> int:
         return default
     if d < 15:
         return 15
-    if d > 480:
-        return 480
+    if d > 960:
+        return 960
     return d
 
 
@@ -880,7 +880,7 @@ def parse_ics_calendar(ics_text: str) -> list[dict]:
                 dur = 60
                 if dt_s and dt_e and t_start:
                     diff_m = int((dt_e - dt_s).total_seconds() // 60)
-                    if 15 <= diff_m <= 480:
+                    if 15 <= diff_m <= 960:
                         dur = diff_m
                 raw_cats = _ics_unescape(cur.get("CATEGORIES", ""))
                 tags = [c.strip().lower()[:14] for c in raw_cats.split(",") if c.strip()][:2]
@@ -1013,7 +1013,7 @@ def analyze_day_schedule(date_str: str, items: list[dict], user_settings: dict) 
                         "overlapEnd": _min_to_time(min(a["endMin"], b["endMin"])),
                     })
 
-    # Rol bazlı meşguliyet (sınav / vardiya)
+    # Rol bazlı meşguliyet (sınav / vardiya / planlı izin)
     role = user_settings.get("role", "student")
     role_cfg = user_settings.get("roleConfig") if isinstance(user_settings.get("roleConfig"), dict) else {}
     exam_busy = []
@@ -1024,13 +1024,29 @@ def analyze_day_schedule(date_str: str, items: list[dict], user_settings: dict) 
             s = normalize_date_str(ex.get("startDate") or ex.get("date"))
             e = normalize_date_str(ex.get("endDate")) or s
             if s and s <= d_norm <= e:
-                exam_busy.append({"course": ex.get("course") or "Sınav", "type": ex.get("type") or "Sınav"})
+                exam_busy.append({
+                    "course": str(ex.get("course") or "Sınav").strip(),
+                    "type": str(ex.get("type") or "Sınav").strip(),
+                    "time": normalize_time_str(ex.get("time", "")),
+                    "priority": normalize_priority(ex.get("priority", 3)),
+                })
 
     shift_busy = []
+    leave_busy = []
     if role == "employee" and role_cfg.get("shiftMode") == "shift":
         for so in (role_cfg.get("shiftOffDates") or []):
-            if isinstance(so, dict) and normalize_date_str(so.get("date")) == d_norm and so.get("type") == "work":
-                shift_busy.append({"label": so.get("label") or "Çalışma Vardiyası"})
+            if isinstance(so, dict) and normalize_date_str(so.get("date")) == d_norm:
+                if so.get("type") == "work":
+                    shift_busy.append({"label": str(so.get("label") or "Çalışma Vardiyası").strip()})
+                else:
+                    leave_busy.append({"title": str(so.get("label") or "Vardiya İzni").strip()})
+        for lv in (role_cfg.get("leaveDates") or []):
+            if not isinstance(lv, dict):
+                continue
+            s = normalize_date_str(lv.get("startDate") or lv.get("date"))
+            e = normalize_date_str(lv.get("endDate")) or s
+            if s and s <= d_norm <= e:
+                leave_busy.append({"title": str(lv.get("title") or "Planlı İzin").strip()})
 
     # 08:00 - 22:00 arası boş aralıklar (15 dk esneklikle)
     day_start = 8 * 60
@@ -1084,22 +1100,38 @@ def analyze_day_schedule(date_str: str, items: list[dict], user_settings: dict) 
                 "hasPrevBlock": prev_was_event,
             })
 
-    # Seçili güne özel net Günlük Akış özeti
+    # Seçili güne özel net Günlük Akış özeti (sınav, vardiya, izin ve tüm gün kayıtları dahil)
     total_free_min = sum(fs["durationMin"] for fs in free_slots)
     free_hours_txt = f"{total_free_min // 60} sa" + (f" {total_free_min % 60} dk" if total_free_min % 60 else "")
+    active_all_day = [it for it in all_day_items if not it.get("completed")]
+
     if is_past_day:
         done_cnt = sum(1 for b in timed_blocks if b["completed"])
-        day_insight = (
-            f"Geçmiş gün özeti: {len(timed_blocks)} saatli kayıttan {done_cnt} tanesi tamamlandı."
-            if timed_blocks
-            else "Geçmiş bu tarihte saatli bir kayıt bulunmuyor."
-        )
+        if timed_blocks:
+            day_insight = f"Geçmiş gün özeti: {len(timed_blocks)} saatli kayıttan {done_cnt} tanesi tamamlandı."
+        elif exam_busy:
+            ex_lbl = ", ".join(f"{e['type']} ({e['course']})" for e in exam_busy[:2])
+            day_insight = f"Geçmiş sınav günü: {ex_lbl}."
+        else:
+            day_insight = "Geçmiş bu tarihte saatli bir kayıt bulunmuyor."
     elif conflicts:
         c0 = conflicts[0]
         day_insight = f"{c0['overlapStart']} civarında '{c0['aTitle']}' ve '{c0['bTitle']}' çakışıyor; tek tıkla kaydırabilirsin."
     elif duplicates:
         d0 = duplicates[0]
         day_insight = f"{d0['time']} saatinde benzer iki kayıt var ('{d0['aTitle']}'). Fazla olanı temizleyebilirsin."
+    elif exam_busy:
+        ex_lbl = ", ".join(f"{e['type']} ({e['course']})" for e in exam_busy[:2])
+        if active_blocks:
+            day_insight = f"Sınav günü ({ex_lbl}) ve {len(active_blocks)} saatli planın var; araya dinlenme payı bırak."
+        else:
+            day_insight = f"Bu gün sınavın var: {ex_lbl}. Yalnızca hafif tekrar ve dinlenme planlaman en sağlıklısı olur."
+    elif shift_busy and not active_blocks:
+        day_insight = f"Vardiya günü ({shift_busy[0]['label']}); kişisel planlarını çalışma saatleri dışına alabilirsin."
+    elif leave_busy and not active_blocks:
+        day_insight = f"İzin günü ({leave_busy[0]['title']}); dinlenmeye veya kişisel hedeflerine zaman ayırabilirsin."
+    elif active_all_day and not active_blocks:
+        day_insight = f"Bu gün {len(active_all_day)} tüm gün kaydın var ({active_all_day[0]['title']}); dilersen saatli odak bloğu ekleyebilirsin."
     elif not active_blocks:
         if is_today:
             day_insight = (
@@ -1128,6 +1160,7 @@ def analyze_day_schedule(date_str: str, items: list[dict], user_settings: dict) 
         "freeSlots": free_slots,
         "examBusy": exam_busy,
         "shiftBusy": shift_busy,
+        "leaveBusy": leave_busy,
         "dayInsight": day_insight,
     }
 
@@ -1177,7 +1210,7 @@ def find_best_free_slot(
             # Skor hesaplama: aynı gün + dengeli yoğunluk + tercih edilen saat dilimi
             score = 100.0 - (day_offset * 18.0) - (day_load * 4.0)
             if has_exam:
-                score -= 12.0
+                score -= 45.0
             hour = adj_start // 60
             if 9 <= hour <= 12:
                 score += 12.0 if (priority >= 2 or prefers_morning) else 6.0
@@ -1194,7 +1227,9 @@ def find_best_free_slot(
             else:
                 dt_c = datetime.strptime(cand_date, "%Y-%m-%d")
                 reason_parts.append(f"{dt_c.day} {TR_MONTHS_DISPLAY[dt_c.month]} en ferah aralık")
-            if 9 <= hour <= 12 and (priority >= 2 or prefers_morning):
+            if has_exam:
+                reason_parts.append("sınav günü")
+            elif 9 <= hour <= 12 and (priority >= 2 or prefers_morning):
                 reason_parts.append("odak saatleri")
             elif has_prev and adj_start > s_min:
                 reason_parts.append("önceki kayıttan 15 dk sonra")
@@ -2859,10 +2894,29 @@ def build_local_ambient_insights(items: list[dict], user_settings: dict, drawer_
         if it.get("time"):
             slot_counts.setdefault((d, it["time"]), []).append(it["title"])
 
+    role_for_cal = user_settings.get("role", "student")
+    role_cfg_cal = user_settings.get("roleConfig") if isinstance(user_settings.get("roleConfig"), dict) else {}
+    upcoming_exams_cal = []
+    if role_for_cal == "student" and isinstance(role_cfg_cal.get("exams"), list):
+        month_ahead = (now + timedelta(days=21)).strftime("%Y-%m-%d")
+        for ex in role_cfg_cal["exams"]:
+            if not isinstance(ex, dict):
+                continue
+            sd = normalize_date_str(ex.get("startDate") or ex.get("date"))
+            ed = normalize_date_str(ex.get("endDate")) or sd
+            if sd and ed >= today_str and sd <= month_ahead:
+                upcoming_exams_cal.append((sd, ex))
+        upcoming_exams_cal.sort(key=lambda x: x[0])
+
     conflicts = [(k, v) for k, v in slot_counts.items() if len(v) > 1]
     if conflicts:
         (cd, ct), c_titles = conflicts[0]
         cal_text = f"Dikkat: {cd} saat {ct} için çakışan kayıtlar var ({' & '.join(c_titles[:2])})."
+    elif upcoming_exams_cal:
+        ex_sd, ex_obj = upcoming_exams_cal[0]
+        dt_ex = datetime.strptime(ex_sd, "%Y-%m-%d")
+        ex_lbl = f"{dt_ex.day} {TR_MONTHS_DISPLAY[dt_ex.month]}"
+        cal_text = f"{ex_lbl} tarihinde {ex_obj.get('type', 'Sınav')} ({ex_obj.get('course', 'Ders')}) görünüyor; hazırlık bloklarını önceden yerleştirebilirsin."
     elif day_counts:
         busiest_d, busiest_c = max(day_counts.items(), key=lambda kv: kv[1])
         dt_b = datetime.strptime(busiest_d, "%Y-%m-%d")
@@ -2926,10 +2980,11 @@ def _compute_ambient_signature(items: list[dict], user_settings: dict) -> str:
     raw = json.dumps({
         "d": today_str,
         "r": user_settings.get("role"),
+        "rc": user_settings.get("roleConfig") or {},
         "i": user_settings.get("aiPersonalInstructions", ""),
         "t": user_settings.get("aiTone", "balanced"),
         "m": mini,
-    }, ensure_ascii=False)
+    }, ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
 
@@ -3025,7 +3080,7 @@ def get_ambient_insights(force: bool = False, priority: str = "background") -> d
         cached_ts = float(_AMBIENT_CACHE.get("ts") or 0.0)
         age = max(0.0, now_wall - cached_ts)
         if cached_data and not force:
-            if (cached_sig == sig and age < 14400) or age < 720:
+            if (cached_sig == sig and age < 14400) or age < 25:
                 return {
                     "ok": True,
                     "mode": "ai",
@@ -4377,7 +4432,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             if DESKTOP_MODE and new_api_key and new_api_key != prev_key:
                 prewarm_ai_systems()
 
-        ai_profile_changed = any(k in updates for k in ("aiPersonalInstructions", "aiTone"))
+        ai_profile_changed = any(k in updates for k in ("aiPersonalInstructions", "aiTone", "role", "roleConfig"))
         if ai_profile_changed:
             with _AMBIENT_CACHE_LOCK:
                 _AMBIENT_CACHE["sig"] = ""

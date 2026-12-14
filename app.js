@@ -642,7 +642,7 @@ class DataStoreClass {
       tags: Array.isArray(raw.tags) ? raw.tags.map((t) => String(t).trim()).filter(Boolean) : [],
       source: typeof raw.source === "string" && raw.source.trim() ? raw.source.trim() : "manual",
       updatedAt: raw.updatedAt || raw.updated_at || raw.createdAt || new Date().toISOString(),
-      priority: (typeof raw.priority === "number" && [0, 1, 2, 3].includes(raw.priority)) ? raw.priority : 0,
+      priority: (() => { const pr = Number(raw.priority); return Number.isFinite(pr) && [0, 1, 2, 3].includes(pr) ? pr : 0; })(),
       completed: Boolean(raw.completed),
       shortLabel: typeof raw.shortLabel === "string" ? raw.shortLabel.trim().slice(0, 18) : "",
       durationMin: (() => {
@@ -3997,8 +3997,120 @@ const CalendarView = {
         <div class="cal-tl-block-title">${escapeHtml(block.title)}</div>
       `;
       if (!isPastDay) {
-        el.addEventListener("pointerdown", (e) => e.stopPropagation());
-        el.addEventListener("click", () => this.loadForEdit(block.id));
+        el.title = "Saati değiştirmek için yukarı/aşağı sürükle • Düzenlemek için tıkla";
+        el.addEventListener("pointerdown", (e) => {
+          if (e.button !== 0) return;
+          e.stopPropagation();
+          e.preventDefault();
+
+          const scrollEl = $("calTlScroll");
+          const timeLblEl = el.querySelector(".cal-tl-block-time");
+          const startY = e.clientY;
+          const startScrollTop = scrollEl ? scrollEl.scrollTop : 0;
+          const origStartMin = block.startMin;
+          const durMin = Math.max(15, block.durationMin || 60);
+          const minAllowed = isToday
+            ? Math.min(23 * 60 + 45, Math.ceil((nowMin + 1) / 15) * 15)
+            : 0;
+          const maxAllowed = Math.max(minAllowed, END_HOUR * 60 - durMin);
+          let curStartMin = origStartMin;
+          let moved = false;
+          let autoScrollRaf = null;
+          let lastClientY = e.clientY;
+
+          const formatMin = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+          const updateDragVisual = (clientY) => {
+            lastClientY = clientY;
+            const scrollDelta = scrollEl ? (scrollEl.scrollTop - startScrollTop) : 0;
+            const dy = (clientY - startY) + scrollDelta;
+            if (!moved && Math.abs(dy) < 6) return;
+            if (!moved) {
+              moved = true;
+              el.classList.add("is-dragging-block");
+              track.classList.add("is-dragging-range");
+            }
+            const rawDeltaMin = (dy / ROW_H) * 60;
+            const snappedDelta = Math.round(rawDeltaMin / 15) * 15;
+            curStartMin = Math.max(minAllowed, Math.min(maxAllowed, origStartMin + snappedDelta));
+            const newEndMin = Math.min(END_HOUR * 60, curStartMin + durMin);
+            el.style.top = `${((curStartMin - START_HOUR * 60) / 60) * ROW_H + 2}px`;
+            if (timeLblEl) {
+              timeLblEl.textContent = `${formatMin(curStartMin)}–${formatMin(newEndMin)}${durTag}`;
+            }
+          };
+
+          const tickEdgeScroll = () => {
+            if (!moved || !scrollEl) return;
+            const rect = scrollEl.getBoundingClientRect();
+            const edge = 44;
+            if (lastClientY < rect.top + edge) {
+              scrollEl.scrollTop = Math.max(0, scrollEl.scrollTop - 8);
+              updateDragVisual(lastClientY);
+            } else if (lastClientY > rect.bottom - edge) {
+              scrollEl.scrollTop += 8;
+              updateDragVisual(lastClientY);
+            }
+            autoScrollRaf = requestAnimationFrame(tickEdgeScroll);
+          };
+
+          const cleanup = () => {
+            cancelAnimationFrame(autoScrollRaf);
+            window.removeEventListener("pointermove", onMove, true);
+            window.removeEventListener("pointerup", onUp, true);
+            window.removeEventListener("pointercancel", onCancel, true);
+            window.removeEventListener("keydown", onKey, true);
+            el.classList.remove("is-dragging-block");
+            track.classList.remove("is-dragging-range");
+          };
+
+          const onMove = (ev) => {
+            const wasMoved = moved;
+            updateDragVisual(ev.clientY);
+            if (!wasMoved && moved && scrollEl) {
+              autoScrollRaf = requestAnimationFrame(tickEdgeScroll);
+            }
+          };
+
+          const onCancel = () => {
+            cleanup();
+            el.style.top = `${topPx}px`;
+            if (timeLblEl) {
+              timeLblEl.textContent = `${block.time}–${block.endTime}${durTag}`;
+            }
+          };
+
+          const onKey = (ev) => {
+            if (ev.key === "Escape") {
+              ev.preventDefault();
+              onCancel();
+            }
+          };
+
+          const onUp = () => {
+            cleanup();
+            if (!moved) {
+              this.loadForEdit(block.id);
+              return;
+            }
+            if (curStartMin !== origStartMin) {
+              const newTime = formatMin(curStartMin);
+              DataStore.updateItem(block.id, { time: newTime });
+              if (this.editingId === block.id && $("calItemTime")) {
+                $("calItemTime").value = newTime;
+                this.syncPickerDisplay($("calItemTime"));
+              }
+              Toast.show(`"${block.title}" ${newTime} saatine alındı`);
+            } else {
+              el.style.top = `${topPx}px`;
+            }
+          };
+
+          window.addEventListener("pointermove", onMove, true);
+          window.addEventListener("pointerup", onUp, true);
+          window.addEventListener("pointercancel", onCancel, true);
+          window.addEventListener("keydown", onKey, true);
+        });
       }
       track.appendChild(el);
     });
@@ -5937,21 +6049,32 @@ const AmbientAiManager = {
     const todayStr = DateUtils.toLocalDateStr(now);
     const isToday = selDate === todayStr;
     const schedMatches = CalendarView._lastScheduleData && CalendarView._lastScheduleData.date === selDate;
-    const schedInsight = schedMatches ? (CalendarView._lastScheduleData.dayInsight || "") : "";
+    const schedData = schedMatches ? CalendarView._lastScheduleData : null;
+    const schedInsight = schedData ? (schedData.dayInsight || "") : "";
     const clientCtx = CalendarView.getClientDayContext(selDate);
+    const hasConflicts = Boolean(schedData && Array.isArray(schedData.conflicts) && schedData.conflicts.length);
+    const hasTimedBlocks = Boolean(schedData && Array.isArray(schedData.blocks) && schedData.blocks.some((b) => !b.completed));
+
     let instantFallback = "";
     if (clientCtx.exams.length) {
       const exLbl = clientCtx.exams.slice(0, 2).map((e) => `${e.type} (${e.course})`).join(", ");
-      instantFallback = `Bu gün sınavın var: ${exLbl}. Yalnızca hafif tekrar ve dinlenme planlaman en sağlıklısı olur.`;
+      instantFallback = `Bugün ${exLbl} var; kendini yormadan kısa bir gözden geçirmenin ardından dinlenmen iyi gelir.`;
     } else if (clientCtx.holiday) {
-      instantFallback = `${clientCtx.holiday.name} — resmi tatil gününü dinlenmeye veya kişisel hedeflerine ayırabilirsin.`;
+      const isNewYear = selDate.endsWith("-01-01") || /y[ıi]lba[şs][ıi]/i.test(clientCtx.holiday.name || "");
+      instantFallback = isNewYear
+        ? "Yılbaşı tatili — bugün işleri bir kenara bırakıp yeni yıla keyifle dinlenerek başlayabilirsin."
+        : `${clientCtx.holiday.name} — bugün işleri bir kenara bırakıp keyifle dinlenebilirsin.`;
     } else if (clientCtx.shifts.length) {
-      instantFallback = `Vardiya günü (${clientCtx.shifts[0].label}); kişisel planlarını çalışma saatleri dışına alabilirsin.`;
+      instantFallback = `Bugün çalışma vardiyan var (${clientCtx.shifts[0].label}); kişisel işlerini mesai dışına bırakman daha rahat olur.`;
     }
+
     const aiDayInsight = (this.insights && this.insights.calendarDay) || "";
-    const rawText = isToday
-      ? (clientCtx.exams.length ? (schedInsight || instantFallback) : (isAi && aiDayInsight ? aiDayInsight : (schedInsight || instantFallback || aiDayInsight || this.insights?.calendar || "")))
-      : (schedInsight || instantFallback || aiDayInsight || this.insights?.calendar || "");
+    const isCalmHoliday = Boolean(clientCtx.holiday && !clientCtx.exams.length && !hasConflicts && !hasTimedBlocks);
+    const rawText = isCalmHoliday
+      ? instantFallback
+      : isToday
+        ? (clientCtx.exams.length ? (schedInsight || instantFallback) : (isAi && aiDayInsight ? aiDayInsight : (schedInsight || instantFallback || aiDayInsight || this.insights?.calendar || "")))
+        : (schedInsight || instantFallback || aiDayInsight || this.insights?.calendar || "");
 
     const pillLabel = isAi && isToday && !clientCtx.exams.length ? "Günlük İnceleme" : "Günlük Özet";
     if (isToday && rawText) {
@@ -6532,6 +6655,226 @@ const AuroraAiHub = {
 
 window.AuroraAiHub = AuroraAiHub;
 
+
+// ==========================================================================
+// Daily AI Quick Action Sync (Priority Accuracy, Green->Purple Morph, Silent Open)
+// ==========================================================================
+const DailyAiActionEnhancer = {
+  actions: [],
+  _observer: null,
+  _rafId: null,
+  _fetchWrapped: false,
+
+  _normLabel(str) {
+    return DateTimeParser.normalize(String(str || "").replace(/\s+/g, " ").trim());
+  },
+
+  _extractButtonLabel(btn) {
+    if (!btn) return "";
+    const clone = btn.cloneNode(true);
+    clone.querySelectorAll(".prio-badge, svg").forEach((el) => el.remove());
+    return clone.textContent.replace(/[+↗✓•]/g, " ").replace(/\s+/g, " ").trim();
+  },
+
+  _findMatchingItem(act) {
+    const items = DataStore.getAllItems();
+    if (act.existingItemId) {
+      const exact = items.find((i) => i.id === act.existingItemId);
+      if (exact) return exact;
+    }
+    const targetTitle = this._normLabel(act.title || act.label || "");
+    const targetLabel = this._normLabel(act.label || "");
+    if (!targetTitle && !targetLabel) return null;
+
+    return items.find((it) => {
+      if (it.completed) return false;
+      if (act.date && it.date && act.date !== it.date) return false;
+      const itTitle = this._normLabel(it.title || "");
+      if (!itTitle) return false;
+      return (
+        (targetTitle && (itTitle === targetTitle || itTitle.includes(targetTitle) || targetTitle.includes(itTitle))) ||
+        (targetLabel && itTitle === targetLabel)
+      );
+    }) || null;
+  },
+
+  _setChipPriorityBadge(btn, priority) {
+    const p = Number(priority) || 0;
+    const oldBadge = btn.querySelector(".prio-badge");
+    if (p === 0) {
+      if (oldBadge) oldBadge.remove();
+      return;
+    }
+    const nextNode = createPriorityBadgeNode(p);
+    if (!nextNode) return;
+    if (oldBadge) oldBadge.replaceWith(nextNode);
+    else btn.appendChild(nextNode);
+  },
+
+  _setChipIcon(btn, svgMarkup) {
+    const existingSvg = btn.querySelector("svg");
+    if (!existingSvg) return;
+    const tmp = document.createElement("span");
+    tmp.innerHTML = svgMarkup;
+    const nextSvg = tmp.firstElementChild;
+    if (nextSvg) existingSvg.replaceWith(nextSvg);
+  },
+
+  _applyOpenState(btn, item, act) {
+    btn.dataset.dailyState = "open";
+    btn.dataset.dailyItemId = item.id;
+    btn.dataset.dailyItemDate = item.date || act.existingDate || act.date || DateUtils.toLocalDateStr();
+    btn.disabled = false;
+    btn.classList.remove("is-daily-just-added", "is-added");
+    btn.classList.add("is-daily-open");
+    this._setChipIcon(btn, AURORA_ICONS.external);
+    this._setChipPriorityBadge(btn, item.priority);
+    btn.title = "Takvimde aç";
+  },
+
+  _syncDom() {
+    const homeEl = $("view-home");
+    if (!homeEl || !this.actions.length) return;
+
+    const candidates = Array.from(homeEl.querySelectorAll("button")).filter((btn) => {
+      if (btn.closest("#quickPlanForm, .suggestion-chips, #todayPlansBody, #homeCmdTriggerBtn, .aurora-ambient-bar")) {
+        return false;
+      }
+      return Boolean(btn.querySelector(".prio-badge") || btn.className.includes("action") || btn.className.includes("quick"));
+    });
+
+    candidates.forEach((btn) => {
+      if (btn.classList.contains("is-daily-just-added")) return;
+      const btnText = this._normLabel(this._extractButtonLabel(btn));
+      if (!btnText) return;
+
+      const matchedAct = this.actions.find((act) => {
+        const lbl = this._normLabel(act.label || act.title || "");
+        return lbl && (btnText === lbl || btnText.includes(lbl) || lbl.includes(btnText));
+      });
+      if (!matchedAct) return;
+
+      btn._auroraDailyAction = matchedAct;
+      const existing = this._findMatchingItem(matchedAct);
+      if (existing) {
+        this._applyOpenState(btn, existing, matchedAct);
+      } else {
+        btn.dataset.dailyState = "add";
+        btn.classList.remove("is-daily-open");
+        this._setChipPriorityBadge(btn, matchedAct.priority);
+      }
+
+      if (btn.dataset.dailyEnhBound === "1") return;
+      btn.dataset.dailyEnhBound = "1";
+
+      btn.addEventListener(
+        "click",
+        (e) => {
+          const act = btn._auroraDailyAction;
+          if (!act) return;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+
+          // Navigate quietly if already in calendar (no "already exists" warning toast)
+          const liveExisting = this._findMatchingItem(act);
+          if (btn.dataset.dailyState === "open" || liveExisting) {
+            const targetDate =
+              (liveExisting && liveExisting.date) ||
+              btn.dataset.dailyItemDate ||
+              act.existingDate ||
+              act.date ||
+              DateUtils.toLocalDateStr();
+            if (liveExisting) this._applyOpenState(btn, liveExisting, act);
+            CalendarView.focusDate(targetDate);
+            Router.navigate("calendar");
+            return;
+          }
+
+          // Create item with the exact priority displayed on the chip
+          const prio = [0, 1, 2, 3].includes(Number(act.priority)) ? Number(act.priority) : 0;
+          const targetDate = act.date || DateUtils.toLocalDateStr();
+          const created = DataStore.createItem({
+            type: act.type === "note" ? "note" : "event",
+            title: String(act.title || act.label || "Plan").trim(),
+            content: String(act.content || "").trim(),
+            date: targetDate,
+            time: act.time || "",
+            tags: Array.isArray(act.tags) ? act.tags.slice(0, 2) : [],
+            priority: prio,
+            shortLabel: typeof act.shortLabel === "string" ? act.shortLabel : "",
+            source: "daily-ai",
+          });
+
+          act.existingItemId = created.id;
+          act.existingDate = created.date;
+          act.mode = "open";
+
+          // Transition: green confirmation -> purple open chip after 850ms
+          btn.disabled = true;
+          btn.classList.remove("is-daily-open");
+          btn.classList.add("is-daily-just-added");
+          this._setChipIcon(btn, ICON_CHECK);
+          this._setChipPriorityBadge(btn, created.priority);
+          Toast.show("Takvime eklendi");
+
+          setTimeout(() => {
+            if (!btn.isConnected) return;
+            this._applyOpenState(btn, created, act);
+          }, 850);
+        },
+        true
+      );
+    });
+  },
+
+  scheduleSync() {
+    if (this._rafId) return;
+    this._rafId = requestAnimationFrame(() => {
+      this._rafId = null;
+      this._syncDom();
+    });
+  },
+
+  setActions(list) {
+    if (!Array.isArray(list)) return;
+    this.actions = list.map((a) => ({ ...a }));
+    this.scheduleSync();
+    setTimeout(() => this._syncDom(), 120);
+  },
+
+  init() {
+    if (!this._fetchWrapped && typeof window.fetch === "function") {
+      this._fetchWrapped = true;
+      const origFetch = window.fetch.bind(window);
+      window.fetch = async (...args) => {
+        const res = await origFetch(...args);
+        try {
+          const url = typeof args[0] === "string" ? args[0] : (args[0]?.url || "");
+          if (url.includes("/api/ai/daily") && res && res.ok) {
+            res.clone().json().then((d) => {
+              if (d && d.data && Array.isArray(d.data.quickActions)) {
+                this.setActions(d.data.quickActions);
+              }
+            }).catch(() => {});
+          }
+        } catch (_) {}
+        return res;
+      };
+    }
+
+    const cachedActions = DataStore.state?.dailyAiCache?.quickActions;
+    if (Array.isArray(cachedActions) && cachedActions.length) {
+      this.setActions(cachedActions);
+    }
+
+    const homeEl = $("view-home");
+    if (homeEl && !this._observer) {
+      this._observer = new MutationObserver(() => this.scheduleSync());
+      this._observer.observe(homeEl, { childList: true, subtree: true });
+    }
+  },
+};
+
 document.addEventListener("DOMContentLoaded", () => {
   const safeInit = (name, fn) => {
     try {
@@ -6587,12 +6930,14 @@ document.addEventListener("DOMContentLoaded", () => {
     safeInit("AmbientAiManager", () => AmbientAiManager.init());
   }
   safeInit("CommandPalette", () => CommandPalette.init());
+  safeInit("DailyAiActionEnhancer", () => DailyAiActionEnhancer.init());
 
   $("themeToggleBtn")?.addEventListener("click", () => ThemeManager.toggle());
 
   DataStore.subscribe((_, type, changedKeys) => {
     if (type === "items") {
       ViewScheduler.markDirty("home", "notes", "calendar");
+      DailyAiActionEnhancer.scheduleSync();
       if (IS_DESKTOP_APP()) AmbientAiManager.scheduleRefresh();
     } else if (type === "settings") {
       const keys = Array.isArray(changedKeys) ? changedKeys : null;

@@ -1101,54 +1101,99 @@ def analyze_day_schedule(date_str: str, items: list[dict], user_settings: dict) 
                 "hasPrevBlock": prev_was_event,
             })
 
-    # Build day-specific summary factoring in exams, shifts, leaves, and all-day items
-    total_free_min = sum(fs["durationMin"] for fs in free_slots)
-    free_hours_txt = f"{total_free_min // 60} sa" + (f" {total_free_min % 60} dk" if total_free_min % 60 else "")
+    # Detect official fixed holidays or rest/vacation all-day entries so we never suggest work on holidays
+    fixed_holidays = {
+        "01-01": "Yılbaşı",
+        "04-23": "23 Nisan Ulusal Egemenlik ve Çocuk Bayramı",
+        "05-01": "Emek ve Dayanışma Günü",
+        "05-19": "19 Mayıs Atatürk'ü Anma, Gençlik ve Spor Bayramı",
+        "07-15": "Demokrasi ve Millî Birlik Günü",
+        "08-30": "30 Ağustos Zafer Bayramı",
+        "10-29": "29 Ekim Cumhuriyet Bayramı",
+    }
+    mm_dd = d_norm[5:10] if len(d_norm) >= 10 else ""
     active_all_day = [it for it in all_day_items if not it.get("completed")]
 
+    rest_keywords = ("tatil", "yilbasi", "bayram", "izin", "dinlen", "mola", "gezi", "seyahat", "dogum gun")
+    rest_all_day = next(
+        (
+            it for it in active_all_day
+            if any(k in _tr_fold(it.get("title") or "") for k in rest_keywords)
+            or any(t in ("tatil", "dinlenme", "mola", "seyahat") for t in (it.get("tags") or []))
+        ),
+        None,
+    )
+    holiday_label = fixed_holidays.get(mm_dd, "") or (rest_all_day["title"] if rest_all_day else "")
+    is_new_year = mm_dd == "01-01" or ("yilbasi" in _tr_fold(holiday_label))
+
+    # Build warm, conversational personal-assistant summary (avoid robotic metrics like "23h free" or "focus block")
     if is_past_day:
         done_cnt = sum(1 for b in timed_blocks if b["completed"])
         if timed_blocks:
-            day_insight = f"Geçmiş gün özeti: {len(timed_blocks)} saatli kayıttan {done_cnt} tanesi tamamlandı."
+            if done_cnt == len(timed_blocks):
+                day_insight = f"Bu gündeki {len(timed_blocks)} planın tamamını halletmişsin, eline sağlık."
+            else:
+                day_insight = f"Bu günde {len(timed_blocks)} plandan {done_cnt} tanesi tamamlanmış görünüyor."
         elif exam_busy:
             ex_lbl = ", ".join(f"{e['type']} ({e['course']})" for e in exam_busy[:2])
-            day_insight = f"Geçmiş sınav günü: {ex_lbl}."
+            day_insight = f"Bu günde {ex_lbl} sınavın vardı."
+        elif holiday_label:
+            day_insight = f"{holiday_label} günüydü."
         else:
-            day_insight = "Geçmiş bu tarihte saatli bir kayıt bulunmuyor."
+            day_insight = "Bu geçmiş günde planlanmış bir şey görünmüyor."
     elif conflicts:
         c0 = conflicts[0]
-        day_insight = f"{c0['overlapStart']} civarında '{c0['aTitle']}' ve '{c0['bTitle']}' çakışıyor; tek tıkla kaydırabilirsin."
+        day_insight = f"{c0['overlapStart']} civarında '{c0['aTitle']}' ile '{c0['bTitle']}' üst üste biniyor; istersen birini başka bir saate alalım."
     elif duplicates:
         d0 = duplicates[0]
-        day_insight = f"{d0['time']} saatinde benzer iki kayıt var ('{d0['aTitle']}'). Fazla olanı temizleyebilirsin."
+        day_insight = f"{d0['time']} saatinde '{d0['aTitle']}' iki kez görünüyor; fazlalığı silebilirsin."
     elif exam_busy:
         ex_lbl = ", ".join(f"{e['type']} ({e['course']})" for e in exam_busy[:2])
         if active_blocks:
-            day_insight = f"Sınav günü ({ex_lbl}) ve {len(active_blocks)} saatli planın var; araya dinlenme payı bırak."
+            day_insight = f"Bugün {ex_lbl} yanında birkaç planın daha var; sınav öncesinde kendine sakin bir nefes payı bırak."
         else:
-            day_insight = f"Bu gün sınavın var: {ex_lbl}. Yalnızca hafif tekrar ve dinlenme planlaman en sağlıklısı olur."
+            day_insight = f"Bugün {ex_lbl} var; kendini yormadan kısa bir gözden geçirmenin ardından dinlenmen iyi gelir."
+    elif holiday_label and not active_blocks:
+        if is_new_year:
+            day_insight = "Yılbaşı tatili — bugün işleri bir kenara bırakıp yeni yıla keyifle dinlenerek başlayabilirsin."
+        else:
+            day_insight = f"{holiday_label} — bugün kendini yormadan dinlenmenin ve günün tadını çıkarabilirsin."
+    elif holiday_label and active_blocks:
+        day_insight = f"{holiday_label} günü, yanında {len(active_blocks)} planın var; araya bolca dinlenme zamanı bırakmayı unutma."
     elif shift_busy and not active_blocks:
-        day_insight = f"Vardiya günü ({shift_busy[0]['label']}); kişisel planlarını çalışma saatleri dışına alabilirsin."
+        day_insight = f"Bugün çalışma vardiyan var ({shift_busy[0]['label']}); kişisel işlerini mesai dışına bırakman daha rahat olur."
     elif leave_busy and not active_blocks:
-        day_insight = f"İzin günü ({leave_busy[0]['title']}); dinlenmeye veya kişisel hedeflerine zaman ayırabilirsin."
+        day_insight = f"Bugün izinlisin ({leave_busy[0]['title']}); keyifle dinlenebilir ya da kendine vakit ayırabilirsin."
     elif active_all_day and not active_blocks:
-        day_insight = f"Bu gün {len(active_all_day)} tüm gün kaydın var ({active_all_day[0]['title']}); dilersen saatli odak bloğu ekleyebilirsin."
+        if len(active_all_day) == 1:
+            day_insight = f"Bugün aklında tutman gereken '{active_all_day[0]['title']}' var; günün geri kalanı şimdilik serbest."
+        else:
+            day_insight = f"Bugün '{active_all_day[0]['title']}' dahil {len(active_all_day)} gün boyu hatırlatman var; saatlerin ise serbest."
     elif not active_blocks:
         if is_today:
-            day_insight = (
-                f"Bugün kalan {free_hours_txt} tamamen müsait; bir odak bloğu ekleyebilir veya dinlenebilirsin."
-                if total_free_min >= 30
-                else "Bugün için aktif saatli kaydın yok; yarının planına geçebilirsin."
-            )
+            h_now = now_dt.hour
+            if h_now >= 22 or h_now < 5:
+                day_insight = "Günün sonuna geldik; artık dinlenip yarın için enerji toplayabilirsin."
+            elif h_now >= 18:
+                day_insight = "Akşamın geri kalanı tamamen sana ait; dinlenebilir ya da küçük bir işini aradan çıkarabilirsin."
+            else:
+                day_insight = "Bugün için planlanmış bir şey yok; günü dilediğin gibi sakin geçirebilirsin."
         else:
-            day_insight = "Bu gün tamamen boş; önemli işlerini sabah odak saatlerine yerleştirebilirsin."
+            day_insight = "Bu gün şimdilik tamamen boş; dilediğin gibi şekillendirebilir ya da kendine ayırabilirsin."
     else:
         upcoming_b = [b for b in active_blocks if (not is_today) or b["startMin"] >= (now_dt.hour * 60 + now_dt.minute)]
         if upcoming_b:
             nxt = upcoming_b[0]
-            day_insight = f"Sıradaki blok {nxt['time']} ({nxt['title']}); gün içinde toplam {free_hours_txt} boş alanın var." if total_free_min >= 30 else f"Sıradaki blok {nxt['time']} ({nxt['title']}); bugün oldukça dolu görünüyor."
+            nxt_h = nxt["startMin"] // 60
+            part_word = "sabah" if nxt_h < 12 else ("öğleden sonra" if nxt_h < 18 else "akşam")
+            if len(upcoming_b) == 1:
+                day_insight = f"{part_word.capitalize()} {nxt['time']}'te '{nxt['title']}' var; günün geri kalanı oldukça sakin görünüyor."
+            elif len(upcoming_b) <= 3:
+                day_insight = f"Önünde {nxt['time']}'te '{nxt['title']}' ile başlayan {len(upcoming_b)} plan var; tempon gayet dengeli."
+            else:
+                day_insight = f"{nxt['time']}'te '{nxt['title']}' ile başlayan yoğun bir gün seni bekliyor; aralarda kısa molalar vermeyi unutma."
         else:
-            day_insight = f"Bugünkü {len(active_blocks)} saatli kaydın vakti geçti; tamamladıklarını işaretleyebilirsin."
+            day_insight = "Bugünkü planlarının vakti geçti; bitirdiklerini işaretleyip günü huzurla kapatabilirsin."
 
     return {
         "ok": True,
@@ -2970,32 +3015,32 @@ def build_local_ambient_insights(items: list[dict], user_settings: dict, drawer_
     conflicts = [(k, v) for k, v in slot_counts.items() if len(v) > 1]
     if conflicts:
         (cd, ct), c_titles = conflicts[0]
-        cal_text = f"Dikkat: {cd} saat {ct} için çakışan kayıtlar var ({' & '.join(c_titles[:2])})."
+        cal_text = f"{cd} saat {ct} civarında {' ve '.join(c_titles[:2])} üst üste biniyor; istersen birini kaydıralım."
     elif upcoming_exams_cal:
         ex_sd, ex_obj = upcoming_exams_cal[0]
         dt_ex = datetime.strptime(ex_sd, "%Y-%m-%d")
         ex_lbl = f"{dt_ex.day} {TR_MONTHS_DISPLAY[dt_ex.month]}"
-        cal_text = f"{ex_lbl} tarihinde {ex_obj.get('type', 'Sınav')} ({ex_obj.get('course', 'Ders')}) görünüyor; hazırlık bloklarını önceden yerleştirebilirsin."
+        cal_text = f"{ex_lbl} tarihinde {ex_obj.get('course', 'Ders')} {ex_obj.get('type', 'sınavı').lower()} yaklaşıyor; hazırlıklarını son güne bırakmadan yayabilirsin."
     elif day_counts:
         busiest_d, busiest_c = max(day_counts.items(), key=lambda kv: kv[1])
         dt_b = datetime.strptime(busiest_d, "%Y-%m-%d")
         b_lbl = f"{dt_b.day} {TR_MONTHS_DISPLAY[dt_b.month]}"
         if busiest_c >= 3:
-            cal_text = f"Bu haftanın en yoğun günü {b_lbl} ({busiest_c} kayıt). Mümkünse 1 görevi daha sakin bir güne kaydırabilirsin."
+            cal_text = f"Bu hafta en yoğun günün {b_lbl} görünüyor; mümkünse bir işini daha sakin bir güne almak iyi gelir."
         else:
-            cal_text = f"Önümüzdeki 7 günde {len(week_items)} aktif kayıt var; takvim dengeli görünüyor."
+            cal_text = "Önümüzdeki hafta tempon gayet dengeli görünüyor; kendine de rahatça vakit kalacak."
     else:
-        cal_text = "Önümüzdeki 7 gün oldukça ferah; haftalık hedeflerini rahatça yerleştirebilirsin."
+        cal_text = "Önümüzdeki birkaç gün oldukça ferah; aklındaki planları rahatça yerleştirebilirsin."
 
     # Notes summary
     if overdue:
-        notes_text = f"Tarihi geçen {len(overdue)} tamamlanmamış kayıt var. Önce bunları gözden geçirip güncelleyebilirsin."
+        notes_text = f"Geçmişten bekleyen {len(overdue)} yarım işin var; istersen önce onları hızlıca gözden geçirelim."
     elif len(unscheduled_notes) >= 4:
-        notes_text = f"{len(unscheduled_notes)} tarihsiz notun bekliyor; önemli olanlara tarih ekleyip Takvim'e taşıyabilirsin."
+        notes_text = f"Tarihsiz duran {len(unscheduled_notes)} notun var; önemlilerine tarih ekleyip takvimine alabilirsin."
     elif critical_items:
-        notes_text = f"{len(critical_items)} kritik kaydın aktif durumda — en yakını: {critical_items[0]['title']}."
+        notes_text = f"Öncelikli işlerinin başında '{critical_items[0]['title']}' var; göz önünde tutmakta fayda var."
     else:
-        notes_text = "Notların düzenli görünüyor; yeni not eklerken tarih yazarsan otomatik Takvim'e işlenir."
+        notes_text = "Notların derli toplu duruyor; yeni bir nota tarih yazarsan takvimine kendiliğinden eklenir."
 
     # Holidays summary
     role = user_settings.get("role", "student")
@@ -3004,19 +3049,19 @@ def build_local_ambient_insights(items: list[dict], user_settings: dict, drawer_
     if role == "student" and exams:
         exams.sort(key=lambda x: x.get("startDate") or x.get("date", ""))
         next_ex = exams[0]
-        hol_text = f"Yaklaşan {next_ex.get('type', 'sınav')} ({next_ex.get('course', 'Ders')}) takvimde işaretli; mola fırsatları sınav günleri dışlanarak hesaplanır."
+        hol_text = f"Yaklaşan {next_ex.get('course', 'ders')} sınavını hesaba kattım; mola önerilerini sınav günlerini bölmeden hazırlıyorum."
     elif role == "employee":
-        hol_text = "Resmi tatil köprülerini çalışma düzenine göre değerlendirip uzun hafta sonları planlayabilirsin."
+        hol_text = "Resmi tatilleri çalışma düzeninle birleştirip güzel uzun hafta sonları yakalayabilirsin."
     else:
-        hol_text = "Esnek çalışma ritminde tatil dönemlerini önceden işaretleyip dinlenme blokları ayırabilirsin."
+        hol_text = "Yoğun dönemler arasında kendine küçük dinlenme araları ayırmayı unutma."
 
     # Home summary
     if today_items:
-        home_text = f"Bugün {len(today_items)} aktif planın var; sıradaki odak: {today_items[0]['title']}."
+        home_text = f"Bugün önünde '{today_items[0]['title']}' ile başlayan sakin bir akış var."
     elif overdue:
-        home_text = f"Bugün yeni kayıt yok ama geçmişten bekleyen {len(overdue)} görev görünüyor."
+        home_text = f"Bugün yeni bir şey yok ama geçmişten kalan {len(overdue)} işi toparlamak isteyebilirsin."
     else:
-        home_text = "Bugün takvimin sakin; küçük bir odak bloğuyla istediğin konuya ilerleyebilirsin."
+        home_text = "Bugün günün oldukça sakin; kendine vakit ayırabilir ya da aklındaki bir işe başlayabilirsin."
 
     today_sched = analyze_day_schedule(today_str, items, user_settings)
     cal_day_text = today_sched.get("dayInsight") or home_text
@@ -3071,7 +3116,7 @@ def _compute_ambient_signature(items: list[dict], user_settings: dict) -> str:
 def _load_ambient_cache_from_db() -> dict | None:
     try:
         with get_conn() as conn:
-            row = conn.execute("SELECT payload FROM ai_cache WHERE cache_date = 'ambient_v3'").fetchone()
+            row = conn.execute("SELECT payload FROM ai_cache WHERE cache_date = 'ambient_v4'").fetchone()
         if row and row["payload"]:
             parsed = json.loads(row["payload"])
             if isinstance(parsed, dict) and isinstance(parsed.get("data"), dict):
@@ -3090,7 +3135,7 @@ def _save_ambient_cache_to_db(sig: str, ts: float, data: dict) -> None:
         payload = json.dumps({"sig": sig, "ts": ts, "data": data}, ensure_ascii=False)
         with get_conn() as conn:
             conn.execute(
-                "INSERT INTO ai_cache (cache_date, payload) VALUES ('ambient_v3', ?) "
+                "INSERT INTO ai_cache (cache_date, payload) VALUES ('ambient_v4', ?) "
                 "ON CONFLICT(cache_date) DO UPDATE SET payload = excluded.payload",
                 (payload,),
             )
@@ -3176,14 +3221,15 @@ def get_ambient_insights(force: bool = False, priority: str = "background") -> d
     personal_enforce = build_personal_ai_enforcement(user_settings)
     system_prompt = (
         f"{personal_prefix}"
-        "Sen Aurora'nın arka planda çalışan sessiz kişisel düzenleyici yapay zekâsısın.\n"
+        "Sen kullanıcının sıcak, samimi ve sağduyulu kişisel asistanı Aurora'sın.\n"
         f"Bugün: {today_str} ({TR_WEEKDAYS[now_dt.weekday()]}), Saat: {now_time}.\n"
-        "Kullanıcının tüm sekmeleri için TEK SEFERDE çok kısa (her biri en fazla 1 cümle, max 140 karakter), faydalı, doğal Türkçe gözlem/öneri üret:\n"
-        '- "home": Ana sayfa için günün saatine uygun odak yorumu\n'
-        '- "calendar": Aylık/haftalık takvim yoğunluğu, en dolu gün ve genel denge gözlemi\n'
-        '- "calendarDay": Bugünün saatlik akışı, kalan müsait vakit veya çakışmalar üzerine kısa yorum. KESİNLİKLE "Bugün" veya anlık saat (örn. "19:41") YAZMA; doğrudan küçük harfle başlayan devam cümlesi yaz (örn: "akşamın geri kalanı müsait; ders çalışma veya mola planlamak için uygun bir zaman."), çünkü sistem "Bugün HH:MM, " kısmını canlı olarak kendisi yazar.\n'
-        '- "notes": Tarihsiz, gecikmiş veya kritik notlara dair düzenleyici öneri\n'
-        '- "holidays": Rolüne/sınav/vardiya düzenine göre kısa mola veya tatil tavsiyesi\n'
+        "ÜSLUP KURALI: Asla teknik veya robotik konuşma; 'sıradaki blok', '23 saat boş alan', 'saatli odak bloğu', 'aktif kayıt', 'slot' gibi ifadeler KESİNLİKLE kullanma. Gerçek bir kişisel asistan gibi yumuşak, doğal ve günlük Türkçe konuş. Tatil, bayram veya yılbaşı günlerinde asla ders/çalışma/odak önerme; dinlenmeyi öner.\n"
+        "Her sekme için en fazla 1 kısa cümle (max 140 karakter) yaz:\n"
+        '- "home": Günün vaktine uygun sıcak ve kısa bir hatırlatma\n'
+        '- "calendar": Haftalık yoğunluk ve genel denge üzerine yumuşak bir gözlem\n'
+        '- "calendarDay": Günün akışı üzerine samimi 1 cümle. KESİNLİKLE "Bugün" veya saat (örn. "19:41") YAZMA; doğrudan küçük harfle başlayan devam cümlesi yaz (örn: "akşamın geri kalanı oldukça sakin görünüyor, kendine biraz dinlenme vakti ayırabilirsin."), çünkü sistem "Bugün HH:MM, " kısmını canlı olarak kendisi yazar.\n'
+        '- "notes": Bekleyen veya önemli notlara dair nazik bir hatırlatma\n'
+        '- "holidays": Sınav/çalışma temposuna uygun kısa bir mola tavsiyesi\n'
         "YALNIZCA geçerli JSON döndür (ek metin/markdown yok):\n"
         '{"home": "...", "calendar": "...", "calendarDay": "...", "notes": "...", "holidays": "..."}'
         f"{personal_enforce}"
@@ -4541,7 +4587,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 )
             conn.execute("DELETE FROM settings WHERE key = 'nvidiaApiKey'")
             if ai_profile_changed:
-                conn.execute("DELETE FROM ai_cache WHERE cache_date IN ('ambient_v3', ?)", (datetime.now().strftime("%Y-%m-%d"),))
+                conn.execute("DELETE FROM ai_cache WHERE cache_date IN ('ambient_v4', ?)", (datetime.now().strftime("%Y-%m-%d"),))
             current = get_user_settings_from_db(conn, mask_secret=True)
 
         self._send_json(200, {"userSettings": current})
@@ -4672,7 +4718,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 "FROM items "
                 "WHERE COALESCE(completed, 0) = 0 AND (date = '' OR date >= ?) "
                 "ORDER BY CASE WHEN date = ? THEN 0 WHEN date > ? THEN 1 ELSE 2 END, "
-                "date ASC, priority DESC, updated_at DESC LIMIT 10",
+                "date ASC, priority DESC, updated_at DESC LIMIT 30",
                 (today_str, today_str, today_str),
             ).fetchall()
             items = [row_to_item(r) for r in item_rows]
@@ -4701,6 +4747,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                                 if matched:
                                     act["existingItemId"] = matched["id"]
                                     act["existingDate"] = matched.get("date") or ""
+                                    act["priority"] = normalize_priority(matched.get("priority", 0))
                                     act["mode"] = "open"
                                 else:
                                     act.pop("existingItemId", None)
@@ -4720,6 +4767,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 if matched:
                     act["existingItemId"] = matched["id"]
                     act["existingDate"] = matched.get("date") or ""
+                    act["priority"] = normalize_priority(matched.get("priority", 0))
                     act["mode"] = "open"
             return self._send_json(200, {
                 "cached": False,
@@ -4745,6 +4793,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             "KRITIK ÇİFT KAYIT YASAĞI: `pendingItems` listesindeki işler kullanıcının takviminde ZATEN KAYITLIDIR! Bu işleri `suggestion` metninde hatırlatabilirsin ancak `quickActions` içine zaten var olan bir işi yeniden ekleyecek buton ASLA koyma. `quickActions` yalnızca takvimde henüz bulunmayan YENİ, tamamlayıcı/hazırlık adımları içermelidir; yeni bir adım gerekmiyorsa `quickActions` boş `[]` döndür.\n"
             "Önem derecesi (priority): 1=Düşük, 2=Orta, 3=Kritik (rezervasyon, bilet, sınav, başvuru, teslim).\n"
             "Etiketler: En fazla 1-2 adet, tek kelimeli, küçük harfli Türkçe etiket (tatil, bilet, otel, sınav, iş, ders, hazırlık, seyahat, rezervasyon, ulaşım, alışveriş, mola, dinlenme, çalışma, teslim, proje, yaratıcı, iletişim, özet, tekrar, plan, not, hatırlatma, toplantı, randevu, sağlık, spor, eğlence, aile, arkadaş, kişisel, diğer). 'ai' etiketi ASLA kullanma.\n"
+            "ÜSLUP: Sıcak, doğal ve insani bir kişisel asistan gibi konuş; 'blok', 'slot', 'aktif kayıt', 'odak bloğu' gibi teknik/robotik ifadeler kullanma. Tatil veya yılbaşı günlerinde ders/çalışma önerme.\n"
             "Başka hiçbir metin veya markdown çiti ekleme."
             f"{build_personal_ai_enforcement(user_settings)}"
         )
@@ -4794,6 +4843,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 if matched:
                     act["existingItemId"] = matched["id"]
                     act["existingDate"] = matched.get("date") or ""
+                    act["priority"] = normalize_priority(matched.get("priority", 0))
                     act["mode"] = "open"
             ai_res["quickActions"] = sanitized_actions
             ai_res["_generatedAt"] = now_dt.isoformat()
@@ -4814,6 +4864,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 if matched:
                     act["existingItemId"] = matched["id"]
                     act["existingDate"] = matched.get("date") or ""
+                    act["priority"] = normalize_priority(matched.get("priority", 0))
                     act["mode"] = "open"
             return self._send_json(200, {
                 "cached": False,
@@ -5084,6 +5135,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                     if matched:
                         act["existingItemId"] = matched["id"]
                         act["existingDate"] = matched.get("date") or ""
+                        act["priority"] = normalize_priority(matched.get("priority", 0))
                         act["mode"] = "open"
                     final_actions.append(act)
 

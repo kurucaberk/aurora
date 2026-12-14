@@ -2,6 +2,7 @@ import base64
 import ctypes
 import difflib
 import hashlib
+import ipaddress
 import html as html_lib
 import json
 import os
@@ -63,7 +64,7 @@ DESKTOP_TOKEN = ""
 DESKTOP_WAKEUP_TOKEN = ""
 DESKTOP_WAKEUP_CALLBACK = None
 
-APP_VERSION = "2.6.5"
+APP_VERSION = "2.7.0"
 APP_NAME = "Aurora — Kişisel Planlama"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 NVIDIA_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
@@ -86,7 +87,8 @@ DEFAULT_SETTINGS = {
     "lastView": "home",
 }
 
-BLOCKED_EXTENSIONS = {".py", ".db", ".db-wal", ".db-shm", ".sqlite", ".sqlite3", ".env"}
+BLOCKED_EXTENSIONS = {".py", ".db", ".db-wal", ".db-shm", ".sqlite", ".sqlite3", ".env", ".json", ".md", ".ps1", ".bak", ".exe"}
+STATIC_ALLOWED_EXTENSIONS = {".html", ".css", ".js", ".png", ".ico", ".svg", ".webp", ".jpg", ".jpeg", ".woff", ".woff2", ".ttf", ".webmanifest"}
 
 ALLOWED_AI_TAGS = {
     "tatil", "bilet", "otel", "sınav", "iş", "ders", "hazırlık",
@@ -151,7 +153,7 @@ def normalize_date_str(value) -> str:
 
 
 def normalize_ai_tags(tags, item_type: str = "event") -> list[str]:
-    """AI'dan gelen etiketleri normalize et: tek kelime, küçük harf, max 2 etiket."""
+    """Normalize AI-generated tags to lowercase single-word values (max 2)."""
     default_tag = ["plan"] if item_type == "event" else ["not"]
     if not isinstance(tags, list):
         return default_tag
@@ -172,7 +174,7 @@ def normalize_ai_tags(tags, item_type: str = "event") -> list[str]:
 
 
 def fix_past_dates(data: dict, date_fields: list[str], today_str: str) -> dict:
-    """AI'dan dönen tarihler bugünden önceyse yılı güvenli biçimde geleceğe taşır."""
+    """Shift AI-generated past dates forward to the next valid future year."""
     if not isinstance(data, dict):
         return data
     for field in date_fields:
@@ -228,7 +230,7 @@ def _extract_stems(text: str) -> set[str]:
 
 
 def find_matching_existing_item(action: dict, existing_items: list[dict]) -> dict | None:
-    """AI aksiyonunun mevcut tamamlanmamış bir kayıtla (tarih ve saat dikkate alınarak) çakışıp çakışmadığını tespit eder."""
+    """Match an AI action against active items sharing date/time and stem overlap."""
     if not isinstance(action, dict) or not existing_items:
         return None
     act_date = normalize_date_str(action.get("date"))
@@ -245,10 +247,10 @@ def find_matching_existing_item(action: dict, existing_items: list[dict]) -> dic
             continue
         it_date = normalize_date_str(it.get("date"))
         it_time = normalize_time_str(it.get("time"))
-        # Farklı günlerdeki benzer başlıklı kayıtlar asla çakışma sayılmaz
+        # Different dates are never considered duplicates
         if act_date and it_date and act_date != it_date:
             continue
-        # Aynı günde farklı saatli kayıtlar da çakışma sayılmaz
+        # Different times on the same date are distinct blocks
         if act_time and it_time and act_time != it_time:
             continue
 
@@ -291,7 +293,7 @@ TR_WEEKDAYS_SHORT = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"]
 
 
 def _build_week_calendar_guide(base_dt: datetime) -> str:
-    """Modelin 'bu hafta' ile 'haftaya / gelecek hafta' günlerini asla karıştırmaması için 2 haftalık kesin tarih tablosu üretir."""
+    """Build a 2-week reference table so the model distinguishes this week vs next week."""
     this_monday = base_dt - timedelta(days=base_dt.weekday())
     next_monday = this_monday + timedelta(days=7)
     this_week = ", ".join(
@@ -357,10 +359,10 @@ DELETE_FILLER_WORDS = TR_STOPWORDS | {
 
 
 def _parse_tr_date_from_text(text: str, base_dt: datetime) -> str:
-    """Türkçe serbest metinden hedef tarihi (YYYY-MM-DD) çıkarır; yoksa boş string döner."""
+    """Extract an ISO target date (YYYY-MM-DD) from Turkish natural-language text."""
     folded = _tr_fold(text)
 
-    # ISO YYYY-MM-DD
+    # ISO format
     m_iso = re.search(r"\b(20\d{2})-(\d{1,2})-(\d{1,2})\b", folded)
     if m_iso:
         try:
@@ -368,7 +370,7 @@ def _parse_tr_date_from_text(text: str, base_dt: datetime) -> str:
         except ValueError:
             pass
 
-    # DD.MM.YYYY veya DD/MM/YYYY
+    # DD.MM.YYYY or DD/MM/YYYY
     m_dmy = re.search(r"\b(\d{1,2})[./](\d{1,2})[./](20\d{2})\b", folded)
     if m_dmy:
         try:
@@ -376,7 +378,7 @@ def _parse_tr_date_from_text(text: str, base_dt: datetime) -> str:
         except ValueError:
             pass
 
-    # DD <AyAdı> [YYYY]
+    # Day + Turkish month name
     month_pat = "|".join(TR_MONTHS_MAP.keys())
     m_dm = re.search(rf"\b(\d{{1,2}})\s+({month_pat})\w*(?:\s+(20\d{{2}}))?\b", folded)
     if m_dm:
@@ -399,7 +401,7 @@ def _parse_tr_date_from_text(text: str, base_dt: datetime) -> str:
     if re.search(r"\bdun\w*\b", folded):
         return (base_dt - timedelta(days=1)).strftime("%Y-%m-%d")
 
-    # Haftaya / gelecek hafta <gün> veya bu <gün> / <gün>
+    # Relative weekday expressions
     day_pat = "pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar"
     m_next_wd = re.search(rf"\b(?:haftaya|gelecek\s+hafta|onumuzdeki\s+hafta)\s+({day_pat})\w*\b", folded)
     if m_next_wd:
@@ -420,7 +422,7 @@ def _parse_tr_date_from_text(text: str, base_dt: datetime) -> str:
 
 
 def _extract_subject_words(text: str) -> list[str]:
-    """Silme isteğinden tarih/komut/dolgu kelimelerini atıp konu kelimelerini döndürür."""
+    """Extract meaningful subject tokens from a delete request."""
     folded = _tr_fold(text)
     words = re.findall(r"[a-z0-9]+", folded)
     out = []
@@ -456,7 +458,7 @@ def _format_item_brief(it: dict) -> str:
 
 
 def _analyze_delete_request(message: str, items: list[dict], now_dt: datetime) -> dict:
-    """Kullanıcının silmek istediği kaydı gerçek DB listesinde arar; yoksa en yakın adayları çıkarır."""
+    """Resolve delete targets deterministically against stored items and rank near matches."""
     target_date = _parse_tr_date_from_text(message, now_dt)
     subject_words = _extract_subject_words(message)
     subject_stems = [w[:5] if len(w) >= 5 else w for w in subject_words]
@@ -509,7 +511,7 @@ def _analyze_delete_request(message: str, items: list[dict], now_dt: datetime) -
             if exact_stem_hits >= 2 or (exact_stem_hits >= 1 and ratio_hits >= 0.5) or fuzzy_best >= 0.80:
                 has_strong_text = True
 
-        # Kesin eşleşme değerlendirmesi
+        # Exact match evaluation
         if subject_words and target_dt:
             if has_strong_text and (date_diff == 0 or it_dt is None):
                 exact_matches.append((exact_stem_hits + fuzzy_best, it))
@@ -519,12 +521,12 @@ def _analyze_delete_request(message: str, items: list[dict], now_dt: datetime) -
                 exact_matches.append((exact_stem_hits + fuzzy_best, it))
                 continue
         elif target_dt:
-            # Sadece tarih söylendiyse (ör. "yarınki planları sil")
+            # Date-only deletion scope
             if date_diff == 0:
                 exact_matches.append((1.0, it))
                 continue
 
-        # Kesin eşleşme değilse: en yakın aday skoru
+        # Fallback near-candidate scoring
         cand_score = 0.0
         reason = ""
         if has_strong_text and date_diff is not None and date_diff > 0:
@@ -566,7 +568,7 @@ def _analyze_delete_request(message: str, items: list[dict], now_dt: datetime) -
 
 
 def _build_delete_not_found_reply(delete_info: dict, user_name: str = "") -> str:
-    """Silinmek istenen kayıt bulunamadığında net ve yakın aday öneren Türkçe yanıt üretir."""
+    """Format a fallback response listing closest matches when a delete target is missing."""
     greet = f"{user_name}, " if user_name else ""
     target_date = delete_info.get("targetDate") or ""
     date_label = ""
@@ -595,7 +597,7 @@ def _build_delete_not_found_reply(delete_info: dict, user_name: str = "") -> str
 
 
 def _next_upcoming_slot(now_dt: datetime) -> tuple[str, str]:
-    """Bugün için şimdiki saatten sonraki en yakın 30 dakikalık dilimi döndürür; geç saatse ertesi güne alır."""
+    """Return the next 30-minute slot today, or 10:00 tomorrow if past 23:00."""
     target = now_dt + timedelta(minutes=30)
     minute = 0 if target.minute < 30 else 30
     target = target.replace(minute=minute, second=0, microsecond=0)
@@ -622,7 +624,7 @@ def _is_daily_cache_fresh(
     now_time: str,
     user_settings: dict | None = None,
 ) -> bool:
-    """Önbelleğin zaman/saat ve kişisel AI talimatı açısından hâlâ geçerli olup olmadığını kontrol eder."""
+    """Verify daily AI cache freshness against TTL, elapsed events, and prompt signature."""
     if not isinstance(cached_data, dict):
         return False
     if user_settings is not None:
@@ -655,7 +657,7 @@ def _is_daily_cache_fresh(
 
 
 def sanitize_ai_actions(actions, today_str: str) -> list[dict]:
-    """Günlük AI, AI Plan ve AI Sohbet aksiyonlarını ortak şemaya normalize eder."""
+    """Normalize AI action payloads across daily, plan, and chat endpoints."""
     if not isinstance(actions, list):
         return []
     result = []
@@ -698,7 +700,7 @@ def sanitize_ai_actions(actions, today_str: str) -> list[dict]:
 
 
 def sanitize_vision_items(items, today_str: str) -> list[dict]:
-    """Vision AI çıktılarını temizler ve biletlerde kalkış saatini/tarihini kodla kilitler."""
+    """Sanitize Vision AI items and lock ticket dates/times to departure fields."""
     if not isinstance(items, list):
         return []
     cleaned = []
@@ -758,7 +760,7 @@ def _ics_escape(text: str) -> str:
 
 
 def build_ics_calendar(items: list[dict]) -> str:
-    """Tarihli Aurora kayıtlarından RFC 5545 uyumlu .ics takvim dosyası üretir."""
+    """Serialize scheduled items to an RFC 5545 iCalendar (.ics) string."""
     dtstamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     lines = [
         "BEGIN:VCALENDAR",
@@ -827,7 +829,7 @@ def _ics_unescape(text: str) -> str:
 
 
 def _parse_ics_dt(raw_val: str) -> tuple[str, str, datetime | None]:
-    """RFC 5545 DTSTART/DTEND değerini yerel (YYYY-MM-DD, HH:MM, datetime) üçlüsüne çevirir."""
+    """Parse RFC 5545 DTSTART/DTEND values into local (date, time, datetime)."""
     v = str(raw_val or "").strip()
     if not v:
         return "", "", None
@@ -854,10 +856,10 @@ def _parse_ics_dt(raw_val: str) -> tuple[str, str, datetime | None]:
 
 
 def parse_ics_calendar(ics_text: str) -> list[dict]:
-    """RFC 5545 .ics dosyasını Aurora kayıt listesine dönüştürür."""
+    """Parse an RFC 5545 .ics document into item dictionaries."""
     if not isinstance(ics_text, str) or "BEGIN:VEVENT" not in ics_text.upper():
         return []
-    # Satır katlamasını (CRLF + boşluk/tab) aç
+    # Unfold RFC 5545 line continuations
     unfolded = re.sub(r"\r?\n[ \t]", "", ics_text)
     raw_lines = unfolded.splitlines()
 
@@ -920,7 +922,7 @@ def parse_ics_calendar(ics_text: str) -> list[dict]:
 
 
 # ==========================================================================
-# AKILLI TAKVİM MOTORU (ÇAKIŞMA, TEKRAR, BOŞ ARALIK & OTO YERLEŞTİRME)
+# Schedule Engine (Conflicts, Duplicates, Free Windows & Auto-Slot)
 # ==========================================================================
 def _time_to_min(time_str: str) -> int | None:
     t = normalize_time_str(time_str)
@@ -946,7 +948,7 @@ def _title_similarity(a: str, b: str) -> float:
 
 
 def analyze_day_schedule(date_str: str, items: list[dict], user_settings: dict) -> dict:
-    """Seçili gün için saatlik blokları, çakışmaları, mükerrer kayıtları ve boş aralıkları hesaplar."""
+    """Analyze timed blocks, overlaps, duplicates, role busy periods, and free windows for a day."""
     d_norm = normalize_date_str(date_str) or datetime.now().strftime("%Y-%m-%d")
     day_items = [it for it in items if it.get("date") == d_norm]
 
@@ -1013,7 +1015,7 @@ def analyze_day_schedule(date_str: str, items: list[dict], user_settings: dict) 
                         "overlapEnd": _min_to_time(min(a["endMin"], b["endMin"])),
                     })
 
-    # Rol bazlı meşguliyet (sınav / vardiya / planlı izin)
+    # Role-derived busy periods (exams, shifts, leaves)
     role = user_settings.get("role", "student")
     role_cfg = user_settings.get("roleConfig") if isinstance(user_settings.get("roleConfig"), dict) else {}
     exam_busy = []
@@ -1048,15 +1050,14 @@ def analyze_day_schedule(date_str: str, items: list[dict], user_settings: dict) 
             if s and s <= d_norm <= e:
                 leave_busy.append({"title": str(lv.get("title") or "Planlı İzin").strip()})
 
-    # 08:00 - 22:00 arası boş aralıklar (15 dk esneklikle)
-    day_start = 8 * 60
-    day_end = 22 * 60
+    # Compute free windows across the full 24h day (00:00 - 24:00) with 15-min grid snapping
+    day_start = 0
+    day_end = 24 * 60
     now_dt = datetime.now()
     if d_norm == now_dt.strftime("%Y-%m-%d"):
         cur_m = now_dt.hour * 60 + now_dt.minute + 15
-        # 15 dakikalık ızgaraya yuvarla
         cur_m = ((cur_m + 14) // 15) * 15
-        day_start = max(day_start, cur_m)
+        day_start = min(day_end, max(day_start, cur_m))
 
     busy_intervals = sorted(
         [(b["startMin"], b["endMin"]) for b in active_blocks],
@@ -1100,7 +1101,7 @@ def analyze_day_schedule(date_str: str, items: list[dict], user_settings: dict) 
                 "hasPrevBlock": prev_was_event,
             })
 
-    # Seçili güne özel net Günlük Akış özeti (sınav, vardiya, izin ve tüm gün kayıtları dahil)
+    # Build day-specific summary factoring in exams, shifts, leaves, and all-day items
     total_free_min = sum(fs["durationMin"] for fs in free_slots)
     free_hours_txt = f"{total_free_min // 60} sa" + (f" {total_free_min % 60} dk" if total_free_min % 60 else "")
     active_all_day = [it for it in all_day_items if not it.get("completed")]
@@ -1173,7 +1174,7 @@ def find_best_free_slot(
     priority: int = 0,
     exclude_id: str = "",
 ) -> dict:
-    """Mevcut planlar, 15 dk nefes payı ve önceliğe göre en uygun boş zaman dilimini hesaplar."""
+    """Score free windows over the next 4 days to select the optimal slot."""
     dur = normalize_duration_min(duration_min, default=60)
     today_dt = datetime.now()
     today_str = today_dt.strftime("%Y-%m-%d")
@@ -1191,57 +1192,65 @@ def find_best_free_slot(
     for day_offset in range(4):
         cand_date = (base_dt + timedelta(days=day_offset)).strftime("%Y-%m-%d")
         analysis = analyze_day_schedule(cand_date, filtered_items, user_settings)
-        # 15 dk nefes paylı başlangıç önerileri
+        
         day_load = len([b for b in analysis["blocks"] if not b["completed"]])
         has_exam = bool(analysis["examBusy"])
 
         for slot in analysis["freeSlots"]:
             s_min = slot["startMin"]
             e_min = slot["endMin"]
-            has_prev = bool(slot.get("hasPrevBlock", False))
-            # Yalnızca gerçekten bir önceki etkinliğin hemen ardındaysa 15 dk nefes payı bırak
-            adj_start = s_min + 15 if (has_prev and e_min - (s_min + 15) >= dur) else s_min
-            adj_start = ((adj_start + 14) // 15) * 15
-            if adj_start + dur > e_min:
-                adj_start = s_min
-            if adj_start + dur > e_min:
+            if e_min - s_min < dur:
                 continue
+            has_prev = bool(slot.get("hasPrevBlock", False))
+            # Apply 15-min breathing buffer only immediately after an existing block
+            earliest = s_min + 15 if (has_prev and e_min - (s_min + 15) >= dur) else s_min
+            earliest = ((earliest + 14) // 15) * 15
+            if earliest + dur > e_min:
+                earliest = s_min
 
-            # Skor hesaplama: aynı gün + dengeli yoğunluk + tercih edilen saat dilimi
-            score = 100.0 - (day_offset * 18.0) - (day_load * 4.0)
-            if has_exam:
-                score -= 45.0
-            hour = adj_start // 60
-            if 9 <= hour <= 12:
-                score += 12.0 if (priority >= 2 or prefers_morning) else 6.0
-            elif 14 <= hour <= 17:
-                score += 9.0
-            elif 18 <= hour <= 20:
-                score += 10.0 if prefers_evening else 2.0
-            else:
-                score -= 6.0
+            # Evaluate earliest valid start plus waking-hour anchors inside wide 24h windows
+            start_options = [earliest]
+            for anchor in (9 * 60, 14 * 60, 19 * 60):
+                if anchor > earliest and anchor + dur <= e_min:
+                    start_options.append(anchor)
 
-            reason_parts = []
-            if day_offset == 0:
-                reason_parts.append("Çakışmasız ilk uygun saat")
-            else:
-                dt_c = datetime.strptime(cand_date, "%Y-%m-%d")
-                reason_parts.append(f"{dt_c.day} {TR_MONTHS_DISPLAY[dt_c.month]} en ferah aralık")
-            if has_exam:
-                reason_parts.append("sınav günü")
-            elif 9 <= hour <= 12 and (priority >= 2 or prefers_morning):
-                reason_parts.append("odak saatleri")
-            elif has_prev and adj_start > s_min:
-                reason_parts.append("önceki kayıttan 15 dk sonra")
+            for adj_start in start_options:
+                score = 100.0 - (day_offset * 18.0) - (day_load * 4.0)
+                if has_exam:
+                    score -= 45.0
+                hour = adj_start // 60
+                if 9 <= hour <= 12:
+                    score += 12.0 if (priority >= 2 or prefers_morning) else 6.0
+                elif 14 <= hour <= 17:
+                    score += 9.0
+                elif 18 <= hour <= 20:
+                    score += 10.0 if prefers_evening else 2.0
+                elif hour < 8 or hour >= 22:
+                    score -= 48.0
+                else:
+                    score -= 6.0
 
-            candidates.append({
-                "score": round(score, 1),
-                "date": cand_date,
-                "time": _min_to_time(adj_start),
-                "endTime": _min_to_time(adj_start + dur),
-                "durationMin": dur,
-                "reason": " • ".join(reason_parts),
-            })
+                reason_parts = []
+                if day_offset == 0:
+                    reason_parts.append("Çakışmasız ilk uygun saat")
+                else:
+                    dt_c = datetime.strptime(cand_date, "%Y-%m-%d")
+                    reason_parts.append(f"{dt_c.day} {TR_MONTHS_DISPLAY[dt_c.month]} en ferah aralık")
+                if has_exam:
+                    reason_parts.append("sınav günü")
+                elif 9 <= hour <= 12 and (priority >= 2 or prefers_morning):
+                    reason_parts.append("odak saatleri")
+                elif has_prev and adj_start == earliest and adj_start > s_min:
+                    reason_parts.append("önceki kayıttan 15 dk sonra")
+
+                candidates.append({
+                    "score": round(score, 1),
+                    "date": cand_date,
+                    "time": _min_to_time(adj_start),
+                    "endTime": _min_to_time(adj_start + dur),
+                    "durationMin": dur,
+                    "reason": " • ".join(reason_parts),
+                })
 
     candidates.sort(key=lambda c: (-c["score"], c["date"], c["time"]))
     if not candidates:
@@ -1266,7 +1275,7 @@ def find_best_free_slot(
 
 
 def suggest_conflict_resolutions(date_str: str, items: list[dict], user_settings: dict) -> dict:
-    """Seçili gündeki çakışan etkinlikler için otomatik kaydırma önerileri üretir."""
+    """Generate non-overlapping rescheduling proposals for conflicting items."""
     d_norm = normalize_date_str(date_str) or datetime.now().strftime("%Y-%m-%d")
     analysis = analyze_day_schedule(d_norm, items, user_settings)
     if not analysis["conflicts"]:
@@ -1282,7 +1291,7 @@ def suggest_conflict_resolutions(date_str: str, items: list[dict], user_settings
         b = by_id.get(c["bId"])
         if not a or not b:
             continue
-        # Daha düşük öncelikli (eşitse daha geç başlayan) kaydı taşı
+        # Move lower-priority (or later-starting) item
         pa = normalize_priority(a.get("priority", 0))
         pb = normalize_priority(b.get("priority", 0))
         mover = b if pa >= pb else a
@@ -1355,7 +1364,7 @@ def get_export_ics_bytes() -> bytes:
 
 
 def create_sqlite_backup(max_keep: int = 7) -> Path | None:
-    """planner.db için günlük yedek oluşturur ve son N yedeği saklar."""
+    """Create a hot SQLite backup and retain the latest max_keep files."""
     if not DB_PATH.exists():
         return None
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
@@ -1376,7 +1385,7 @@ def create_sqlite_backup(max_keep: int = 7) -> Path | None:
 
 
 # ==========================================================================
-# AURORA KASA (OBSIDIAN UYUMLU MARKDOWN VERİ YÖNETİMİ & AKILLI ÇEKMECE)
+# Obsidian-Compatible Markdown Vault & Smart Drawer
 # ==========================================================================
 PLATFORM_PATTERNS = [
     ("instagram.com", "Instagram", "instagram"),
@@ -1422,7 +1431,7 @@ HASHTAG_RE = re.compile(r"#([\wçğıöşüÇĞİÖŞÜ-]+)", re.UNICODE)
 
 
 def _atomic_write_text(path: Path, text: str) -> None:
-    """Dosyayı geçici dosyaya yazıp atomik olarak değiştirir (ani kapanmada veri bozulmasını önler)."""
+    """Write text atomically via a temporary file and os.replace."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
@@ -1448,7 +1457,7 @@ class _DATA_BLOB(ctypes.Structure):
 
 
 def _dpapi_protect(plain_text: str) -> str:
-    """Windows DPAPI ile mevcut Windows oturumuna özel şifreleme (şifre sormaz, başka cihazda çözülmez)."""
+    """Encrypt secrets with Windows DPAPI scoped to the current user session."""
     val = str(plain_text or "")
     if not val:
         return ""
@@ -1482,7 +1491,7 @@ def _dpapi_protect(plain_text: str) -> str:
 
 
 def _dpapi_unprotect(stored_val: str) -> str:
-    """DPAPI ile şifrelenmiş değeri çözer; düz metin eski kayıtlarla geriye dönük uyumludur."""
+    """Decrypt DPAPI-protected values with backwards compatibility for legacy plaintext."""
     s = str(stored_val or "").strip()
     if not s:
         return ""
@@ -1540,7 +1549,7 @@ def invalidate_reminder_cache() -> None:
 
 
 def get_today_pending_timed_items() -> list[dict]:
-    """Hatırlatma döngüsü için bugünün saatli aktif kayıtlarını bellek önbelleğinden sunar."""
+    """Return cached active timed items for today for the background reminder loop."""
     today_str = datetime.now().strftime("%Y-%m-%d")
     with _REMINDER_CACHE_LOCK:
         if _REMINDER_CACHE["date"] == today_str and _REMINDER_CACHE["items"] is not None:
@@ -1570,7 +1579,7 @@ def _safe_filename(name: str, max_len: int = 68) -> str:
 
 
 def ensure_vault_structure(force: bool = False) -> None:
-    """Obsidian ile doğrudan açılabilen AuroraKasa klasör yapısını oluşturur."""
+    """Initialize the Obsidian-compatible AuroraKasa directory layout."""
     global _VAULT_INITIALIZED
     if _VAULT_INITIALIZED and not force and VAULT_META_DIR.exists():
         return
@@ -1586,7 +1595,7 @@ def ensure_vault_structure(force: bool = False) -> None:
         ):
             d.mkdir(parents=True, exist_ok=True)
 
-        # Eski scratchpad.txt varsa AuroraKasa/Karalama.md içine taşı
+        # Migrate legacy scratchpad.txt into the vault
         legacy_scratch = DATA_DIR / "scratchpad.txt"
         if legacy_scratch.exists() and not SCRATCHPAD_VAULT_FILE.exists():
             try:
@@ -1676,7 +1685,7 @@ def _find_vault_file_by_id(item_id: str) -> Path | None:
 
 
 def sync_item_to_vault(item: dict) -> Path | None:
-    """Tek bir Aurora kaydını AuroraKasa altında temiz bir .md dosyasına atomik olarak yazar."""
+    """Persist a single item as a Markdown file with YAML frontmatter in the vault."""
     try:
         ensure_vault_structure()
         with _VAULT_LOCK:
@@ -1792,7 +1801,7 @@ def _iso_to_timestamp(iso_str: str) -> float:
 
 
 def sync_vault_with_db() -> dict:
-    """SQLite <-> AuroraKasa (.md) iki yönlü güvenli eşitleme (asla veri silmez)."""
+    """Non-destructive bidirectional sync between SQLite items and vault Markdown files."""
     ensure_vault_structure()
     exported = 0
     imported = 0
@@ -1900,7 +1909,7 @@ def sync_vault_with_db() -> dict:
     }
 
 
-# --- Çekmece (Link / Görsel / Metin — Hızlı Önbellekli, Etiketsiz, Yerel Tarih/Saat) ---
+# Drawer storage (links, images, text snippets)
 def _normalize_drawer_item(raw: dict) -> dict:
     it = dict(raw) if isinstance(raw, dict) else {}
     created_at = str(it.get("createdAt") or "").strip()
@@ -1978,7 +1987,7 @@ def save_drawer_items(items: list[dict]) -> None:
 
 
 def export_drawer_markdown(items: list[dict]) -> None:
-    """Çekmece kayıtlarını Obsidian'da okunabilir Linkler.md, Gorseller.md ve Metinler.md olarak dışa aktarır."""
+    """Export drawer entries to Markdown indexes inside the vault."""
     ensure_vault_structure()
     sections = {
         "link": ("Linkler.md", "# Çekmece — Kaydedilen Linkler"),
@@ -2041,10 +2050,53 @@ def _detect_platform(url: str) -> tuple[str, str, str]:
     return host or "web", host or "Web", re.sub(r"[^a-z0-9]", "", base)[:14] or "link"
 
 
+def _is_safe_public_http_url(url: str) -> bool:
+    """Validate HTTP(S) URL and block loopback, RFC1918, link-local, and non-global IPs (SSRF guard)."""
+    try:
+        p = urlparse(str(url or "").strip())
+        if p.scheme not in ("http", "https") or not p.hostname:
+            return False
+        host = p.hostname.lower().strip(".")
+        if host in ("localhost", "ip6-localhost", "ip6-loopback") or host.endswith(".local"):
+            return False
+        infos = socket.getaddrinfo(host, p.port or (443 if p.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
+        if not infos:
+            return False
+        for info in infos:
+            ip_obj = ipaddress.ip_address(info[4][0])
+            if (
+                ip_obj.is_private
+                or ip_obj.is_loopback
+                or ip_obj.is_link_local
+                or ip_obj.is_multicast
+                or ip_obj.is_reserved
+                or ip_obj.is_unspecified
+            ):
+                return False
+        return True
+    except Exception:
+        return False
+
+
+class _SafePublicRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _is_safe_public_http_url(newurl):
+            raise urllib.error.URLError("Blocked redirect to non-public address")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_SAFE_URL_OPENER = urllib.request.build_opener(_SafePublicRedirectHandler)
+
+
 def _fetch_url_title_async(item_id: str, url: str) -> None:
-    """Arka planda linkin sayfa başlığını (og:title / <title>) çekip çekmece kaydını zenginleştirir."""
+    """Fetch remote og:title or <title> asynchronously for public HTTP(S) links."""
+    if not _is_safe_public_http_url(url):
+        return
+
     def worker():
         try:
+            if not _is_safe_public_http_url(url):
+                return
             req = urllib.request.Request(
                 url,
                 headers={
@@ -2052,7 +2104,7 @@ def _fetch_url_title_async(item_id: str, url: str) -> None:
                     "Accept": "text/html,application/xhtml+xml",
                 },
             )
-            with urllib.request.urlopen(req, timeout=3.0) as resp:
+            with _SAFE_URL_OPENER.open(req, timeout=3.0) as resp:
                 ctype = (resp.headers.get("Content-Type") or "").lower()
                 if "text/html" not in ctype and "xhtml" not in ctype:
                     return
@@ -2086,7 +2138,7 @@ def _fetch_url_title_async(item_id: str, url: str) -> None:
 
 
 def add_drawer_item(payload: dict) -> dict:
-    """Yapıştırılan içeriği otomatik olarak Link / Görsel / Metin şeklinde sınıflandırır ve kaydeder."""
+    """Classify and persist a drawer item as image, link, or text."""
     ensure_vault_structure()
     now = datetime.now().astimezone()
     created_date = normalize_date_str(payload.get("createdDate")) or now.strftime("%Y-%m-%d")
@@ -2099,20 +2151,32 @@ def add_drawer_item(payload: dict) -> dict:
     explicit_note = str(payload.get("note") or "").strip()
     explicit_title = str(payload.get("title") or "").strip()
 
-    # 1. GÖRSEL SINIFLANDIRMA
     if image_data_url.startswith("data:image/"):
         header, _, b64_part = image_data_url.partition(",")
-        ext = "png"
-        if "jpeg" in header or "jpg" in header:
+        if not b64_part or len(b64_part) > 16_500_000:
+            raise ValueError("Görsel boyutu 12 MB sınırını aşıyor.")
+        try:
+            img_bytes = base64.b64decode(b64_part, validate=True)
+        except Exception as exc:
+            raise ValueError("Geçersiz görsel verisi.") from exc
+        if len(img_bytes) > 12 * 1024 * 1024:
+            raise ValueError("Görsel boyutu 12 MB sınırını aşıyor.")
+        if img_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+            ext = "png"
+        elif img_bytes.startswith(b"\xff\xd8\xff"):
             ext = "jpg"
-        elif "webp" in header:
+        elif img_bytes.startswith(b"RIFF") and img_bytes[8:12] == b"WEBP":
             ext = "webp"
-        elif "gif" in header:
+        elif img_bytes.startswith((b"GIF87a", b"GIF89a")):
             ext = "gif"
-        img_bytes = base64.b64decode(b64_part)
+        else:
+            raise ValueError("Desteklenmeyen görsel biçimi (PNG, JPEG, WebP veya GIF olmalı).")
         stamp = now.strftime("%Y-%m-%d_%H%M%S")
         img_name = f"gorsel_{stamp}_{item_id[-4:]}.{ext}"
-        (VAULT_IMAGES_DIR / img_name).write_bytes(img_bytes)
+        target_img = VAULT_IMAGES_DIR / img_name
+        tmp_img = target_img.with_suffix(f".{ext}.tmp")
+        tmp_img.write_bytes(img_bytes)
+        os.replace(tmp_img, target_img)
 
         title = explicit_title or (raw_text[:72] if raw_text else f"Görsel ({created_time})")
         item = {
@@ -2135,7 +2199,7 @@ def add_drawer_item(payload: dict) -> dict:
             save_drawer_items(items)
         return item
 
-    # 2. LİNK SINIFLANDIRMA
+    # Link classification
     url_match = URL_EXTRACT_RE.search(raw_text)
     if url_match:
         raw_url = url_match.group(1).rstrip(".,);!?'\"")
@@ -2180,7 +2244,7 @@ def add_drawer_item(payload: dict) -> dict:
             _fetch_url_title_async(item_id, url)
         return item
 
-    # 3. METİN SINIFLANDIRMA
+    # Text classification
     first_line = raw_text.splitlines()[0].strip() if raw_text else "Metin Kaydı"
     title = explicit_title or first_line[:76]
     item = {
@@ -2254,7 +2318,7 @@ def delete_drawer_item(item_id: str) -> bool:
         return True
 
 
-# --- Gizli Anahtarlar & Eski Veritabanını AuroraKasa'ya Taşıma ---
+# Vault secrets & legacy DB migration
 def load_vault_secrets() -> dict:
     with _VAULT_LOCK:
         if not SECRETS_FILE.exists():
@@ -2271,7 +2335,7 @@ def load_vault_secrets() -> dict:
         if raw_key.startswith("dpapi:"):
             out["nvidiaApiKey"] = _dpapi_unprotect(raw_key)
         elif raw_key and sys.platform == "win32":
-            # Eski düz metin anahtarı sessizce DPAPI şifreli hâle yükselt
+            # Transparently upgrade legacy plaintext API key to DPAPI
             out["nvidiaApiKey"] = raw_key
             try:
                 migrated = dict(raw)
@@ -2299,7 +2363,7 @@ def save_vault_secrets(updates: dict) -> None:
 
 
 def migrate_legacy_root_data_to_vault() -> None:
-    """Kök klasördeki eski planner.db ve yedekleri tek seferde AuroraKasa/.aurora/ içine taşır."""
+    """Move legacy root planner.db and backup files into AuroraKasa/.aurora."""
     with _VAULT_LOCK:
         VAULT_META_DIR.mkdir(parents=True, exist_ok=True)
         legacy_db = DATA_DIR / "planner.db"
@@ -2423,7 +2487,7 @@ def init_db() -> None:
                 (key, val_str),
             )
 
-        # Eski SQLite içinde kayıtlı API anahtarı varsa AuroraKasa/.aurora/secrets.json'a taşı ve DB'den sil
+        # Migrate any API key stored in SQLite settings to DPAPI-protected secrets.json
         row_key = conn.execute("SELECT value FROM settings WHERE key = 'nvidiaApiKey'").fetchone()
         if row_key and (row_key["value"] or "").strip():
             existing_secrets = load_vault_secrets()
@@ -2599,7 +2663,7 @@ def sanitize_item(data: dict | None, item_id: str | None = None) -> dict:
 
 
 def _extract_json_from_model_output(raw: str) -> dict:
-    """Model çıktısından JSON nesnesini güvenle çıkarır."""
+    """Extract the first valid JSON object from raw LLM output."""
     if not raw:
         return {}
     cleaned = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL | re.IGNORECASE)
@@ -2653,16 +2717,11 @@ def _extract_choice_text(parsed: dict) -> str:
 
 
 class RateLimitError(Exception):
-    """NVIDIA API hız sınırı (429 / yerel koruma) aşıldığında fırlatılır."""
+    """Raised when NVIDIA API rate limits or local cooldowns prevent a request."""
 
 
 class NvidiaRateLimiter:
-    """
-    Sadece soğuma (cooldown) + eşzamanlılık tabanlı sessiz 429 koruması (yapay kota yok):
-    - En fazla 2 paralel çağrı
-    - Arka plan istekleri arasında kısa soğuma süresi (4 sn)
-    - NVIDIA HTTP 429 / 503 döndürürse Retry-After ile otomatik bekleme
-    """
+    """Concurrency and cooldown guard for NVIDIA API calls (max 2 concurrent, 429 backoff)."""
 
     def __init__(self, max_concurrent: int = 2) -> None:
         self._lock = threading.Lock()
@@ -2761,7 +2820,7 @@ def _nvidia_request(api_key: str, payload: dict, timeout: int = 60, priority: st
 
 
 def _get_personal_ai_rules(user_settings: dict | None = None) -> tuple[str, str]:
-    """Kullanıcının seçtiği ton açıklamasını ve özel kişisel talimatını döndürür (yalnızca masaüstü)."""
+    """Return the active tone instruction and custom user prompt (desktop mode only)."""
     if not DESKTOP_MODE:
         return "", ""
     st = user_settings or {}
@@ -2777,7 +2836,7 @@ def _get_personal_ai_rules(user_settings: dict | None = None) -> tuple[str, str]
 
 
 def build_personal_ai_prefix(user_settings: dict | None = None) -> str:
-    """Kullanıcının AI Kişiselleştirme sekmesinde yazdığı talimatları sistem isteminin başına ekler."""
+    """Build the leading personalization block for system prompts."""
     tone_note, instr = _get_personal_ai_rules(user_settings)
     parts = []
     if tone_note:
@@ -2790,7 +2849,7 @@ def build_personal_ai_prefix(user_settings: dict | None = None) -> str:
 
 
 def build_personal_ai_enforcement(user_settings: dict | None = None) -> str:
-    """Modelin dikkat penceresinin sonunda (recency) kullanıcı talimatını kesin olarak hatırlatır."""
+    """Build the trailing personalization reminder for recency adherence."""
     tone_note, instr = _get_personal_ai_rules(user_settings)
     if not tone_note and not instr:
         return ""
@@ -2843,7 +2902,7 @@ _LOCAL_KEYWORD_RULES = [
 
 
 def local_enrich_item(item: dict) -> dict:
-    """API anahtarı olmadan (ezber/yerel kurallarla) eksik kısa başlık, etiket ve temel öncelik üretir."""
+    """Populate missing shortLabel, tags, and priority using local keyword heuristics."""
     out = dict(item)
     blob = _tr_fold(f"{out.get('title') or ''} {out.get('content') or ''}")
     matched_label = ""
@@ -2872,7 +2931,7 @@ def local_enrich_item(item: dict) -> dict:
 
 
 def build_local_ambient_insights(items: list[dict], user_settings: dict, drawer_items: list[dict] | None = None) -> dict:
-    """API anahtarı yokken veya hız sınırı aktifken her sekme için yerel akıllı özet üretir."""
+    """Generate deterministic local insights for each tab when AI is unavailable."""
     now = datetime.now()
     today_str = now.strftime("%Y-%m-%d")
     now_time = now.strftime("%H:%M")
@@ -2885,7 +2944,7 @@ def build_local_ambient_insights(items: list[dict], user_settings: dict, drawer_
     unscheduled_notes = [it for it in active if not it.get("date")]
     critical_items = [it for it in active if normalize_priority(it.get("priority", 0)) == 3]
 
-    # Takvim: en yoğun gün & saat çakışması tespiti
+    # Calendar summary: detect conflicts, upcoming exams, and busiest day
     day_counts: dict[str, int] = {}
     slot_counts: dict[tuple[str, str], list[str]] = {}
     for it in week_items:
@@ -2928,7 +2987,7 @@ def build_local_ambient_insights(items: list[dict], user_settings: dict, drawer_
     else:
         cal_text = "Önümüzdeki 7 gün oldukça ferah; haftalık hedeflerini rahatça yerleştirebilirsin."
 
-    # Notlar özeti
+    # Notes summary
     if overdue:
         notes_text = f"Tarihi geçen {len(overdue)} tamamlanmamış kayıt var. Önce bunları gözden geçirip güncelleyebilirsin."
     elif len(unscheduled_notes) >= 4:
@@ -2938,7 +2997,7 @@ def build_local_ambient_insights(items: list[dict], user_settings: dict, drawer_
     else:
         notes_text = "Notların düzenli görünüyor; yeni not eklerken tarih yazarsan otomatik Takvim'e işlenir."
 
-    # Tatil özeti
+    # Holidays summary
     role = user_settings.get("role", "student")
     role_cfg = user_settings.get("roleConfig") if isinstance(user_settings.get("roleConfig"), dict) else {}
     exams = [ex for ex in (role_cfg.get("exams") or []) if isinstance(ex, dict) and (ex.get("startDate") or ex.get("date", "")) >= today_str]
@@ -2951,7 +3010,7 @@ def build_local_ambient_insights(items: list[dict], user_settings: dict, drawer_
     else:
         hol_text = "Esnek çalışma ritminde tatil dönemlerini önceden işaretleyip dinlenme blokları ayırabilirsin."
 
-    # Ana sayfa özeti
+    # Home summary
     if today_items:
         home_text = f"Bugün {len(today_items)} aktif planın var; sıradaki odak: {today_items[0]['title']}."
     elif overdue:
@@ -2972,7 +3031,7 @@ def build_local_ambient_insights(items: list[dict], user_settings: dict, drawer_
 
 
 def _strip_leading_clock_from_day_insight(text: str) -> str:
-    """AI'nın kazara eklediği 'Bugün 19:41,' veya 'Saat 19:41,' ön ekini temizler; canlı saat istemciden eklenir."""
+    """Strip any model-generated leading clock prefix so the client renders a live timestamp."""
     s = str(text or "").strip()
     if not s:
         return ""
@@ -2984,7 +3043,7 @@ def _strip_leading_clock_from_day_insight(text: str) -> str:
     ).strip()
     s = re.sub(r"^(?:bugün|bugun)\s*[,;:\-–—]\s*", "", s, flags=re.IGNORECASE).strip()
     if len(s) > 1 and s[0].isupper() and not s[:2].isupper() and not s.startswith(("'", '"')):
-        # Türkçe büyük İ/I dönüşümüne dikkat ederek cümle devamını küçük harfle başlat
+        # Lowercase initial character using Turkish casing rules for inline continuation
         first = "i" if s[0] == "İ" else ("ı" if s[0] == "I" else s[0].lower())
         s = first + s[1:]
     return s
@@ -3040,7 +3099,7 @@ def _save_ambient_cache_to_db(sig: str, ts: float, data: dict) -> None:
 
 
 def get_ambient_insights(force: bool = False, priority: str = "background") -> dict:
-    """Tüm sekmeler için tek seferde toplu ortam AI değerlendirmesi üretir; SQLite + tek uçuş kilidiyle tutarlı çalışır."""
+    """Compute batched ambient insights with SQLite persistence and single-flight locking."""
     global _AMBIENT_INFLIGHT
     now_dt = datetime.now()
     today_str = now_dt.strftime("%Y-%m-%d")
@@ -3083,7 +3142,7 @@ def get_ambient_insights(force: bool = False, priority: str = "background") -> d
     now_wall = time.time()
 
     with _AMBIENT_INFLIGHT_COND:
-        # Uygulama yeni açıldıysa RAM önbelleğini SQLite'taki kalıcı AI önbelleğiyle doldur
+        # Hydrate in-memory cache from SQLite on cold boot
         if not _AMBIENT_CACHE.get("data"):
             db_cached = _load_ambient_cache_from_db()
             if db_cached:
@@ -3091,7 +3150,7 @@ def get_ambient_insights(force: bool = False, priority: str = "background") -> d
                 _AMBIENT_CACHE["ts"] = db_cached["ts"]
                 _AMBIENT_CACHE["data"] = db_cached["data"]
 
-        # Başka bir thread (ör. prewarm_ai_systems) zaten NVIDIA çağrısı yapıyorsa çifte istek atma, bitmesini bekle
+        # Wait on single-flight condition to avoid duplicate concurrent NVIDIA calls
         if _AMBIENT_INFLIGHT and not force:
             _AMBIENT_INFLIGHT_COND.wait(timeout=40.0)
             now_wall = time.time()
@@ -3211,10 +3270,7 @@ def get_ambient_insights(force: bool = False, priority: str = "background") -> d
         }
 
 def run_silent_ai_organize(force: bool = False) -> dict:
-    """
-    Arka planda sessizce eksik kısa başlık (shortLabel) / etiket / öncelik iyileştirmesi yapar.
-    API anahtarı yoksa yerel kurallarla, doğrulanmış anahtar varsa tek toplu istek (batch) ile çalışır.
-    """
+    """Silently backfill missing short labels, tags, and priorities in batches."""
     global _LAST_ENRICH_TS
     with _ENRICH_LOCK:
         now_m = time.monotonic()
@@ -3287,7 +3343,7 @@ def run_silent_ai_organize(force: bool = False) -> dict:
         except Exception:
             pass
 
-    # Yerel (anahtarsız veya hız sınırı fallback) düzenleme
+    # Local heuristic fallback when AI is unavailable or rate-limited
     with get_conn() as conn:
         for orig in candidates:
             enriched = local_enrich_item(orig)
@@ -3323,13 +3379,13 @@ def _schedule_debounced_organize() -> None:
 
 
 def prewarm_ai_systems() -> None:
-    """Uygulama açılırken arka planda AI sistemlerini tek istekle ısıtır ve doğrular."""
+    """Prewarm ambient insights and silent organizer in a background thread on startup."""
     def _worker():
         try:
             user_settings = get_user_settings_from_db()
             api_key, _ = get_nvidia_credentials(user_settings)
             if api_key:
-                # get_ambient_insights başarılı olursa anahtarı otomatik doğrular (ekstra test çağrısı gerektirmez)
+                # Ambient call also verifies the API key without an extra test request
                 res = get_ambient_insights(force=False, priority="background")
                 if res.get("mode") == "ai" and user_settings.get("aiAutoOrganize", True):
                     time.sleep(4.2)
@@ -3343,7 +3399,7 @@ def prewarm_ai_systems() -> None:
 
 
 # ==========================================================================
-# KALICI AI SOHBET GEÇMİŞİ (SQLite chat_sessions & chat_messages)
+# Persistent AI Chat Sessions (SQLite)
 # ==========================================================================
 def list_chat_sessions(limit: int = 50) -> list[dict]:
     with get_conn() as conn:
@@ -3693,6 +3749,13 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Permissions-Policy", "camera=(), geolocation=(), payment=(), usb=()")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; "
+            "object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+        )
         super().end_headers()
 
     def _is_valid_local_host(self) -> bool:
@@ -3825,17 +3888,29 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             return
         if path.startswith("/api/"):
             return self._send_json(404, {"error": "Endpoint bulunamadı"})
-        path_parts = [p for p in Path(path).parts if p not in ("/", "\\")]
-        if any(p.startswith(".") for p in path_parts) or Path(path).suffix.lower() in BLOCKED_EXTENSIONS:
-            return self._send_json(403, {"error": "Bu dosyaya doğrudan erişim yasaktır"})
         if path in ("/", "/index.html"):
             is_desktop = bool(DESKTOP_MODE and self._is_desktop_client(parsed))
             return self._serve_index_html(is_desktop=is_desktop)
 
+        decoded_rel = unquote(path).lstrip("/")
+        path_parts = [p for p in Path(decoded_rel).parts if p not in ("/", "\\")]
+        ext = Path(decoded_rel).suffix.lower()
+        if (
+            not path_parts
+            or any(p.startswith(".") or p == ".." or p.lower() == "aurorakasa" for p in path_parts)
+            or ext not in STATIC_ALLOWED_EXTENSIONS
+        ):
+            return self._send_json(403, {"error": "Bu dosyaya doğrudan erişim yasaktır"})
+        try:
+            resolved_target = (BASE_DIR / decoded_rel).resolve()
+            resolved_target.relative_to(BASE_DIR.resolve())
+        except Exception:
+            return self._send_json(403, {"error": "Bu dosyaya doğrudan erişim yasaktır"})
+
         super().do_GET()
 
     def _is_desktop_client(self, parsed) -> bool:
-        """Yalnızca Aurora masaüstü penceresinden gelen yetkili oturumları doğrular."""
+        """Verify desktop session token from query string or HttpOnly cookie."""
         if not DESKTOP_TOKEN:
             return False
         qs = parse_qs(parsed.query)
@@ -3898,7 +3973,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                     ".aurora-ambient-bar:not(.is-ai) .aurora-ambient-pill{background:var(--secondary-soft);color:var(--secondary);}"
                     ".aurora-ambient-text{min-width:0;color:var(--text);}"
                     ".ai-model-readonly-pill{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 11px;border-radius:9px;background:var(--bg);border:1px solid var(--border);font-size:12px;color:var(--muted);}"
-                    ".ai-model-readonly-pill code{font-family:ui-monospace,Consolas,monospace;color:var(--text);font-size:11.5px;}"
+                    ".ai-model-readonly-pill code{font-family:ui-monospace,Consolas,monospace;color:var(--text);font-size:11.5px;user-select:text!important;-webkit-user-select:text!important;cursor:text!important;}"
                     ".ai-model-lock-badge{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:999px;background:var(--accent-soft);color:var(--accent);white-space:nowrap;}"
                     ".ai-key-info-banner{margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--border);border-left:3px solid var(--accent);font-size:12px;line-height:1.5;color:var(--muted);}"
                     ".ai-key-info-banner strong{color:var(--text);}"
@@ -4170,14 +4245,11 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
         self._send_json(200, get_full_state_dict())
 
     def _handle_export_json(self) -> None:
-        params = parse_qs(urlparse(self.path).query)
-        include_key = params.get("includeKey", ["0"])[0] == "1"
         today_str = datetime.now().strftime("%Y-%m-%d")
 
         with get_conn() as conn:
             user_settings = get_user_settings_from_db(conn)
-            if not include_key:
-                user_settings.pop("nvidiaApiKey", None)
+            user_settings.pop("nvidiaApiKey", None)
 
             item_rows = conn.execute(
                 "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60) AS duration_min "
@@ -4224,7 +4296,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                     )
 
             if isinstance(raw_items, list):
-                for raw in raw_items:
+                for raw in raw_items[:5000]:
                     if not isinstance(raw, dict):
                         continue
                     item = sanitize_item(raw)
@@ -4294,7 +4366,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 (_tr_fold(r["title"] or "").strip(), r["date"] or "", r["time"] or "")
                 for r in existing_rows
             }
-            for ev in parsed_events:
+            for ev in parsed_events[:5000]:
                 item = local_enrich_item(sanitize_item(ev))
                 key = (_tr_fold(item["title"]).strip(), item["date"], item["time"])
                 if key in existing_keys:
@@ -4787,7 +4859,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             ).fetchall()
             all_items = [row_to_item(r) for r in item_rows]
 
-        # Aktif (tamamlanmamış ve geçmiş olmayan) kayıtlar + tüm arama havuzu
+        # Active upcoming items vs full recent lookup pool
         items = [
             it for it in all_items
             if not it.get("completed") and (not it.get("date") or it["date"] >= today_str)
@@ -4818,7 +4890,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
         is_confirming_prev_delete = bool(prev_asked_confirm and is_affirmative)
         user_wants_delete = is_current_delete_req or is_confirming_prev_delete
 
-        # Silme isteği varsa DB'deki tüm ilgili kayıtları önceden deterministik olarak tara
+        # Pre-resolve delete requests deterministically against the database
         delete_info = None
         delete_check_ctx = None
         if is_current_delete_req:
@@ -4850,7 +4922,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 ],
             }
 
-        # LLM bağlamına aktif kayıtları (+ silme eşleşmesi/adayları tamamlanmışsa onları da) ekle
+        # Assemble LLM context including any completed delete candidates
         pending_ctx = []
         ctx_ids = set()
         for it in items[:24]:
@@ -4886,7 +4958,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             f"Senin adın Aurora; kullanıcının ({user_name or 'kullanıcı'}) sıcak, sağduyulu ve pratik kişisel asistanısın."
         )
 
-        # Sohbet geçmişinde uyku/gece uyarısı daha önce yapıldıysa veya konuşma zaten devam ediyorsa tekrar hatırlatma
+        # Avoid repeating late-night reminders across consecutive turns
         assistant_texts = " ".join(
             _tr_fold(t.get("content") or "") for t in recent_turns if t.get("role") == "assistant"
         )
@@ -4981,13 +5053,13 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                     user_wants_delete and any(k in label_low for k in ("sil", "kaldir"))
                 )
                 if is_delete:
-                    # Doğrudan silme isteğinde gerçek eşleşme yoksa uydurma/ilgisiz silme butonu üretme
+                    # Suppress hallucinated delete actions when no exact match exists
                     if is_current_delete_req and not is_confirming_prev_delete and not exact_match_ids:
                         continue
                     target = items_by_id.get(act.get("itemId", ""))
                     if not target:
                         target = find_matching_existing_item(act, all_items)
-                    # Eğer kesin eşleşmelerimiz varsa, alakasız bir itemId'ye izin verme
+                    # Reject out-of-scope item IDs when exact matches are known
                     if target and is_current_delete_req and not is_confirming_prev_delete and exact_match_ids:
                         if target["id"] not in exact_match_ids:
                             continue
@@ -5002,7 +5074,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                             act["label"] = f"{target['title']} ({target['date']})" if target.get("date") else target["title"]
                         final_actions.append(act)
                 else:
-                    # Kullanıcı silme istediğinde yanlışlıkla 'add' aksiyonu dönülmesini engelle
+                    # Block stray add actions during pure delete requests
                     if is_current_delete_req and not any(k in msg_folded for k in ("ekle", "olustur", "yerine", "degistir")):
                         continue
                     act["op"] = "add"
@@ -5015,7 +5087,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                         act["mode"] = "open"
                     final_actions.append(act)
 
-            # Güvenlik ağı 1: Kesin eşleşme YOKSA ve model yine de varmış gibi sorduysa / sahte buton vaat ettiyse düzelt
+            # Guard 1: enforce accurate not-found reply if model hallucinates a match
             if is_current_delete_req and not is_confirming_prev_delete and delete_info and not delete_info["exactMatches"]:
                 reply_folded = _tr_fold(reply)
                 acknowledges_missing = any(
@@ -5029,7 +5101,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 if (not acknowledges_missing) or falsely_promises_btn:
                     reply = _build_delete_not_found_reply(delete_info, user_name)
 
-            # Güvenlik ağı 2: Kesin eşleşme VARSA ama model delete butonu üretmeyi unuttuysa otomatik ekle
+            # Guard 2: inject deterministic delete actions if omitted by the model
             if is_current_delete_req and delete_info and delete_info["exactMatches"] and not any(a.get("op") == "delete" for a in final_actions):
                 for target in delete_info["exactMatches"]:
                     if target["id"] not in seen_delete_ids:
@@ -5044,7 +5116,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                             "label": f"{target['title']} ({target['date']})" if target.get("date") else target["title"],
                         })
 
-            # Güvenlik ağı 3: Kullanıcı bir önceki 'bu mu / kastettin?' sorusunu onayladıysa, önceki asistan mesajındaki kaydı silme butonu yap
+            # Guard 3: resolve confirmed candidate from the previous assistant turn
             if is_confirming_prev_delete and not any(a.get("op") == "delete" for a in final_actions):
                 for it in all_items:
                     title_folded = _tr_fold(it.get("title") or "").strip()
@@ -5068,7 +5140,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             return self._send_json(200, {
                 "fallback": True,
                 "errorReason": f"NVIDIA API hatası: {e}",
-                "reply": f"{fb['reply']} (Hata: {e})",
+                "reply": fb["reply"],
                 "actions": [],
             })
 
@@ -5135,7 +5207,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             summary = str(ai_res.get("summary") or "Plan oluşturuldu.").strip()
             actions = sanitize_ai_actions(ai_res.get("actions", []), today_str)
 
-            # Deterministik tarih kilidi: Model 'haftaya cuma' gibi ifadeleri bu haftaya çekerse düzelt
+            # Lock next-week relative dates against off-by-one-week model drift
             if detected_date and actions:
                 det_dt = datetime.strptime(detected_date, "%Y-%m-%d")
                 if len(actions) == 1:
@@ -5448,7 +5520,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
         self._send_json(200, res)
 
     def _handle_ai_polish(self) -> None:
-        """Not düzenleme veya Çekmece kaydını yapılandırılmış Takvim/Not kaydına dönüştürme."""
+        """Polish a note or convert a drawer item into a structured calendar/note record."""
         body = self._read_json_body()
         if body is None or not isinstance(body, dict):
             return self._send_json(400, {"error": "Geçersiz JSON gövdesi"})
@@ -5527,7 +5599,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             return self._send_json(200, {"ok": False, "error": f"Düzenleme başarısız: {e}"})
 
     def _handle_ai_optimize_prompt(self) -> None:
-        """Kullanıcının ham kişisel talimatını Prompt Engineering ilkeleriyle net, yapılı ve etkili hâle getirir."""
+        """Refine raw user instructions into concise, unambiguous system directives."""
         body = self._read_json_body()
         if body is None or not isinstance(body, dict):
             return self._send_json(400, {"error": "Geçersiz JSON gövdesi"})
@@ -5650,7 +5722,7 @@ def _pick_free_port(preferred: int = PORT) -> int:
 
 
 def start_embedded_server(preferred_port: int = PORT, desktop_mode: bool = True, wakeup_callback=None, desktop_token: str = "", wakeup_token: str = ""):
-    """Masaüstü uygulaması için yerel HTTP sunucusunu arka plan thread'inde başlatır."""
+    """Start the embedded local HTTP server on a background daemon thread."""
     global DESKTOP_MODE, DESKTOP_TOKEN, DESKTOP_WAKEUP_TOKEN, DESKTOP_WAKEUP_CALLBACK
     DESKTOP_MODE = desktop_mode
     DESKTOP_TOKEN = desktop_token

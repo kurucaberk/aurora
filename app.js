@@ -686,10 +686,12 @@ class DataStoreClass {
     clearTimeout(this._saveTimer);
     this._saveTimer = null;
     this._saveDirty = false;
+    // Desktop mode persists directly to SQLite and hydrates from __AURORA_PRELOAD__
+    if (IS_DESKTOP_APP() && this.apiEnabled) return;
     try {
       localStorage.setItem(this.key, JSON.stringify(this.state));
     } catch (e) {
-      console.error("appState kaydedilemedi:", e);
+      console.error("Failed to persist appState:", e);
     }
   }
 
@@ -969,7 +971,7 @@ const PerfManager = {
       return true;
     }
 
-    // GPU / Yazılım Render (SwiftShader, llvmpipe, Microsoft Basic Render Driver) tespiti
+    // Detect software WebGL renderers to enable lite performance mode
     try {
       const c = document.createElement("canvas");
       const gl = c.getContext("webgl", { failIfMajorPerformanceCaveat: false })
@@ -1156,7 +1158,7 @@ const Router = {
       window.location.hash = view;
     }
 
-    // Hedef sekme kirliyse (gizliyken güncellendiyse veya ilk kez açılıyorsa) şimdi çiz
+    // Flush deferred render for target view if marked dirty while hidden
     if (!isInitial) {
       ViewScheduler.flush(view);
       if (view === "home") ClockManager.render(true);
@@ -1255,12 +1257,30 @@ const renderPriorityBadge = (priority, { compact = false } = {}) => {
   return `<span class="${classNames[p]}" aria-label="Önem: ${labels[p]}"><span class="prio-dot" aria-hidden="true"></span>${labels[p]}</span>`;
 };
 
+const createPriorityBadgeNode = (priority, { compact = false } = {}) => {
+  const p = Number(priority) || 0;
+  if (p === 0) return null;
+  const labels = { 1: "Düşük", 2: "Orta", 3: "Kritik" };
+  const span = document.createElement("span");
+  span.className = `prio-badge prio-${p}${compact ? " is-dot-only" : ""}`;
+  span.setAttribute("aria-label", `Önem: ${labels[p]}`);
+  if (compact) {
+    span.title = `Önem: ${labels[p]}`;
+    return span;
+  }
+  const dot = document.createElement("span");
+  dot.className = "prio-dot";
+  dot.setAttribute("aria-hidden", "true");
+  span.append(dot, document.createTextNode(labels[p]));
+  return span;
+};
+
 const VoiceInput = {
   _activeRec: null,
   _activeBtn: null,
 
   isSupported() {
-    // WebView2 masaüstü ortamında tarayıcı ses servisi desteklenmediğinden yalnızca web tarayıcılarında aktiftir
+    // SpeechRecognition is unavailable in desktop WebView2; restrict to web browsers
     if (IS_DESKTOP_APP()) return false;
     return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
   },
@@ -1567,7 +1587,7 @@ const HomeView = {
       input?.focus();
     });
 
-    // Sesli giriş (Mikrofon) butonu
+    // Mount voice input trigger when browser SpeechRecognition is supported
     const qpSubmit = form?.querySelector('button[type="submit"]');
     if (qpSubmit && VoiceInput.isSupported() && !$("quickPlanVoiceBtn")) {
       const micBtn = document.createElement("button");
@@ -1677,7 +1697,7 @@ const HomeView = {
         }
       }
 
-      // Çoklu öğe (AI veya yerel bileşik cümle ayrıştırıcı)
+      // Local multi-clause splitter fallback
       if (!multiParsed && hasCompoundClause) {
         const parts = text
           .split(/(?:,\s*(?:bir\s+de|ayrıca|ayrica|bi\s+de)\s+|\s+(?:ayrıca|ayrica|bir\s+de|bi\s+de|ve\s+bir\s+de)\s+|\s*;\s*|\n+)/i)
@@ -1766,16 +1786,56 @@ const NotesView = {
   editingId: null,
   _dismissedDetectSig: "",
   _lastDetected: null,
+  _lastRenderSig: "",
+  _gridDelegated: false,
 
   init() {
     this.bindEditor();
     this.bindToolbar();
+    this.bindGridDelegation();
     if (Router.currentView === "notes") {
       ViewScheduler.dirty.notes = false;
       this.render();
     } else {
       ViewScheduler.dirty.notes = true;
+      // Pre-build the notes DOM during idle time so first tab switch is frame-drop free
+      const prewarm = () => {
+        if (ViewScheduler.dirty.notes && Router.currentView !== "notes") {
+          ViewScheduler.dirty.notes = false;
+          this.render();
+        }
+      };
+      if (typeof requestIdleCallback === "function") {
+        requestIdleCallback(prewarm, { timeout: 650 });
+      } else {
+        setTimeout(prewarm, 260);
+      }
     }
+  },
+
+  bindGridDelegation() {
+    const grid = $("notesGrid");
+    if (!grid || this._gridDelegated) return;
+    this._gridDelegated = true;
+    grid.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-note-act]");
+      if (!btn) return;
+      const act = btn.dataset.noteAct;
+      const id = btn.dataset.noteId || "";
+      if (act === "cal") {
+        const dateStr = btn.dataset.noteDate || "";
+        if (dateStr) {
+          CalendarView.focusDate(dateStr);
+          Router.navigate("calendar");
+        }
+      } else if (act === "edit" && id) {
+        this.loadForEdit(id);
+      } else if (act === "delete" && id) {
+        if (this.editingId === id) this.resetEditor();
+        DataStore.deleteItem(id);
+        Toast.show("Kayıt silindi");
+      }
+    });
   },
 
   _computeAutoDetection() {
@@ -2150,12 +2210,13 @@ const NotesView = {
     });
   },
 
-  render() {
+  render(force = false) {
     const grid = $("notesGrid");
     if (!grid) return;
 
     const sortSelect = $("notesSortSelect");
     const sortMode = sortSelect ? sortSelect.value : "newest";
+    const nowNotes = new Date();
 
     const allItems = DataStore.getAllItems()
       .filter((item) => {
@@ -2209,28 +2270,42 @@ const NotesView = {
         return (b.updatedAt || "").localeCompare(a.updatedAt || "");
       });
 
-    const nowNotes = new Date();
     const activeItems = [];
     const pastItems = [];
+    const sigParts = [sortMode, this.query, this.hideCompleted ? "1" : "0", Array.from(this.activeFilters).sort().join(",")];
     allItems.forEach((item) => {
-      if (DateUtils.isTimePassed(item, nowNotes)) pastItems.push(item);
+      const passed = DateUtils.isTimePassed(item, nowNotes);
+      const tState = DateUtils.getTimeState(item, nowNotes).state;
+      sigParts.push(`${item.id}:${item.updatedAt}:${item.completed ? 1 : 0}:${passed ? 1 : 0}:${tState}`);
+      if (passed) pastItems.push(item);
       else activeItems.push(item);
     });
+
+    const renderSig = sigParts.join("|");
+    if (!force && renderSig === this._lastRenderSig && grid.childElementCount > 0) {
+      return;
+    }
+    this._lastRenderSig = renderSig;
 
     if (!activeItems.length && !pastItems.length) {
       grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><h3 class="empty-title">Gösterilecek kayıt bulunamadı</h3><p class="empty-description">Yukarıdaki alandan yeni bir not ekleyebilir veya arama/filtre kriterini temizleyebilirsin.</p></div>`;
       return;
     }
 
-    grid.innerHTML = "";
-
     const createCard = (item, isPast = false) => {
       const isDone = Boolean(item.completed);
       const timeInfo = DateUtils.getTimeState(item, nowNotes);
       const isExpired = timeInfo.state === "passed";
       const timeStateClass = DateUtils.getTimeStateClass(item, nowNotes);
+      const priority = Number(item.priority) || 0;
+
       const card = document.createElement("article");
-      card.className = "note-card" + (isPast ? " note-card-past" : "") + (isDone ? " is-completed" : "") + (isExpired ? " is-time-passed" : "");
+      card.className =
+        "note-card" +
+        (isPast ? " note-card-past" : "") +
+        (isDone ? " is-completed" : "") +
+        (isExpired ? " is-time-passed" : "") +
+        (priority === 3 ? " redline" : "");
       card.dataset.snowKey = item.id;
 
       const header = document.createElement("div");
@@ -2249,11 +2324,9 @@ const NotesView = {
         const calBadge = document.createElement("button");
         calBadge.type = "button";
         calBadge.className = "calendar-badge";
+        calBadge.dataset.noteAct = "cal";
+        calBadge.dataset.noteDate = item.date;
         calBadge.textContent = "Takvimde";
-        calBadge.addEventListener("click", () => {
-          CalendarView.focusDate(item.date);
-          Router.navigate("calendar");
-        });
         badges.appendChild(calBadge);
       }
 
@@ -2264,25 +2337,14 @@ const NotesView = {
         badges.appendChild(expiredBadge);
       }
 
-      const priority = Number(item.priority) || 0;
-      if (priority > 0) {
-        const badgeHtml = renderPriorityBadge(priority);
-        if (badgeHtml) {
-          const temp = document.createElement("div");
-          temp.innerHTML = badgeHtml;
-          if (temp.firstElementChild) badges.appendChild(temp.firstElementChild);
-        }
-      }
-      if (priority === 3) card.classList.add("redline");
+      const prioNode = createPriorityBadgeNode(priority);
+      if (prioNode) badges.appendChild(prioNode);
 
-      const actions = createActionButtons(
-        () => this.loadForEdit(item.id),
-        () => {
-          if (this.editingId === item.id) this.resetEditor();
-          DataStore.deleteItem(item.id);
-          Toast.show("Kayıt silindi");
-        }
-      );
+      const actions = document.createElement("div");
+      actions.className = "day-item-actions";
+      actions.innerHTML =
+        `<button type="button" class="icon-action-btn" data-note-act="edit" data-note-id="${escapeHtml(item.id)}" title="Düzenle" aria-label="Düzenle">${ICON_EDIT}</button>` +
+        `<button type="button" class="icon-action-btn is-danger" data-note-act="delete" data-note-id="${escapeHtml(item.id)}" title="Sil" aria-label="Sil">${ICON_DELETE}</button>`;
 
       header.append(badges, actions);
 
@@ -2302,12 +2364,12 @@ const NotesView = {
       footer.className = "note-card-footer";
       const tagsWrap = document.createElement("div");
       tagsWrap.className = "note-tags";
-      item.tags.forEach((t) => {
+      for (let i = 0; i < item.tags.length; i++) {
         const chip = document.createElement("span");
         chip.className = "tag-chip";
-        chip.textContent = `#${t}`;
+        chip.textContent = `#${item.tags[i]}`;
         tagsWrap.appendChild(chip);
-      });
+      }
 
       const meta = document.createElement("span");
       meta.className = "note-date-meta" + (timeStateClass ? ` ${timeStateClass}` : "");
@@ -2320,12 +2382,14 @@ const NotesView = {
       return card;
     };
 
+    const wasPastOpen = Boolean(grid.querySelector(".notes-past-section")?.open);
     const activeFrag = document.createDocumentFragment();
     activeItems.forEach((item) => activeFrag.appendChild(createCard(item, false)));
 
     if (pastItems.length) {
       const pastSection = document.createElement("details");
       pastSection.className = "notes-past-section";
+      pastSection.open = wasPastOpen;
       pastSection.innerHTML = `
         <summary class="notes-past-summary">
           <span>Tarihi Geçmişler</span>
@@ -2334,17 +2398,27 @@ const NotesView = {
         <div class="notes-past-grid" id="notesPastGrid"></div>
       `;
       const pastGrid = pastSection.querySelector("#notesPastGrid");
-      if (pastGrid) {
+      let pastHydrated = false;
+      const hydratePast = () => {
+        if (pastHydrated || !pastGrid) return;
+        pastHydrated = true;
         const pastFrag = document.createDocumentFragment();
         pastItems.forEach((item) => pastFrag.appendChild(createCard(item, true)));
         pastGrid.appendChild(pastFrag);
+      };
+      if (wasPastOpen) {
+        hydratePast();
+      } else {
+        pastSection.addEventListener("toggle", () => {
+          if (pastSection.open) hydratePast();
+        });
       }
       activeFrag.appendChild(pastSection);
     }
-    grid.appendChild(activeFrag);
+
+    grid.replaceChildren(activeFrag);
   },
 };
-
 const CalendarView = {
   year: new Date().getFullYear(),
   month: new Date().getMonth(),
@@ -2357,8 +2431,10 @@ const CalendarView = {
   _scheduleReqId: 0,
   _timelineScrollTop: null,
   _timelineLastDate: "",
-  _tlStartHour: 8,
-  _tlEndHour: 22,
+  _tlStartHour: 0,
+  _tlEndHour: 24,
+  _tlSelection: null,
+  _tlDragState: null,
 
   init() {
     this.mountSmartControls();
@@ -2384,6 +2460,11 @@ const CalendarView = {
     });
     $("calTodayBtn")?.addEventListener("click", () => this.focusDate(DateUtils.toLocalDateStr()));
     $("calFormCancelBtn")?.addEventListener("click", () => this.resetForm());
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && this._tlSelection && Router.currentView === "calendar") {
+        this.clearTimelineSelection();
+      }
+    });
     this.bindForm();
 
     let resizeTimer = null;
@@ -2539,6 +2620,7 @@ const CalendarView = {
     if ($("calFormTitle")) $("calFormTitle").textContent = "Bu Güne Kayıt Ekle";
     if ($("calFormSubmitBtn")) $("calFormSubmitBtn").textContent = "Kaydı Ekle";
     if ($("calFormCancelBtn")) $("calFormCancelBtn").classList.add("is-hidden");
+    this.clearTimelineSelection();
   },
 
   loadForEdit(id) {
@@ -2713,7 +2795,7 @@ const CalendarView = {
       if (str === today) cell.classList.add("is-today");
       if (str === this.selectedDate) cell.classList.add("is-selected");
 
-      // GPU-only ipeksi hover katmanı (80ms anlık giriş + 280ms yumuşak izli sönüş)
+      // GPU-composited hover glow layer
       const hoverGlow = document.createElement("span");
       hoverGlow.className = "cal-hover-glow";
       hoverGlow.setAttribute("aria-hidden", "true");
@@ -2732,7 +2814,7 @@ const CalendarView = {
         pulseDot.className = "cal-today-dot";
         pulseDot.title = "Bugün";
         pulseDot.setAttribute("aria-hidden", "true");
-        // Etkinlik ekle/sil sonrası yeniden çizimde nabız animasyonunun başa sarmasını önle
+        // Preserve pulse animation phase across re-renders
         const pulsePhaseSec = ((performance.now() % 2400) / 1000).toFixed(3);
         pulseDot.style.animationDelay = `-${pulsePhaseSec}s`;
         numGroup.appendChild(pulseDot);
@@ -2751,7 +2833,7 @@ const CalendarView = {
         const wrap = document.createElement("div");
         wrap.className = "cal-day-items";
 
-        // Kritik kayıtları günün en üstüne çek (hiçbir zaman "+N daha" altında kaybolmasın)
+        // Pin critical items to the top of the cell so they never collapse into "+N more"
         const orderedDayItems = [...dayItems].sort((a, b) => {
           const aCrit = !a.completed && (Number(a.priority) || 0) === 3 ? 1 : 0;
           const bCrit = !b.completed && (Number(b.priority) || 0) === 3 ? 1 : 0;
@@ -2800,7 +2882,7 @@ const CalendarView = {
           return pill;
         };
 
-        // 1. Önce sınav (Final/Vize) ve kritik baloncuklar
+        // Render exam and critical pills first
         let shownSpecial = 0;
         if (calExam) {
           const exPrio = Number(calExam.priority) || (calExam.type === "Final" ? 3 : 2);
@@ -2815,7 +2897,7 @@ const CalendarView = {
         const maxTotalPills = 3;
         let usedSlots = shownSpecial;
 
-        // Kritik etkinlik/notları en üste yerleştir
+        
         const shownIds = new Set();
         criticalFirst.forEach((it) => {
           if (usedSlots >= maxTotalPills) return;
@@ -2859,7 +2941,7 @@ const CalendarView = {
 
         cell.appendChild(wrap);
 
-        // Mobil görünüm için kompakt renkli göstergeler (<=768px)
+        // Compact color dots for narrow mobile viewports
         const dotsWrap = document.createElement("div");
         dotsWrap.className = "cal-mobile-dots";
         dotsWrap.setAttribute("aria-hidden", "true");
@@ -3217,7 +3299,7 @@ const CalendarView = {
   },
 
   mountSmartControls() {
-    // 1. Aylık / Günlük Akış görünüm seçici
+    // Month / Daily Timeline mode switcher
     const calTodayBtn = $("calTodayBtn");
     if (calTodayBtn && !$("calModeSwitcher")) {
       const sw = document.createElement("div");
@@ -3245,7 +3327,7 @@ const CalendarView = {
       });
     }
 
-    // 2. Takvim grid altına Günlük Zaman Çizelgesi konteyneri
+    // Daily Timeline pane mounted below month grid
     const grid = $("calendarGrid");
     if (grid && !$("calTimelinePane")) {
       const pane = document.createElement("div");
@@ -3254,7 +3336,7 @@ const CalendarView = {
       grid.insertAdjacentElement("afterend", pane);
     }
 
-    // 3. Form içine Süre seçimi (30 dk – 16 saat) + Uygun Saate Yerleştir butonu
+    // Duration selector (30m - 16h) and auto-slot action
     const form = $("calItemForm");
     if (form && !$("calSmartSlotRow")) {
       const smartRow = document.createElement("div");
@@ -3500,12 +3582,134 @@ const CalendarView = {
     return { exams, shifts, leaves, holiday };
   },
 
+  _isHourSelectable(hour) {
+    const now = new Date();
+    const todayStr = DateUtils.toLocalDateStr(now);
+    if (this.selectedDate < todayStr) return false;
+    if (this.selectedDate > todayStr) return true;
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    return hour * 60 > nowMin;
+  },
+
+  clearTimelineSelection() {
+    this._tlSelection = null;
+    this._tlDragState = null;
+    $("calTlSelectionBand")?.remove();
+    const track = $("calTlTrack");
+    if (track) {
+      track.querySelectorAll(".cal-tl-hour-hit.is-in-selection").forEach((el) => el.classList.remove("is-in-selection"));
+    }
+  },
+
+  applyTimelineSelection(startHour, endHour, { focusTitle = false, silent = false } = {}) {
+    const START_HOUR = this._tlStartHour ?? 0;
+    const END_HOUR = this._tlEndHour ?? 24;
+    let s = Math.max(START_HOUR, Math.min(END_HOUR - 1, Math.min(startHour, endHour)));
+    let e = Math.max(START_HOUR, Math.min(END_HOUR - 1, Math.max(startHour, endHour)));
+
+    // Clamp range start above current clock if today
+    while (s <= e && !this._isHourSelectable(s)) s += 1;
+    if (s > e) {
+      this.clearTimelineSelection();
+      if (!silent) Toast.show("Geçmiş saatler seçilemez");
+      return;
+    }
+
+    // Cap single event duration at 16 hours (960 min)
+    if (e - s + 1 > 16) e = s + 15;
+
+    this._tlSelection = { date: this.selectedDate, startHour: s, endHour: e };
+    const startStr = `${String(s).padStart(2, "0")}:00`;
+    const endHourDisp = e + 1;
+    const endStr = `${String(endHourDisp).padStart(2, "0")}:00`;
+    const hoursCount = endHourDisp - s;
+    const durMin = hoursCount * 60;
+
+    if ($("calItemDate")) {
+      $("calItemDate").value = this.selectedDate;
+      this.syncPickerDisplay($("calItemDate"));
+    }
+    if ($("calItemTime")) {
+      $("calItemTime").value = startStr;
+      this.syncPickerDisplay($("calItemTime"));
+    }
+    this.setDurationUi(durMin);
+    this.renderTimelineSelectionOverlay();
+
+    if (focusTitle) $("calItemTitle")?.focus();
+    if (!silent) {
+      Toast.show(
+        hoursCount > 1
+          ? `${startStr}–${endStr} (${hoursCount} saat) seçildi`
+          : `${startStr} saati seçildi`
+      );
+    }
+  },
+
+  renderTimelineSelectionOverlay() {
+    const track = $("calTlTrack");
+    if (!track) return;
+    $("calTlSelectionBand")?.remove();
+    track.querySelectorAll(".cal-tl-hour-hit.is-in-selection").forEach((el) => el.classList.remove("is-in-selection"));
+
+    const sel = this._tlSelection;
+    if (!sel || sel.date !== this.selectedDate) return;
+
+    const START_HOUR = this._tlStartHour ?? 0;
+    const END_HOUR = this._tlEndHour ?? 24;
+    const ROW_H = 52;
+    const hoursCount = sel.endHour - sel.startHour + 1;
+    const startStr = `${String(sel.startHour).padStart(2, "0")}:00`;
+    const endStr = `${String(sel.endHour + 1).padStart(2, "0")}:00`;
+
+    track.querySelectorAll(".cal-tl-hour-hit[data-hour]").forEach((el) => {
+      const h = Number(el.dataset.hour);
+      if (h >= sel.startHour && h <= sel.endHour) el.classList.add("is-in-selection");
+    });
+
+    const band = document.createElement("div");
+    band.id = "calTlSelectionBand";
+    band.className = "cal-tl-selection-band";
+    band.style.top = `${(sel.startHour - START_HOUR) * ROW_H + 2}px`;
+    band.style.height = `${Math.max(44, hoursCount * ROW_H - 4)}px`;
+    band.innerHTML = `
+      <div class="cal-tl-sel-head">
+        <span class="cal-tl-sel-label">${startStr}–${endStr} • ${hoursCount} sa</span>
+        <div class="cal-tl-sel-controls">
+          <button type="button" class="cal-tl-sel-btn" data-sel-op="shrink" title="1 saat azalt" ${hoursCount <= 1 ? "disabled" : ""}>−</button>
+          <button type="button" class="cal-tl-sel-btn" data-sel-op="expand" title="1 saat uzat" ${sel.endHour + 1 >= END_HOUR || hoursCount >= 16 ? "disabled" : ""}>+</button>
+          <button type="button" class="cal-tl-sel-btn" data-sel-op="clear" title="Seçimi temizle">${ICON_CLOSE}</button>
+        </div>
+      </div>
+    `;
+
+    band.addEventListener("pointerdown", (e) => e.stopPropagation());
+    band.querySelector('[data-sel-op="shrink"]')?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (sel.endHour > sel.startHour) {
+        this.applyTimelineSelection(sel.startHour, sel.endHour - 1, { silent: false });
+      }
+    });
+    band.querySelector('[data-sel-op="expand"]')?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (sel.endHour + 1 < END_HOUR && hoursCount < 16) {
+        this.applyTimelineSelection(sel.startHour, sel.endHour + 1, { silent: false });
+      }
+    });
+    band.querySelector('[data-sel-op="clear"]')?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.clearTimelineSelection();
+    });
+
+    track.appendChild(band);
+  },
+
   tickNowLine() {
     if (this.viewMode !== "timeline") return;
     const track = $("calTlTrack");
     if (!track) return;
-    const START_HOUR = this._tlStartHour ?? 8;
-    const END_HOUR = this._tlEndHour ?? 22;
+    const START_HOUR = this._tlStartHour ?? 0;
+    const END_HOUR = this._tlEndHour ?? 24;
     const ROW_H = 52;
     const now = new Date();
     const isToday = this.selectedDate === DateUtils.toLocalDateStr(now);
@@ -3547,6 +3751,11 @@ const CalendarView = {
     if (prevScrollEl && sameDate) {
       this._timelineScrollTop = prevScrollEl.scrollTop;
     }
+    if (!sameDate) {
+      this._tlSelection = null;
+      this._tlDragState = null;
+    }
+
     const blocks = Array.isArray(data?.blocks) ? data.blocks : [];
     const allDay = Array.isArray(data?.allDayItems) ? data.allDayItems : [];
     const freeSlots = Array.isArray(data?.freeSlots) ? data.freeSlots : [];
@@ -3557,13 +3766,9 @@ const CalendarView = {
     const leaves = (Array.isArray(data?.leaveBusy) && data.leaveBusy.length) ? data.leaveBusy : clientCtx.leaves;
     const holiday = clientCtx.holiday;
 
-    // 2 saatten uzun, erken veya geç etkinlikler kırpılmasın diye saat aralığını dinamik genişlet
-    let START_HOUR = 8;
-    let END_HOUR = 22;
-    blocks.forEach((b) => {
-      if (typeof b.startMin === "number") START_HOUR = Math.min(START_HOUR, Math.max(0, Math.floor(b.startMin / 60)));
-      if (typeof b.endMin === "number") END_HOUR = Math.max(END_HOUR, Math.min(24, Math.ceil(b.endMin / 60)));
-    });
+    // Full 24-hour day grid (00:00 - 24:00)
+    const START_HOUR = 0;
+    const END_HOUR = 24;
     this._tlStartHour = START_HOUR;
     this._tlEndHour = END_HOUR;
 
@@ -3601,7 +3806,6 @@ const CalendarView = {
         : (freeSlots.length > 0 ? "Tüm gün müsait" : "Bugün kalan saat yok");
     }
 
-    // Üst şerit: Sınavlar, Resmi Tatil, Vardiya/İzin ve Tüm Gün kayıtları
     const topChips = [];
     exams.forEach((ex) => {
       topChips.push(`<span class="cal-tl-allday-chip is-exam">${escapeHtml(ex.type || "Sınav")}: ${escapeHtml(ex.course)}${ex.time ? " • " + escapeHtml(ex.time) : ""}</span>`);
@@ -3626,7 +3830,10 @@ const CalendarView = {
     pane.innerHTML = `
       <div class="cal-tl-header">
         <strong class="cal-tl-date-title">${escapeHtml(DateUtils.formatLongTurkish(this.selectedDate))}</strong>
-        <span class="cal-tl-summary${isPastDay ? " is-past" : ""}${exams.length ? " is-exam-day" : ""}">${escapeHtml(summaryText)}</span>
+        <div class="cal-tl-header-right">
+          ${!isPastDay ? `<span class="cal-tl-multi-hint" title="Birden fazla saat seçmek için sürükle veya Shift+Tıkla">Sürükle / Shift+Tıkla: Çoklu saat</span>` : ""}
+          <span class="cal-tl-summary${isPastDay ? " is-past" : ""}${exams.length ? " is-exam-day" : ""}">${escapeHtml(summaryText)}</span>
+        </div>
       </div>
       ${allDayHtml}
       <div class="cal-tl-scroll${isPastDay ? " is-past-day" : ""}" id="calTlScroll">
@@ -3646,7 +3853,6 @@ const CalendarView = {
     const track = $("calTlTrack");
     if (!track) return;
 
-    // Geçmiş saatler için sade karartma perdesi
     if (isPastDay || isToday) {
       const shadeH = isPastDay
         ? totalH
@@ -3658,7 +3864,14 @@ const CalendarView = {
       track.appendChild(shade);
     }
 
-    // Saat ızgara çizgileri — yalnızca gelecek saatler tıklanabilir (canlı zaman kontrollü)
+    const finalizeDrag = () => {
+      if (!this._tlDragState) return;
+      const { anchorHour, currentHour } = this._tlDragState;
+      this._tlDragState = null;
+      track.classList.remove("is-dragging-range");
+      this.applyTimelineSelection(anchorHour, currentHour, { focusTitle: true, silent: false });
+    };
+
     for (let i = 0; i < END_HOUR - START_HOUR; i++) {
       const h = START_HOUR + i;
       const hStr = `${String(h).padStart(2, "0")}:00`;
@@ -3669,32 +3882,53 @@ const CalendarView = {
         const hit = document.createElement("button");
         hit.type = "button";
         hit.className = "cal-tl-hour-hit";
+        hit.dataset.hour = String(h);
         hit.dataset.hourMin = String(hMin);
         hit.style.top = `${i * ROW_H}px`;
         hit.style.height = `${ROW_H}px`;
         hit.innerHTML = `<span class="cal-tl-hour-ghost">${AURORA_ICONS.plus}<span>${hStr}</span></span>`;
-        hit.title = `${hStr} için plan ekle`;
-        hit.addEventListener("click", () => {
-          const liveNow = new Date();
-          const liveToday = DateUtils.toLocalDateStr(liveNow);
-          const liveNowMin = liveNow.getHours() * 60 + liveNow.getMinutes();
-          if (this.selectedDate < liveToday || (this.selectedDate === liveToday && hMin <= liveNowMin)) {
+        hit.title = `${hStr} için seç (çoklu saat için sürükle veya Shift+Tıkla)`;
+
+        hit.addEventListener("pointerdown", (e) => {
+          if (e.button !== 0) return;
+          if (!this._isHourSelectable(h)) {
             hit.disabled = true;
             hit.classList.add("is-past-hour");
             Toast.show("Geçmiş bir saat seçilemez");
             return;
           }
-          if ($("calItemDate")) {
-            $("calItemDate").value = this.selectedDate;
-            this.syncPickerDisplay($("calItemDate"));
+          e.preventDefault();
+
+          // Shift+Click or Ctrl/Meta+Click extends existing range on the same day
+          const existing = this._tlSelection && this._tlSelection.date === this.selectedDate ? this._tlSelection : null;
+          if (existing && (e.shiftKey || e.ctrlKey || e.metaKey)) {
+            const newStart = Math.min(existing.startHour, h);
+            const newEnd = Math.max(existing.endHour, h);
+            this.applyTimelineSelection(newStart, newEnd, { focusTitle: true, silent: false });
+            return;
           }
-          if ($("calItemTime")) {
-            $("calItemTime").value = hStr;
-            this.syncPickerDisplay($("calItemTime"));
-          }
-          $("calItemTitle")?.focus();
-          Toast.show(`${hStr} saati seçildi`);
+
+          this._tlDragState = { anchorHour: h, currentHour: h };
+          track.classList.add("is-dragging-range");
+          this.applyTimelineSelection(h, h, { focusTitle: false, silent: true });
+
+          const onUp = () => {
+            window.removeEventListener("pointerup", onUp, true);
+            window.removeEventListener("pointercancel", onUp, true);
+            finalizeDrag();
+          };
+          window.addEventListener("pointerup", onUp, true);
+          window.addEventListener("pointercancel", onUp, true);
         });
+
+        hit.addEventListener("pointerenter", () => {
+          if (!this._tlDragState) return;
+          if (!this._isHourSelectable(h)) return;
+          if (this._tlDragState.currentHour === h) return;
+          this._tlDragState.currentHour = h;
+          this.applyTimelineSelection(this._tlDragState.anchorHour, h, { focusTitle: false, silent: true });
+        });
+
         track.appendChild(hit);
       }
 
@@ -3704,7 +3938,6 @@ const CalendarView = {
       track.appendChild(line);
     }
 
-    // Şu anki saat çizgisi (bugünse)
     if (isToday && nowMin >= START_HOUR * 60 && nowMin <= END_HOUR * 60) {
       const nowLine = document.createElement("div");
       nowLine.id = "calTlNowLine";
@@ -3714,7 +3947,7 @@ const CalendarView = {
       track.appendChild(nowLine);
     }
 
-    // Çakışan blokları yan yana sütunlara yerleştir
+    // Place overlapping timed blocks into parallel side-by-side columns
     const activeSorted = [...blocks].sort((a, b) => a.startMin - b.startMin);
     const cols = [];
     const placements = activeSorted.map((b) => {
@@ -3764,18 +3997,22 @@ const CalendarView = {
         <div class="cal-tl-block-title">${escapeHtml(block.title)}</div>
       `;
       if (!isPastDay) {
+        el.addEventListener("pointerdown", (e) => e.stopPropagation());
         el.addEventListener("click", () => this.loadForEdit(block.id));
       }
       track.appendChild(el);
     });
 
-    // Kaydırma konumunu koru (yalnızca yeni güne geçildiğinde uygun saate hizala)
+    if (this._tlSelection && this._tlSelection.date === this.selectedDate) {
+      this.renderTimelineSelectionOverlay();
+    }
+
     const scrollEl = $("calTlScroll");
     if (scrollEl) {
       if (sameDate && this._timelineScrollTop !== null) {
         scrollEl.scrollTop = this._timelineScrollTop;
       } else if (isToday) {
-        const targetPx = Math.max(0, ((nowMin - START_HOUR * 60) / 60) * ROW_H - 90);
+        const targetPx = Math.max(0, ((nowMin - START_HOUR * 60) / 60) * ROW_H - 110);
         scrollEl.scrollTop = targetPx;
         this._timelineScrollTop = targetPx;
       } else if (blocks.length) {
@@ -3783,8 +4020,10 @@ const CalendarView = {
         scrollEl.scrollTop = firstPx;
         this._timelineScrollTop = firstPx;
       } else {
-        scrollEl.scrollTop = 0;
-        this._timelineScrollTop = 0;
+        // Default scroll to 08:00 on empty future/past days while keeping 00:00-07:00 scrollable above
+        const defaultDayPx = 8 * ROW_H;
+        scrollEl.scrollTop = defaultDayPx;
+        this._timelineScrollTop = defaultDayPx;
       }
       this._timelineLastDate = this.selectedDate;
       scrollEl.addEventListener("scroll", () => {
@@ -4188,7 +4427,7 @@ const SettingsView = {
 };
 
 // ==========================================================================
-// Vision AI View (Çoklu Görsel Desteği — En Fazla 5 Görsel Tek İstekle)
+// Vision AI View (multi-image batch up to 5 images)
 // ==========================================================================
 const VisionView = {
   MAX_IMAGES: 5,
@@ -4762,7 +5001,7 @@ const VisionView = {
 };
 
 // ==========================================================================
-// Komut Paleti & Hızlı Arama (Ctrl+K / ⌘K) + Global Klavye Kısayolları
+// Command Palette (Ctrl+K / Cmd+K) & Global Shortcuts
 // ==========================================================================
 const CommandPalette = {
   isOpen: false,
@@ -5008,7 +5247,7 @@ const CommandPalette = {
 };
 
 // ==========================================================================
-// v2.4.7 — Sade AI Ayarları, Modern "AI Kişiselleştirme", Aktif Sekme İnceleme & Not AI
+// AI Settings Enhancer, Personalization Profile & Ambient Insights
 // ==========================================================================
 const FIXED_NVIDIA_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b";
 
@@ -5017,7 +5256,7 @@ const AiSettingsEnhancer = {
     const root = $("view-settings");
     if (!root) return;
 
-    // 1. Model ID bilgisini salt okunur sabit etiket olarak göster
+    // Lock model input to the fixed desktop model pill
     const modelCandidates = Array.from(root.querySelectorAll("input, select")).filter((el) => {
       const idn = `${el.id || ""} ${el.name || ""} ${el.placeholder || ""}`.toLowerCase();
       const val = String(el.value || "").toLowerCase();
@@ -5041,7 +5280,7 @@ const AiSettingsEnhancer = {
       el.insertAdjacentElement("afterend", pill);
     });
 
-    // 2. Sade, anlaşılır, teknik terimsiz API anahtarı açıklaması
+    // Attach API key guidance banner and sync hooks
     const keyInput = Array.from(root.querySelectorAll("input")).find((el) => {
       const idn = `${el.id || ""} ${el.name || ""} ${el.placeholder || ""}`.toLowerCase();
       return idn.includes("apikey") || idn.includes("api_key") || idn.includes("nvapi") || idn.includes("nvidia");
@@ -5113,7 +5352,7 @@ const AiProfileManager = {
   },
 
   mountSidebarAndPanel() {
-    // 1. Sol menüye kompakt "AI Profil" sekmesi (taşma yapmaz, yılbaşı süsüne değmez)
+    // Mount sidebar entry for AI Personalization
     const navContainer =
       document.querySelector(".sidebar .nav-list") ||
       document.querySelector(".sidebar nav") ||
@@ -5141,7 +5380,7 @@ const AiProfileManager = {
       btn.addEventListener("click", () => Router.navigate("ai-profile"));
     }
 
-    // 2. Ana içerik alanına modern "AI Kişiselleştirme" panelini ekle
+    // Mount AI Personalization view container
     const mainEl = document.querySelector(".main-content");
     if (mainEl && !$("view-ai-profile")) {
       const sec = document.createElement("section");
@@ -5739,7 +5978,7 @@ const AmbientAiManager = {
 };
 
 // ==========================================================================
-// v2.6.0 — BİRLEŞİK AURORA AI SEKMESİ (Sohbet + Geçmiş + Görsel + Kişiselleştir)
+// Unified Aurora AI Hub (Chat, Sessions, Vision & Personalization Drawer)
 // ==========================================================================
 const AuroraAiHub = {
   sessions: [],
@@ -5764,7 +6003,7 @@ const AuroraAiHub = {
       document.querySelector(".sidebar");
 
     if (navContainer) {
-      // Masaüstünde ayrı Görsel AI ve AI Profil sekmelerini tek temiz "Aurora AI" sekmesinde birleştir
+      // Consolidate Vision and AI Profile tabs into Aurora AI on desktop
       navContainer.querySelectorAll('.nav-item[data-view="vision"], #navAiProfileBtn').forEach((el) => {
         el.classList.add("is-hidden");
         el.dataset.mergedIntoHub = "1";
@@ -6230,7 +6469,7 @@ const AuroraAiHub = {
     this.pendingImages = [];
     this.renderPendingImages();
 
-    // Oturum yoksa sunucuda yeni oturum oluştur
+    // Create a persisted session on first message
     if (!this.activeSessionId) {
       try {
         const sRes = await fetch("/api/ai/sessions", {
@@ -6246,6 +6485,7 @@ const AuroraAiHub = {
       } catch (_) {}
     }
 
+    const targetSessionId = this.activeSessionId;
     const histSnapshot = this.messages.slice(-10).map((m) => ({ role: m.role, content: m.content }));
     this.messages.push({ role: "user", content: text || "Görseli incele", imagesCount: imgs.length });
     this.messages.push({ role: "assistant", content: "Düşünüyor...", actions: [], _pending: true });
@@ -6257,27 +6497,31 @@ const AuroraAiHub = {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: text,
-          sessionId: this.activeSessionId,
+          sessionId: targetSessionId,
           history: histSnapshot,
           imageDataUrls: imgs,
         }),
       });
       const d = await res.json();
-      this.messages = this.messages.filter((m) => !m._pending);
-      this.messages.push({
-        role: "assistant",
-        content: (d && d.reply) || "Yanıt alınamadı, tekrar dener misin?",
-        actions: Array.isArray(d?.actions) ? d.actions : [],
-      });
-      if (d?.session?.title && $("aiHubChatTitle")) {
-        $("aiHubChatTitle").textContent = d.session.title;
+      if (this.activeSessionId === targetSessionId) {
+        this.messages = this.messages.filter((m) => !m._pending);
+        this.messages.push({
+          role: "assistant",
+          content: (d && d.reply) || "Yanıt alınamadı, tekrar dener misin?",
+          actions: Array.isArray(d?.actions) ? d.actions : [],
+        });
+        if (d?.session?.title && $("aiHubChatTitle")) {
+          $("aiHubChatTitle").textContent = d.session.title;
+        }
+        this.renderMessages();
       }
-      this.renderMessages();
       this.loadSessions();
     } catch (_) {
-      this.messages = this.messages.filter((m) => !m._pending);
-      this.messages.push({ role: "assistant", content: "Bağlantı hatası oluştu, lütfen tekrar dene.", actions: [] });
-      this.renderMessages();
+      if (this.activeSessionId === targetSessionId) {
+        this.messages = this.messages.filter((m) => !m._pending);
+        this.messages.push({ role: "assistant", content: "Bağlantı hatası oluştu, lütfen tekrar dene.", actions: [] });
+        this.renderMessages();
+      }
     } finally {
       this.sending = false;
       if (sendBtn) sendBtn.disabled = false;

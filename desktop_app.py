@@ -1,10 +1,7 @@
 """
-Aurora — Windows Masaüstü Uygulaması (v2.3 Native Pro + Obsidian Kasa + Akıllı Çekmece)
-- Gerçek Windows pencere deneyimi: Tam ekrandan aşağı çekerek küçültme, Aero Snap (üst/sol/sağ),
-  görev çubuğunu kapatmayan Work-Area maksimizasyon, 8 yönlü kenar boyutlandırma, şeffaflık (Ghost Mode).
-- Otomatik bellek yönetimi: Arka planda sessizce RAM yükseldiğinde veya düzenli aralıklarla belleği temizler.
-- Obsidian uyumlu AuroraKasa/: Etkinlikler, Notlar, Çekmece (Linkler/Görseller/Metinler), Karalama ve Yedekler.
-- Global kısayollar: Ctrl+Alt+A (Göster/Gizle), Ctrl+Alt+N (Hızlı Plan), Ctrl+Alt+D (Akıllı Çekmece), Ctrl+Alt+S (Ekran Tara).
+Aurora Windows Desktop Shell (PyWebView + Edge WebView2).
+Handles frameless Win32 drag/snap/resize, taskbar minimize toggle, system tray,
+global hotkeys, smart clipboard detection, DPAPI-backed vault integration, and GitHub auto-updates.
 """
 
 from __future__ import annotations
@@ -15,6 +12,7 @@ import hashlib
 import io
 import json
 import os
+import queue
 import re
 import secrets
 import sys
@@ -54,8 +52,8 @@ else:
 
 import server
 
-APP_VERSION = "2.6.5"
-# GitHub deposu varsayılanı: yeni sürüm yayınlandığında tüm kurulumlar buradan güncellenir.
+APP_VERSION = "2.7.0"
+# Default release repository for desktop auto-updates
 DEFAULT_GITHUB_REPO = "kurucaberk/aurora"
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_REG_NAME = "AuroraPlanner"
@@ -84,7 +82,7 @@ DEFAULT_DESKTOP_CONFIG = {
     "focusStats": {"date": "", "minutes": 0, "sessions": 0},
 }
 
-# Win32 sabitleri
+# Win32 hotkey constants
 WM_HOTKEY = 0x0312
 MOD_ALT = 0x0001
 MOD_CONTROL = 0x0002
@@ -152,7 +150,7 @@ def get_autostart_enabled() -> bool:
 
 
 def get_windows_system_is_dark() -> bool:
-    """Windows sistem tema tercihini (AppsUseLightTheme) okur; koyu ise True döndürür."""
+    """Read Windows AppsUseLightTheme registry value; returns True when dark."""
     if not winreg:
         return False
     try:
@@ -197,7 +195,7 @@ def set_autostart_enabled(enabled: bool) -> bool:
 
 
 def try_wakeup_existing_instance() -> bool:
-    """Aurora zaten açıksa yeni kopya açmak yerine mevcut pencereyi yetkili sinyalle öne getirir."""
+    """Signal an already-running Aurora instance to focus its window."""
     if not PORT_LOCK_FILE.exists():
         return False
     try:
@@ -249,7 +247,7 @@ def run_daily_auto_backup_if_needed() -> None:
         pass
 
 
-# --- Win32 Yapıları ve Yardımcıları (64-bit güvenli argtypes/restype) ---
+# Win32 structures & 64-bit safe helpers
 class _WIN_POINT(ctypes.Structure):
     _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
 
@@ -345,10 +343,7 @@ def _get_system_dpi() -> int:
 
 
 def _compute_default_window_geometry(hwnd: int | None = None) -> tuple[int, int, int, int, int, int]:
-    """
-    Ekran çalışma alanına orantılı ideal pencere boyutunu ve ortalanmış konumunu döndürür.
-    Dönüş: (logical_w, logical_h, phys_x, phys_y, phys_w, phys_h)
-    """
+    """Compute monitor-proportional default window size and centered work-area coordinates."""
     wl, wt, wr, wb = _get_monitor_work_area(hwnd=hwnd)
     work_w = max(800, wr - wl)
     work_h = max(600, wb - wt)
@@ -378,7 +373,7 @@ _TR_MONTHS_LIST = [
 
 
 def _format_release_date_tr(iso_str: str) -> str:
-    """GitHub UTC ISO tarihini kullanıcının yerel saat dilimine çevirip Türkçe yazar."""
+    """Format a GitHub UTC ISO timestamp into a localized Turkish date string."""
     raw = str(iso_str or "").strip()
     if not raw:
         return ""
@@ -395,7 +390,7 @@ def _format_release_date_tr(iso_str: str) -> str:
 
 
 def _clean_release_notes(raw_notes: str) -> str:
-    """GitHub'ın otomatik ürettiği ham Full Changelog ve Markdown kalıntılarını temizler."""
+    """Strip auto-generated changelog links and raw Markdown syntax from release notes."""
     text = str(raw_notes or "").strip()
     if not text:
         return ""
@@ -418,7 +413,7 @@ def _clean_release_notes(raw_notes: str) -> str:
 
 
 def _get_monitor_work_area(hwnd: int | None = None, pt: _WIN_POINT | None = None) -> tuple[int, int, int, int]:
-    """Geçerli monitörün görev çubuğu hariç kullanılabilir çalışma alanını (left, top, right, bottom) döndürür."""
+    """Return the active monitor work area (excluding taskbar) as (left, top, right, bottom)."""
     if sys.platform != "win32":
         return (0, 0, 1440, 900)
     try:
@@ -509,7 +504,7 @@ def _set_window_opacity_win32(hwnd: int, pct: int) -> None:
 
 
 def get_process_memory_mb() -> float:
-    """Bu sürecin gerçek Windows RAM (Working Set) kullanımını MB cinsinden döndürür."""
+    """Return current process WorkingSetSize in megabytes."""
     if sys.platform != "win32":
         return 0.0
     try:
@@ -532,7 +527,7 @@ def get_process_memory_mb() -> float:
 
 
 def trim_process_memory() -> float:
-    """Kullanılmayan RAM sayfalarını sessizce Windows'a iade eder ve SQLite WAL checkpoint yapar."""
+    """Trim process working set and run a passive SQLite WAL checkpoint."""
     if sys.platform == "win32":
         try:
             kernel32 = ctypes.windll.kernel32
@@ -551,7 +546,7 @@ def trim_process_memory() -> float:
 
 
 def read_clipboard_text_win32() -> str:
-    """Windows panosundaki düz metni ek kütüphane olmadan güvenli şekilde okur."""
+    """Read Unicode plain text from the Windows clipboard via Win32 API."""
     if sys.platform != "win32":
         return ""
     user32 = ctypes.windll.user32
@@ -639,7 +634,7 @@ class _INPUT(ctypes.Structure):
 
 
 def trigger_win_v_clipboard_history() -> bool:
-    """Windows Pano Geçmişi penceresini (Win + V) gerçek Win32 SendInput ile açar."""
+    """Trigger Windows Clipboard History (Win + V) using Win32 SendInput."""
     if sys.platform != "win32":
         return False
     try:
@@ -668,7 +663,7 @@ def trigger_win_v_clipboard_history() -> bool:
             return inp
 
         events: list[_INPUT] = []
-        # Eğer basılı kalmış Ctrl/Alt/Shift varsa önce bırak (Win+V temiz algılansın)
+        # Release held modifier keys so Win+V registers cleanly
         for mod_vk in (VK_CONTROL, VK_MENU, VK_SHIFT):
             if (user32.GetAsyncKeyState(mod_vk) & 0x8000) != 0:
                 events.append(_kb(mod_vk, KEYEVENTF_KEYUP))
@@ -697,7 +692,7 @@ def trigger_win_v_clipboard_history() -> bool:
 
 
 def normalize_github_repo(raw: str) -> str:
-    """https://github.com/user/repo veya user/repo metnini 'user/repo' biçimine indirger."""
+    """Normalize a GitHub repository URL or slug into owner/repo format."""
     s = str(raw or "").strip()
     if not s:
         return ""
@@ -715,7 +710,7 @@ def normalize_github_repo(raw: str) -> str:
 
 
 def _is_trusted_github_url(url: str) -> bool:
-    """Otomatik güncelleyici indirmelerini yalnızca resmi GitHub HTTPS alan adlarıyla sınırlar."""
+    """Restrict updater downloads to official GitHub HTTPS domains."""
     try:
         p = urlparse(str(url or "").strip())
         if p.scheme != "https":
@@ -746,7 +741,7 @@ def is_newer_version(latest: str, current: str) -> bool:
 
 
 def compute_file_sha256(file_path: Path) -> str:
-    """Dosyanın SHA-256 özetini (64 karakter küçük harf hex) hesaplar."""
+    """Compute lowercase SHA-256 hex digest of a file."""
     h = hashlib.sha256()
     with open(file_path, "rb") as f:
         for chunk in iter(lambda: f.read(65536), b""):
@@ -755,19 +750,19 @@ def compute_file_sha256(file_path: Path) -> str:
 
 
 def _extract_sha256_from_text(text: str, asset_name: str = "") -> str:
-    """SHA256SUMS.txt veya Release açıklamasından ilgili dosyanın SHA-256 özetini çıkarır."""
+    """Extract the expected SHA-256 hex digest for asset_name from checksum text."""
     if not text:
         return ""
     target = Path(asset_name).name.lower() if asset_name else ""
     lines = text.splitlines()
-    # Önce dosya adıyla aynı satırda olan 64-hex hash'i ara
+    # Prefer line-matched asset hash
     if target:
         for line in lines:
             if target in line.lower():
                 m = re.search(r"\b([0-9a-fA-F]{64})\b", line)
                 if m:
                     return m.group(1).lower()
-    # Tek dosya .sha256 dosyası veya "SHA-256: <hash>" satırı
+    # Fallback to labeled or single-file checksum format
     m_labeled = re.search(r"sha-?256\s*[:=]\s*([0-9a-fA-F]{64})\b", text, re.IGNORECASE)
     if m_labeled:
         return m_labeled.group(1).lower()
@@ -779,7 +774,7 @@ def _extract_sha256_from_text(text: str, asset_name: str = "") -> str:
 
 
 def apply_window_icon(title_hint: str = "Aurora") -> None:
-    """Görev çubuğu ve Alt+Tab ikonunu paket içindeki aurora-logo.ico ile eşler."""
+    """Apply aurora-logo.ico to both taskbar and Alt+Tab window icon slots."""
     if sys.platform != "win32":
         return
     ico_path = server.RESOURCE_DIR / "aurora-logo.ico"
@@ -816,11 +811,7 @@ def apply_window_icon(title_hint: str = "Aurora") -> None:
 
 
 def enable_taskbar_minimize_toggle(hwnd: int | None = None, title_hint: str = "Aurora") -> None:
-    """
-    Çerçevesiz (frameless) pencereye WS_MINIMIZEBOX | WS_SYSMENU stilini ekler.
-    Böylece pencere tamamen çerçevesiz kalırken Windows görev çubuğundaki Aurora
-    ikonuna ikinci kez tıklayınca yerel olarak simge durumuna küçülür (arka plana gider).
-    """
+    """Add WS_MINIMIZEBOX | WS_SYSMENU to the frameless HWND so taskbar clicks toggle minimize."""
     if sys.platform != "win32":
         return
     target = hwnd or _find_window_hwnd(title_hint)
@@ -854,7 +845,7 @@ def enable_taskbar_minimize_toggle(hwnd: int | None = None, title_hint: str = "A
 
 
 def apply_win11_dwm_style(is_dark: bool = True, title_hint: str = "Aurora") -> None:
-    """Windows 11 yerel yuvarlatılmış köşe + koyu/açık kenarlık uygular."""
+    """Apply Windows 11 DWM rounded corners, dark mode, and border color."""
     if sys.platform != "win32":
         return
     hwnd = _find_window_hwnd(title_hint)
@@ -925,6 +916,8 @@ class AuroraDesktopApp:
         self._last_clip_text = ""
         self._pending_update: dict | None = None
         self._updating = False
+        self._js_queue: queue.Queue[str] = queue.Queue(maxsize=64)
+        self._js_worker_started = False
 
         prev_ver = str(self.config.get("lastInstalledVersion") or "").strip()
         just_upd_flag = bool(self.config.get("justUpdated", False))
@@ -936,7 +929,7 @@ class AuroraDesktopApp:
             self.config["lastInstalledVersion"] = APP_VERSION
             save_desktop_config(self.config)
 
-    # --- Pencere Durumu, Gerçek Work-Area Maximize & Sürükle-Küçült ---
+    # Window geometry, work-area maximize, and native drag/snap
     def _save_current_normal_rect(self, hwnd: int) -> None:
         if self.is_maximized or self.is_snapped:
             return
@@ -957,7 +950,7 @@ class AuroraDesktopApp:
             save_desktop_config(self.config)
 
     def maximize_to_work_area(self) -> bool:
-        """Görev çubuğunu kapatmadan mevcut monitör çalışma alanına tam ekran yapar."""
+        """Maximize window to the active monitor work area without overlapping the taskbar."""
         hwnd = _find_window_hwnd("Aurora")
         if not hwnd:
             if self.window:
@@ -1009,12 +1002,7 @@ class AuroraDesktopApp:
         return self.maximize_to_work_area()
 
     def start_window_drag(self) -> bool:
-        """
-        Gerçek Windows pencere sürükleme:
-        - Tam ekranken aşağı çekildiğinde fare oranını koruyarak pürüzsüzce küçülür.
-        - Ekranın üst kenarına bırakılırsa tam ekran olur (Aero Snap Top).
-        - Sol/sağ kenara bırakılırsa ekranın yarısına yapışır (Aero Snap Left/Right).
-        """
+        """Native Win32 drag loop supporting drag-to-restore from maximized and top/left/right Aero Snap."""
         if sys.platform != "win32" or self._dragging or self._resizing:
             return False
         hwnd = _find_window_hwnd("Aurora")
@@ -1148,7 +1136,7 @@ class AuroraDesktopApp:
             pass
 
     def reveal_window_ready(self) -> bool:
-        """İlk açılışta HTML/tema/DB tamamen hazır olunca pencereyi tek hamlede gösterir."""
+        """Reveal the hidden frameless window once initial HTML and theme have painted."""
         if not self.window or self.quitting:
             return False
         with self._reveal_lock:
@@ -1225,7 +1213,7 @@ class AuroraDesktopApp:
             hwnd_p = ctypes.c_void_p(hwnd)
             user32.ShowWindow(hwnd_p, 9)  # SW_RESTORE
             if not self.config.get("alwaysOnTop", False):
-                # Windows 11 foreground kilidini aşmak için kısa TOPMOST -> NOTOPMOST geçişi
+                # Brief TOPMOST toggle to bypass Windows foreground lock
                 SWP_NOMOVE_NOSIZE = 0x0001 | 0x0002
                 user32.SetWindowPos(hwnd_p, ctypes.c_void_p(-1), 0, 0, 0, 0, SWP_NOMOVE_NOSIZE)
                 user32.SetWindowPos(hwnd_p, ctypes.c_void_p(-2), 0, 0, 0, 0, SWP_NOMOVE_NOSIZE)
@@ -1248,7 +1236,7 @@ class AuroraDesktopApp:
             return
         if self.tray_icon is not None:
             try:
-                # Windows pystray.notify() kendi yerel bildirim sesini çalar (çift ses önlenir)
+                # pystray.notify() plays the native OS notification chime
                 self.tray_icon.notify(message[:240], title[:64])
                 return
             except Exception:
@@ -1259,19 +1247,39 @@ class AuroraDesktopApp:
             except Exception:
                 pass
 
-    def eval_js_safe(self, code: str) -> None:
-        if not self.window or self.quitting:
+    def _ensure_js_worker(self) -> None:
+        if self._js_worker_started:
             return
+        self._js_worker_started = True
 
-        def _runner():
-            if not self.window or self.quitting:
-                return
+        def _worker():
+            while not self.quitting:
+                try:
+                    code = self._js_queue.get(timeout=0.5)
+                except queue.Empty:
+                    continue
+                if not self.window or self.quitting:
+                    break
+                try:
+                    self.window.evaluate_js(code)
+                except Exception:
+                    pass
+
+        threading.Thread(target=_worker, name="AuroraEvalJS", daemon=True).start()
+
+    def eval_js_safe(self, code: str) -> None:
+        if not self.window or self.quitting or not code:
+            return
+        self._ensure_js_worker()
+        try:
+            self._js_queue.put_nowait(code)
+        except queue.Full:
+            # Drop stale oldest message under burst load to avoid stalling UI callbacks
             try:
-                self.window.evaluate_js(code)
+                self._js_queue.get_nowait()
+                self._js_queue.put_nowait(code)
             except Exception:
                 pass
-
-        threading.Thread(target=_runner, name="AuroraEvalJS", daemon=True).start()
 
     def trigger_quick_capture(self) -> None:
         self.show_window()
@@ -1307,7 +1315,7 @@ class AuroraDesktopApp:
         return {"ok": True, "dataUrl": data_url}
 
     def capture_clipboard_image_for_vision(self) -> dict:
-        """Win+Shift+S veya görsel kopyalama ile panoya alınan görseli okur."""
+        """Read an image or image file path from the Windows clipboard as a JPEG data URL."""
         if ImageGrab is None or Image is None:
             return {"ok": False, "error": "Pillow (ImageGrab) kurulu değil."}
         try:
@@ -1331,7 +1339,7 @@ class AuroraDesktopApp:
             return {"ok": False, "error": f"Pano görseli okunamadı: {e}"}
 
     def open_windows_clipboard_history(self) -> dict:
-        """Windows + V Pano Geçmişi penceresini açar (seçilen öğe aktif çekmece kutusuna düşer)."""
+        """Open Windows Clipboard History (Win + V) asynchronously."""
         if sys.platform != "win32":
             return {"ok": False, "error": "Windows Pano Geçmişi yalnızca Windows'ta desteklenir."}
 
@@ -1343,7 +1351,7 @@ class AuroraDesktopApp:
         return {"ok": True}
 
     def _attach_webview2_permission_guard(self) -> None:
-        """WebView2'nin yerel 127.0.0.1 için ham IP izin çubuğu göstermesini engeller."""
+        """Auto-allow localhost permission requests inside WebView2 to suppress raw IP prompts."""
         if sys.platform != "win32" or not self.window:
             return
         try:
@@ -1368,7 +1376,7 @@ class AuroraDesktopApp:
             pass
 
     def check_for_updates(self, repo_override: str = "") -> dict:
-        """GitHub Releases API üzerinden en son sürümü kontrol eder."""
+        """Query GitHub Releases API for the latest release metadata and assets."""
         raw_repo = str(repo_override or "").strip() or DEFAULT_GITHUB_REPO or str(self.config.get("githubRepo") or "").strip()
         repo = normalize_github_repo(raw_repo)
         if not repo:
@@ -1429,7 +1437,7 @@ class AuroraDesktopApp:
 
         assets = data.get("assets") if isinstance(data.get("assets"), list) else []
         chosen_asset = None
-        # 1) Aurora*.exe  2) herhangi bir .exe  3) .zip
+        # Asset priority: Aurora*.exe -> any .exe -> .zip
         for a in assets:
             nm = str(a.get("name") or "").lower()
             if nm.endswith(".exe") and "aurora" in nm:
@@ -1486,13 +1494,18 @@ class AuroraDesktopApp:
         return info
 
     def apply_update(self, download_url: str = "", asset_name: str = "") -> dict:
-        """GitHub Release içindeki yeni .exe (veya .zip) dosyasını indirir ve güvenli şekilde değiştirip yeniden başlatır."""
+        """Download, verify SHA-256, stage, and apply a GitHub release update."""
         pending = self._pending_update or {}
         url = str(download_url or pending.get("downloadUrl") or "").strip()
         name = str(asset_name or pending.get("assetName") or "Aurora.exe").strip()
 
+        configured_repo = normalize_github_repo(DEFAULT_GITHUB_REPO or str(self.config.get("githubRepo") or ""))
         if not _is_trusted_github_url(url):
             return {"ok": False, "error": "Güvenlik nedeniyle yalnızca resmi GitHub sürüm bağlantılarından indirme yapılabilir."}
+        parsed_dl = urlparse(url)
+        if configured_repo and parsed_dl.hostname == "github.com":
+            if not parsed_dl.path.lower().startswith(f"/{configured_repo.lower()}/"):
+                return {"ok": False, "error": "İndirme bağlantısı yetkili Aurora deposuyla eşleşmiyor."}
 
         if self._updating:
             return {"ok": False, "error": "Güncelleme zaten indiriliyor..."}
@@ -1510,17 +1523,22 @@ class AuroraDesktopApp:
                 url,
                 headers={"User-Agent": f"Aurora-Desktop/{APP_VERSION}"},
             )
+            max_download_bytes = 250 * 1024 * 1024
+            total_read = 0
             with urllib.request.urlopen(req, timeout=180) as resp:
                 with open(raw_path, "wb") as out:
                     while True:
                         chunk = resp.read(65536)
                         if not chunk:
                             break
+                        total_read += len(chunk)
+                        if total_read > max_download_bytes:
+                            raise ValueError("Güncelleme dosyası izin verilen maksimum boyutu aşıyor.")
                         out.write(chunk)
 
             downloaded_sha256 = compute_file_sha256(raw_path)
 
-            # GitHub Release'de SHA-256 dosyası veya özet bilgisi varsa bütünlüğü doğrula
+            # Verify integrity against release SHA-256 checksum when provided
             expected_sha = str(pending.get("expectedSha256") or "").strip().lower()
             checksum_url = str(pending.get("checksumUrl") or "").strip()
             if not expected_sha and _is_trusted_github_url(checksum_url):
@@ -1548,11 +1566,25 @@ class AuroraDesktopApp:
             if raw_path.suffix.lower() == ".zip":
                 extracted = False
                 with zipfile.ZipFile(raw_path, "r") as zf:
-                    exe_members = [m for m in zf.namelist() if m.lower().endswith(".exe") and not m.endswith("/")]
-                    exe_members.sort(key=lambda m: (0 if "aurora" in Path(m).name.lower() else 1, len(m)))
-                    if exe_members:
-                        with zf.open(exe_members[0]) as src_f, open(new_exe_path, "wb") as dst_f:
-                            dst_f.write(src_f.read())
+                    exe_infos = [
+                        zi for zi in zf.infolist()
+                        if zi.filename.lower().endswith(".exe") and not zi.is_dir() and ".." not in Path(zi.filename).parts
+                    ]
+                    exe_infos.sort(key=lambda zi: (0 if "aurora" in Path(zi.filename).name.lower() else 1, len(zi.filename)))
+                    if exe_infos:
+                        chosen_zi = exe_infos[0]
+                        if chosen_zi.file_size > 250 * 1024 * 1024:
+                            raise ValueError("Arşivdeki yürütülebilir dosya boyut sınırını aşıyor.")
+                        with zf.open(chosen_zi) as src_f, open(new_exe_path, "wb") as dst_f:
+                            written = 0
+                            while True:
+                                buf_chunk = src_f.read(65536)
+                                if not buf_chunk:
+                                    break
+                                written += len(buf_chunk)
+                                if written > 250 * 1024 * 1024:
+                                    raise ValueError("Arşiv açma boyut sınırı aşıldı.")
+                                dst_f.write(buf_chunk)
                         extracted = True
                 try:
                     raw_path.unlink()
@@ -1576,7 +1608,7 @@ class AuroraDesktopApp:
             self._updating = False
             return {"ok": False, "error": f"Güncelleme indirilemedi: {e}"}
 
-        # Geliştirme modunda (python desktop_app.py) python.exe'yi ezme
+        # In non-frozen dev mode, save alongside DATA_DIR instead of replacing python.exe
         if not getattr(sys, "frozen", False):
             self._updating = False
             dev_target = server.DATA_DIR / "Aurora_latest.exe"
@@ -1593,7 +1625,7 @@ class AuroraDesktopApp:
                 "message": f"Geliştirme modundasınız; yeni sürüm {dev_target.name} olarak indirildi. Paketlenmiş Aurora.exe'de otomatik uygulanır.",
             }
 
-        # Paketlenmiş Aurora.exe -> gizli PowerShell güncelleyici ile yer değiştir ve yeniden başlat
+        # Frozen binary: swap executable via hidden PowerShell updater and relaunch
         target_exe = Path(sys.executable).resolve()
         backup_exe = update_dir / "Aurora_prev.exe.bak"
         ps1_path = update_dir / "apply_update.ps1"
@@ -1636,8 +1668,8 @@ class AuroraDesktopApp:
         save_desktop_config(self.config)
         ps1_path.write_text(ps1_script, encoding="utf-8")
 
-        # PyInstaller --onefile ortam değişkenlerini (_PYI_*, _MEIPASS*, PATH içindeki _MEI) temizle
-        # Böylece yeni başlatılan Aurora.exe eski silinmiş _MEI klasöründeki python312.dll'yi aramaz
+        # Strip PyInstaller onefile env vars so the relaunched process unpacks cleanly
+        
         clean_env = {
             k: v for k, v in os.environ.items()
             if not k.upper().startswith(("_PYI_", "_MEIPASS", "PYTHON"))
@@ -1689,7 +1721,7 @@ class AuroraDesktopApp:
         }
 
     def read_clipboard_smart(self) -> dict:
-        """Çekmece için panoda görsel varsa görsel, yoksa metin döndürür."""
+        """Return clipboard image if present, otherwise plain clipboard text."""
         img_res = self.capture_clipboard_image_for_vision()
         if img_res.get("ok") and img_res.get("dataUrl"):
             return {"ok": True, "kind": "image", "imageDataUrl": img_res["dataUrl"]}
@@ -1724,7 +1756,7 @@ class AuroraDesktopApp:
         return pct
 
     def start_edge_resize(self, edge: str) -> bool:
-        """Çerçevesiz pencerede 8 yönden akıcı boyutlandırma."""
+        """Smooth 8-edge Win32 resize loop for frameless windows."""
         if sys.platform != "win32" or self._resizing or self.is_maximized:
             return False
         edge = str(edge or "").lower()
@@ -1900,7 +1932,7 @@ class AuroraDesktopApp:
             self.quitting = True
 
         self._stop_event.set()
-        # Tepsi ve global kısayolları arka planda durdur (UI/JS thread'ini kilitleme)
+        # Tear down tray icon and hotkey loop off the UI thread
         threading.Thread(target=self._stop_background_services, name="AuroraStopBg", daemon=True).start()
 
         if destroy_window:
@@ -1917,9 +1949,9 @@ class AuroraDesktopApp:
                 os._exit(0)
             threading.Thread(target=_destroy_and_exit, name="AuroraDestroyWin", daemon=True).start()
 
-    # --- Arka Plan Görevleri (Ultra Düşük CPU & Otomatik Bellek Koruyucu) ---
+    # Background daemon loops (memory guardian, tray, reminders, clipboard, hotkeys)
     def _start_auto_memory_guardian_thread(self) -> None:
-        """RAM kullanımı arttığında (>180 MB) veya 15 dakikada bir sessizce bellek temizliği yapar."""
+        """Trim process working set periodically or when RAM exceeds 180 MB."""
         def worker():
             last_periodic_trim = time.monotonic()
             while not self._stop_event.wait(90):
@@ -1937,7 +1969,7 @@ class AuroraDesktopApp:
         threading.Thread(target=worker, name="AuroraMemGuardian", daemon=True).start()
 
     def trigger_tray_update_check(self) -> None:
-        """Sistem tepsisi menüsünden güncelleme denetler; yeni sürüm varsa pencereyi açıp pop-up gösterir."""
+        """Check for updates from the tray menu and surface the update modal when available."""
         if self._updating:
             return
         info = self.check_for_updates("")
@@ -2027,7 +2059,7 @@ class AuroraDesktopApp:
         threading.Thread(target=worker, name="AuroraReminders", daemon=True).start()
 
     def _start_clipboard_watcher_thread(self) -> None:
-        """O(1) Win32 GetClipboardSequenceNumber ile neredeyse %0 CPU harcayan akıllı pano takipçisi."""
+        """Poll Win32 clipboard sequence number to detect schedule-like text with near-zero CPU."""
         if sys.platform != "win32":
             return
 
@@ -2115,7 +2147,7 @@ class AuroraDesktopApp:
 
         threading.Thread(target=hotkey_loop, name="AuroraHotkeys", daemon=True).start()
 
-    # --- JS -> Python Köprü API'si (window.pywebview.api) ---
+    # PyWebView JS-to-Python bridge API
     def build_js_api(self):
         app = self
 
@@ -2222,7 +2254,7 @@ class AuroraDesktopApp:
                 save_desktop_config(app.config)
                 return fstats
 
-            # --- Karalama Defteri (AuroraKasa/Karalama.md) ---
+            # Vault scratchpad
             def get_scratchpad(self):
                 try:
                     server.ensure_vault_structure()
@@ -2238,7 +2270,7 @@ class AuroraDesktopApp:
                 except OSError:
                     return False
 
-            # --- Akıllı Pano / Harici Link / Kasa / GitHub Güncelleme İşlemleri ---
+            # Clipboard, external links, vault, and update actions
             def read_clipboard_smart(self):
                 return app.read_clipboard_smart()
 
@@ -2253,16 +2285,14 @@ class AuroraDesktopApp:
 
             def open_external_url(self, url: str):
                 u = str(url or "").strip()
-                if not u.lower().startswith(("http://", "https://")):
-                    return {"ok": False, "error": "Yalnızca http/https bağlantıları açılabilir."}
+                parsed_u = urlparse(u)
+                if parsed_u.scheme not in ("http", "https") or not parsed_u.netloc or any(c in u for c in ("\r", "\n", "\x00")):
+                    return {"ok": False, "error": "Yalnızca geçerli http/https bağlantıları açılabilir."}
                 try:
-                    if sys.platform == "win32":
-                        os.startfile(u)
-                    else:
-                        webbrowser.open(u)
+                    webbrowser.open(u)
                     return {"ok": True}
-                except Exception as e:
-                    return {"ok": False, "error": str(e)}
+                except Exception:
+                    return {"ok": False, "error": "Bağlantı tarayıcıda açılamadı."}
 
             def open_vault_folder(self):
                 try:
@@ -2291,7 +2321,7 @@ class AuroraDesktopApp:
                 except Exception as e:
                     return {"ok": False, "error": str(e)}
 
-            # --- Sabitlenmiş Yerel Dosya / Klasör Kısayolları ---
+            # Pinned local file/folder shortcuts
             def pick_pinned_item(self, kind: str = "file"):
                 if not app.window:
                     return {"ok": False, "error": "Pencere hazır değil"}
@@ -2330,15 +2360,26 @@ class AuroraDesktopApp:
                 return {"ok": True, "pinnedFiles": pinned}
 
             def open_local_path(self, path_str: str):
+                raw = str(path_str or "").strip()
+                if not raw or raw.startswith("\\\\"):
+                    return {"ok": False, "error": "Geçersiz dosya yolu."}
+                allowed_paths = {
+                    os.path.normcase(os.path.normpath(str(x.get("path") or "")))
+                    for x in app.config.get("pinnedFiles", [])
+                    if isinstance(x, dict) and x.get("path")
+                }
+                norm_req = os.path.normcase(os.path.normpath(raw))
+                if norm_req not in allowed_paths:
+                    return {"ok": False, "error": "Yalnızca sabitlenmiş dosya veya klasörler açılabilir."}
                 try:
-                    p = Path(path_str)
+                    p = Path(raw).resolve()
                     if not p.exists():
                         return {"ok": False, "error": "Dosya veya klasör bulunamadı."}
                     if sys.platform == "win32":
                         os.startfile(str(p))
                     return {"ok": True}
-                except Exception as e:
-                    return {"ok": False, "error": str(e)}
+                except Exception:
+                    return {"ok": False, "error": "Dosya veya klasör açılamadı."}
 
             def open_data_folder(self):
                 return self.open_vault_folder()
@@ -2417,7 +2458,7 @@ class AuroraDesktopApp:
         )
         write_port_lock(self.port, self.wakeup_token)
 
-        # Ağır disk I/O işlerini (yedekleme + kasa eşitleme) pencere açılışını bekletmeden arka planda çalıştır
+        # Defer backup and vault sync to background threads to keep cold start fast
         if self.config.get("autoBackup", True):
             threading.Thread(target=run_daily_auto_backup_if_needed, name="AuroraAutoBackup", daemon=True).start()
         threading.Thread(target=server.sync_vault_with_db, name="AuroraVaultSync", daemon=True).start()
@@ -2452,9 +2493,9 @@ class AuroraDesktopApp:
         )
 
         def on_closing():
-            # Çerçevesiz pencerede ✕ tuşu doğrudan hide_to_tray() çağırır;
-            # on_closing yalnızca Alt+F4, Görev Çubuğu -> Kapat veya Windows kapanışında tetiklenir.
-            # UI thread'inde evaluate_js veya destroy çağırmadan temiz tam çıkış yap.
+            # Frameless close button calls hide_to_tray(); on_closing handles Alt+F4 / OS shutdown
+            
+            
             self.quit_app(destroy_window=False)
             return True
 
@@ -2483,7 +2524,7 @@ class AuroraDesktopApp:
                     _set_window_opacity_win32(hwnd, saved_opacity)
             if start_mini:
                 self.eval_js_safe("window.AuroraDesktop && window.AuroraDesktop.syncMiniState(true);")
-            # JS hazır sinyali gelmezse bile pencere en geç 1.4 sn içinde mutlaka görünür olur
+            # Fallback timer guarantees window visibility if JS ready signal is delayed
             threading.Timer(1.4, self.reveal_window_ready).start()
 
         self.window.events.loaded += on_loaded

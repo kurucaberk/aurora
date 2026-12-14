@@ -1,16 +1,14 @@
 /**
- * Aurora Masaüstü Köprüsü (v2.3 Native Pro + Akıllı Çekmece + Obsidian Kasa)
- * - DOMContentLoaded + safeStep ile izole, sıfır çökme garantili başlatma
- * - Akıllı Çekmece: Link / Görsel / Metin (otomatik sınıflandırma, tarih gruplama, anahtar kelime arama, kısayollar)
- * - RAM göstergesi kaldırıldı (arka planda otomatik bellek yönetimi)
- * - Obsidian uyumlu AuroraKasa/ erişimi & eşitleme + tam Masaüstü Ayarları
+ * Aurora Desktop Bridge (PyWebView).
+ * Manages custom titlebar, resize handles, status bar, Focus Studio, Smart Drawer,
+ * clipboard capture banner, desktop settings, update modal, and global overlay coordination.
  */
 (() => {
   if (!document.documentElement.classList.contains("desktop-app")) {
     document.documentElement.classList.add("desktop-app");
   }
 
-  // Adres çubuğundaki ?desktop=... token'ını temizle (cookie zaten ayarlandı)
+  // Strip one-time desktop auth token from URL now that the HttpOnly cookie is set
   try {
     if (window.location.search.includes("desktop=")) {
       history.replaceState(null, "", window.location.pathname + window.location.hash);
@@ -44,7 +42,7 @@
   const SVG_PULSE = `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>`;
 
   let _status = {
-    version: "2.6.5",
+    version: "2.7.0",
     githubRepo: "kurucaberk/aurora",
     isFrozen: false,
     alwaysOnTop: false,
@@ -129,7 +127,7 @@
       .trim();
   }
 
-  /* --- 0. Uyku & Görsel Performans Yönetimi --- */
+  /* Sleep & Visual Performance Management */
   function getPerfModePref() {
     try {
       return localStorage.getItem("auroraPerfMode") || "auto";
@@ -140,7 +138,7 @@
 
   function setSleepState(sleeping) {
     const mode = getPerfModePref();
-    // Tam Görsel modunda arka planda bile uyku moduna geçme (kar, ışıklar hep çalışsın)
+    // Full effects profile keeps ambient animations running when unfocused
     const next = mode === "full" ? false : Boolean(sleeping);
     if (next === _isSleeping) return;
     _isSleeping = next;
@@ -195,7 +193,7 @@
     if (sel) sel.value = mode;
   }
 
-  /* --- 0.5 Tek Eklenti Yöneticisi (Üst Üste Açılmayı Engeller) --- */
+  /* Overlay Coordinator (prevents overlapping drawers/popovers) */
   let _opacityOpen = false;
 
   function closeOpacityPopover() {
@@ -230,7 +228,7 @@
     },
   };
 
-  /* --- 1. İleri / Geri Sekme Geçmişi --- */
+  /* View Navigation History */
   const ViewHistory = {
     stack: [],
     index: -1,
@@ -285,7 +283,7 @@
     },
   };
 
-  /* --- 2. Özel Aurora Başlık Çubuğu --- */
+  /* Custom Frameless Titlebar */
   const ICON_MAX = `<svg width="11" height="11" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.35"/></svg>`;
   const ICON_RESTORE = `<svg width="11" height="11" viewBox="0 0 12 12"><rect x="1.8" y="3.5" width="6.5" height="6.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3.8 3.5V2.5A1.2 1.2 0 0 1 5 1.3h4.5a1.2 1.2 0 0 1 1.2 1.2V7a1.2 1.2 0 0 1-1.2 1.2H8.3" fill="none" stroke="currentColor" stroke-width="1.25"/></svg>`;
 
@@ -301,7 +299,7 @@
           <img src="aurora-logo.png" alt="Aurora" class="tb-logo" draggable="false" />
           <div class="tb-brand-text" data-win-drag="1">
             <span class="tb-app-name">Aurora</span>
-            <span class="tb-app-ver" id="tbAppVersion">v2.6.5</span>
+            <span class="tb-app-ver" id="tbAppVersion">v2.7.0</span>
           </div>
         </div>
         <div class="tb-nav-history">
@@ -488,7 +486,7 @@
     document.body.appendChild(frag);
   }
 
-  /* --- 3. Opaklık Popover --- */
+  /* Window Opacity Popover */
   function mountOpacityPopover() {
     if (document.getElementById("tbOpacityPopover")) return;
     const pop = document.createElement("div");
@@ -535,7 +533,7 @@
     });
   }
 
-  /* --- 4. Alt Durum Çubuğu (RAM kaldırıldı, Obsidian AuroraKasa kısayolu eklendi) --- */
+  /* Bottom Status Bar */
   function mountStatusBar() {
     if (document.getElementById("auroraStatusbar")) return;
     const bar = document.createElement("footer");
@@ -715,7 +713,7 @@
     syncEcoUi();
   }
 
-  /* --- 5. Sıradaki Etkinlik Canlı Göstergesi --- */
+  /* Next Upcoming Event Pill */
   function updateNextEventPill() {
     const btn = document.getElementById("tbNextEventBtn");
     const txt = document.getElementById("tbNextEventText");
@@ -753,7 +751,7 @@
     };
   }
 
-  /* --- 6. Çevrimdışı WebAudio Ortam Sesleri --- */
+  /* Offline WebAudio Ambient Sound Synthesizer */
   const AmbientAudio = {
     ctx: null,
     activeType: "",
@@ -867,7 +865,7 @@
     },
   };
 
-  /* --- 7. Odak Stüdyosu --- */
+  /* Focus Studio (Pomodoro, Ambient Audio & Zen Overlay) */
   const FocusStudio = {
     totalSec: 25 * 60,
     remainingSec: 25 * 60,
@@ -1136,7 +1134,7 @@
     },
   };
 
-  /* --- 8. Çekmece (Anında Açılan, Etiketsiz, Yerel Tarih/Saatli, Arama Çubuğu Senkronlu) --- */
+  /* Smart Workspace Drawer */
   const WorkspaceDrawer = {
     isOpen: false,
     activeTab: "all", // "all" | "text" | "link" | "image"
@@ -1195,7 +1193,7 @@
     mount() {
       if (document.getElementById("auroraWorkspaceDrawer")) return;
 
-      // Sunucu ön yüklemesinden 0 ms'de veriyi al (ilk açılışta ağ beklemesi ve donma sıfır)
+      // Hydrate immediately from server preload to avoid first-open network stall
       if (Array.isArray(window.__AURORA_PRELOAD__?.drawerItems)) {
         this.items = window.__AURORA_PRELOAD__.drawerItems.slice();
         this._sortItemsInPlace();
@@ -1315,7 +1313,7 @@
         if (file) this.saveImageFile(file);
       });
 
-      // Sürükle-bırak (Görsel veya Link/Metin)
+      // Drag-and-drop handler for images, URLs, and plain text
       drawer.addEventListener("dragover", (e) => {
         e.preventDefault();
         drawer.classList.add("is-drag-over");
@@ -1333,7 +1331,7 @@
         if (txt.trim()) this.savePayload({ text: txt.trim() });
       });
 
-      // Input/textarea içindeyken normal Ctrl+V/Z/X doğal çalışır; görsel yapıştırılırsa doğrudan yakalanır
+      // Preserve native clipboard shortcuts inside inputs while intercepting pasted images
       document.addEventListener(
         "paste",
         (e) => {
@@ -1400,7 +1398,7 @@
         }
       });
 
-      // Çekmece açıkken dışarıda herhangi bir yere tıklanınca otomatik kapat
+      // Dismiss drawer on outside click
       document.addEventListener("mousedown", (e) => {
         if (!this.isOpen) return;
         const target = e.target;
@@ -1416,12 +1414,12 @@
         this.close();
       });
 
-      // AI anahtarı aktifleştiğinde Çekmece kartlarındaki AI aktarma butonunu güncelle
+      // Refresh drawer action buttons when AI status changes
       window.addEventListener("aurora:aistatus", () => {
         if (this._renderedOnce) this.renderItems();
       });
 
-      // DOM ve listeyi uygulama boşta iken önceden ısıt -> ilk açılış anında sıfır donma
+      // Pre-render drawer list during idle time for zero-jank first open
       const warmRender = () => {
         if (this._loaded) {
           this.renderItems();
@@ -1964,7 +1962,7 @@
     },
   };
 
-  /* --- 9. Akıllı Pano Yüzen Yakalama Şeridi --- */
+  /* Smart Clipboard Floating Banner */
   let _clipDismissTimer = null;
 
   function onSmartClipboard(text) {
@@ -2017,7 +2015,7 @@
     _clipDismissTimer = setTimeout(dismiss, 14000);
   }
 
-  /* --- 10. Yerel Dışa Aktarma & Ayarlar Sekmesi Masaüstü Kartı --- */
+  /* Native Export Interceptor & Desktop Settings Card */
   function interceptNativeExports() {
     document.addEventListener(
       "click",
@@ -2292,7 +2290,7 @@
     updateStatusBar();
   }
 
-  /* --- 11. Tema DWM, Klavye Kısayolları & Uyku Dinleyicileri --- */
+  /* DWM Theme Sync, Global Shortcuts & Sleep Listeners */
   function observeThemeForDwm() {
     const sync = () => {
       const theme = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
@@ -2593,7 +2591,7 @@
   function scheduleStartupUpdateCheck() {
     if (window.__auroraAutoUpdateChecked) return;
     window.__auroraAutoUpdateChecked = true;
-    // Yalnızca Ayarlar'dan "Açılışta Otomatik Güncelleme Kontrolü" açık olan kullanıcılarda çalışır
+    // Run startup update check only when opted in via Desktop Settings
     if (!_status.autoUpdateCheck) return;
     setTimeout(async () => {
       if (!_status.autoUpdateCheck || _isUpdating || _updateUpToDate) return;
@@ -2657,7 +2655,7 @@
       if (qp && !qp.title) qp.title = "Hızlı Plan Ekle (Ctrl+Alt+N)";
     });
 
-    // Sol bara tıklayınca (aynı sekme dahil) açık olan tüm eklentileri kapat
+    // Dismiss open overlays on sidebar interaction
     document.querySelector(".sidebar")?.addEventListener(
       "click",
       () => {
@@ -2666,7 +2664,7 @@
       true
     );
 
-    // Maskot AI sohbeti açılırken diğer eklentileri kapat
+    // Close other overlays when mascot chat opens, and dismiss mascot chat on outside click / Escape
     document.addEventListener(
       "click",
       (e) => {
@@ -2680,7 +2678,34 @@
       true
     );
 
-    // Komut Paleti (Ctrl+K) açılırken diğer eklentileri kapat
+    document.addEventListener("mousedown", (e) => {
+      const chatPanel = document.getElementById("auroraChatPanel");
+      if (!chatPanel || chatPanel.classList.contains("is-hidden")) return;
+      const target = e.target;
+      if (
+        chatPanel.contains(target) ||
+        target.closest("#auroraMascotBtn") ||
+        target.closest(".aurora-mascot-wrap") ||
+        target.closest("#toast") ||
+        target.closest("#auroraUpdateModalBackdrop")
+      ) {
+        return;
+      }
+      const closeBtn = document.getElementById("auroraChatCloseBtn");
+      if (closeBtn) closeBtn.click();
+      else chatPanel.classList.add("is-hidden");
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      const chatPanel = document.getElementById("auroraChatPanel");
+      if (!chatPanel || chatPanel.classList.contains("is-hidden")) return;
+      const closeBtn = document.getElementById("auroraChatCloseBtn");
+      if (closeBtn) closeBtn.click();
+      else chatPanel.classList.add("is-hidden");
+    });
+
+    // Dismiss open overlays before opening Command Palette
     if (typeof CommandPalette !== "undefined" && !CommandPalette.__desktopHooked) {
       CommandPalette.__desktopHooked = true;
       const origCmdOpen = CommandPalette.open.bind(CommandPalette);
@@ -2690,7 +2715,7 @@
       };
     }
 
-    // PyWebView hazır olmasa bile 300ms içinde görünürlüğü serbest bırak (web/dev güvenlik ağı)
+    // Fallback reveal guard for dev/browser sessions without PyWebView
     setTimeout(() => {
       document.documentElement.classList.remove("aurora-booting");
     }, 300);

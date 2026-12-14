@@ -54,7 +54,7 @@ else:
 
 import server
 
-APP_VERSION = "2.6.4"
+APP_VERSION = "2.6.5"
 # GitHub deposu varsayılanı: yeni sürüm yayınlandığında tüm kurulumlar buradan güncellenir.
 DEFAULT_GITHUB_REPO = "kurucaberk/aurora"
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -815,6 +815,44 @@ def apply_window_icon(title_hint: str = "Aurora") -> None:
         pass
 
 
+def enable_taskbar_minimize_toggle(hwnd: int | None = None, title_hint: str = "Aurora") -> None:
+    """
+    Çerçevesiz (frameless) pencereye WS_MINIMIZEBOX | WS_SYSMENU stilini ekler.
+    Böylece pencere tamamen çerçevesiz kalırken Windows görev çubuğundaki Aurora
+    ikonuna ikinci kez tıklayınca yerel olarak simge durumuna küçülür (arka plana gider).
+    """
+    if sys.platform != "win32":
+        return
+    target = hwnd or _find_window_hwnd(title_hint)
+    if not target:
+        return
+    try:
+        user32 = ctypes.windll.user32
+        GWL_STYLE = -16
+        WS_MINIMIZEBOX = 0x00020000
+        WS_SYSMENU = 0x00080000
+        SWP_FLAGS = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020  # NOSIZE|NOMOVE|NOZORDER|NOACTIVATE|FRAMECHANGED
+
+        user32.GetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        user32.GetWindowLongW.restype = ctypes.c_long
+        user32.SetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_long]
+        user32.SetWindowLongW.restype = ctypes.c_long
+        user32.SetWindowPos.argtypes = [
+            ctypes.c_void_p, ctypes.c_void_p,
+            ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint,
+        ]
+        user32.SetWindowPos.restype = ctypes.c_bool
+
+        hwnd_p = ctypes.c_void_p(target)
+        cur_style = user32.GetWindowLongW(hwnd_p, GWL_STYLE)
+        want_flags = WS_MINIMIZEBOX | WS_SYSMENU
+        if (cur_style & want_flags) != want_flags:
+            user32.SetWindowLongW(hwnd_p, GWL_STYLE, cur_style | want_flags)
+            user32.SetWindowPos(hwnd_p, None, 0, 0, 0, 0, SWP_FLAGS)
+    except Exception:
+        pass
+
+
 def apply_win11_dwm_style(is_dark: bool = True, title_hint: str = "Aurora") -> None:
     """Windows 11 yerel yuvarlatılmış köşe + koyu/açık kenarlık uygular."""
     if sys.platform != "win32":
@@ -1102,6 +1140,7 @@ class AuroraDesktopApp:
             except Exception:
                 pass
             self.is_hidden_to_tray = False
+            enable_taskbar_minimize_toggle(title_hint="Aurora")
             self._bring_to_front()
             self._sync_theme_dwm()
             self.eval_js_safe("window.AuroraDesktop && window.AuroraDesktop.setSleepState(false);")
@@ -1131,6 +1170,7 @@ class AuroraDesktopApp:
                     px = wl + max(8, (wr - wl - pw) // 2)
                     py = wt + max(8, (wb - wt - ph) // 2)
                     _set_window_pos(hwnd, px, py, pw, ph)
+            enable_taskbar_minimize_toggle(hwnd=hwnd, title_hint="Aurora")
             self._sync_theme_dwm()
             apply_window_icon("Aurora")
             saved_opacity = int(self.config.get("opacity", 100))
@@ -2420,7 +2460,19 @@ class AuroraDesktopApp:
 
         self.window.events.closing += on_closing
 
+        if hasattr(self.window.events, "minimized"):
+            def on_minimized():
+                self.eval_js_safe("window.AuroraDesktop && window.AuroraDesktop.setSleepState(true);")
+                threading.Thread(target=trim_process_memory, daemon=True).start()
+            self.window.events.minimized += on_minimized
+
+        if hasattr(self.window.events, "restored"):
+            def on_restored():
+                self.eval_js_safe("window.AuroraDesktop && window.AuroraDesktop.setSleepState(false);")
+            self.window.events.restored += on_restored
+
         def on_loaded():
+            enable_taskbar_minimize_toggle(title_hint="Aurora")
             self._sync_theme_dwm(saved_theme)
             apply_window_icon("Aurora")
             self._attach_webview2_permission_guard()

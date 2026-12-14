@@ -63,7 +63,7 @@ DESKTOP_TOKEN = ""
 DESKTOP_WAKEUP_TOKEN = ""
 DESKTOP_WAKEUP_CALLBACK = None
 
-APP_VERSION = "2.6.3"
+APP_VERSION = "2.6.5"
 APP_NAME = "Aurora — Kişisel Planlama"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 NVIDIA_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
@@ -2971,14 +2971,35 @@ def build_local_ambient_insights(items: list[dict], user_settings: dict, drawer_
     }
 
 
+def _strip_leading_clock_from_day_insight(text: str) -> str:
+    """AI'nın kazara eklediği 'Bugün 19:41,' veya 'Saat 19:41,' ön ekini temizler; canlı saat istemciden eklenir."""
+    s = str(text or "").strip()
+    if not s:
+        return ""
+    s = re.sub(
+        r"^(?:bugün|bugun|şu\s*an|su\s*an)?\s*(?:saat\s*)?(?:[01]?\d|2[0-3])[:.][0-5]\d(?:'?(?:d[ae]|t[ae]|'da|'de|'ta|'te))?\s*[,;:\-–—]?\s*",
+        "",
+        s,
+        flags=re.IGNORECASE,
+    ).strip()
+    s = re.sub(r"^(?:bugün|bugun)\s*[,;:\-–—]\s*", "", s, flags=re.IGNORECASE).strip()
+    if len(s) > 1 and s[0].isupper() and not s[:2].isupper() and not s.startswith(("'", '"')):
+        # Türkçe büyük İ/I dönüşümüne dikkat ederek cümle devamını küçük harfle başlat
+        first = "i" if s[0] == "İ" else ("ı" if s[0] == "I" else s[0].lower())
+        s = first + s[1:]
+    return s
+
+
 def _compute_ambient_signature(items: list[dict], user_settings: dict) -> str:
-    today_str = datetime.now().strftime("%Y-%m-%d")
+    now_dt = datetime.now()
+    today_str = now_dt.strftime("%Y-%m-%d")
     mini = [
         (it.get("id"), it.get("title"), it.get("date"), it.get("time"), it.get("priority"), it.get("completed"))
         for it in items[:25]
     ]
     raw = json.dumps({
         "d": today_str,
+        "p": _get_time_period_hint(now_dt),
         "r": user_settings.get("role"),
         "rc": user_settings.get("roleConfig") or {},
         "i": user_settings.get("aiPersonalInstructions", ""),
@@ -2991,7 +3012,7 @@ def _compute_ambient_signature(items: list[dict], user_settings: dict) -> str:
 def _load_ambient_cache_from_db() -> dict | None:
     try:
         with get_conn() as conn:
-            row = conn.execute("SELECT payload FROM ai_cache WHERE cache_date = 'ambient_v2'").fetchone()
+            row = conn.execute("SELECT payload FROM ai_cache WHERE cache_date = 'ambient_v3'").fetchone()
         if row and row["payload"]:
             parsed = json.loads(row["payload"])
             if isinstance(parsed, dict) and isinstance(parsed.get("data"), dict):
@@ -3010,7 +3031,7 @@ def _save_ambient_cache_to_db(sig: str, ts: float, data: dict) -> None:
         payload = json.dumps({"sig": sig, "ts": ts, "data": data}, ensure_ascii=False)
         with get_conn() as conn:
             conn.execute(
-                "INSERT INTO ai_cache (cache_date, payload) VALUES ('ambient_v2', ?) "
+                "INSERT INTO ai_cache (cache_date, payload) VALUES ('ambient_v3', ?) "
                 "ON CONFLICT(cache_date) DO UPDATE SET payload = excluded.payload",
                 (payload,),
             )
@@ -3080,7 +3101,7 @@ def get_ambient_insights(force: bool = False, priority: str = "background") -> d
         cached_ts = float(_AMBIENT_CACHE.get("ts") or 0.0)
         age = max(0.0, now_wall - cached_ts)
         if cached_data and not force:
-            if (cached_sig == sig and age < 14400) or age < 25:
+            if (cached_sig == sig and age < 2400) or age < 25:
                 return {
                     "ok": True,
                     "mode": "ai",
@@ -3101,7 +3122,7 @@ def get_ambient_insights(force: bool = False, priority: str = "background") -> d
         "Kullanıcının tüm sekmeleri için TEK SEFERDE çok kısa (her biri en fazla 1 cümle, max 140 karakter), faydalı, doğal Türkçe gözlem/öneri üret:\n"
         '- "home": Ana sayfa için günün saatine uygun odak yorumu\n'
         '- "calendar": Aylık/haftalık takvim yoğunluğu, en dolu gün ve genel denge gözlemi\n'
-        '- "calendarDay": Yalnızca bugünün saatlik akışı, kalan müsait saatler veya bugünkü çakışmalar üzerine kısa yorum\n'
+        '- "calendarDay": Bugünün saatlik akışı, kalan müsait vakit veya çakışmalar üzerine kısa yorum. KESİNLİKLE "Bugün" veya anlık saat (örn. "19:41") YAZMA; doğrudan küçük harfle başlayan devam cümlesi yaz (örn: "akşamın geri kalanı müsait; ders çalışma veya mola planlamak için uygun bir zaman."), çünkü sistem "Bugün HH:MM, " kısmını canlı olarak kendisi yazar.\n'
         '- "notes": Tarihsiz, gecikmiş veya kritik notlara dair düzenleyici öneri\n'
         '- "holidays": Rolüne/sınav/vardiya düzenine göre kısa mola veya tatil tavsiyesi\n'
         "YALNIZCA geçerli JSON döndür (ek metin/markdown yok):\n"
@@ -3140,7 +3161,7 @@ def get_ambient_insights(force: bool = False, priority: str = "background") -> d
         merged = {
             "home": str(ai_res.get("home") or local_insights["home"]).strip()[:180],
             "calendar": str(ai_res.get("calendar") or local_insights["calendar"]).strip()[:180],
-            "calendarDay": str(ai_res.get("calendarDay") or local_insights["calendarDay"]).strip()[:180],
+            "calendarDay": _strip_leading_clock_from_day_insight(ai_res.get("calendarDay") or local_insights["calendarDay"])[:180],
             "notes": str(ai_res.get("notes") or local_insights["notes"]).strip()[:180],
             "holidays": str(ai_res.get("holidays") or local_insights["holidays"]).strip()[:180],
         }
@@ -4448,7 +4469,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 )
             conn.execute("DELETE FROM settings WHERE key = 'nvidiaApiKey'")
             if ai_profile_changed:
-                conn.execute("DELETE FROM ai_cache WHERE cache_date IN ('ambient_v2', ?)", (datetime.now().strftime("%Y-%m-%d"),))
+                conn.execute("DELETE FROM ai_cache WHERE cache_date IN ('ambient_v3', ?)", (datetime.now().strftime("%Y-%m-%d"),))
             current = get_user_settings_from_db(conn, mask_secret=True)
 
         self._send_json(200, {"userSettings": current})

@@ -1213,6 +1213,9 @@ const ClockManager = {
     const minuteKey = `${today} ${DateUtils.pad(now.getHours())}:${DateUtils.pad(now.getMinutes())}`;
     const dateChanged = Boolean(this.lastDate && this.lastDate !== today);
     const minuteChanged = Boolean(this.lastMinute && this.lastMinute !== minuteKey);
+    if ((forceDom || minuteChanged || dateChanged) && typeof AmbientAiManager !== "undefined") {
+      AmbientAiManager.updateLiveClock(now);
+    }
     if (dateChanged) {
       ViewScheduler.markDirty("home", "calendar", "notes");
     } else if (minuteChanged) {
@@ -2360,11 +2363,21 @@ const CalendarView = {
   init() {
     this.mountSmartControls();
     $("calPrevBtn")?.addEventListener("click", () => {
+      if (this.viewMode === "timeline") {
+        const curDt = DateUtils.parseLocalDate(this.selectedDate) || new Date();
+        this.focusDate(DateUtils.toLocalDateStr(DateUtils.addDays(curDt, -1)));
+        return;
+      }
       this.month -= 1;
       if (this.month < 0) { this.month = 11; this.year -= 1; }
       this.render();
     });
     $("calNextBtn")?.addEventListener("click", () => {
+      if (this.viewMode === "timeline") {
+        const curDt = DateUtils.parseLocalDate(this.selectedDate) || new Date();
+        this.focusDate(DateUtils.toLocalDateStr(DateUtils.addDays(curDt, 1)));
+        return;
+      }
       this.month += 1;
       if (this.month > 11) { this.month = 0; this.year += 1; }
       this.render();
@@ -2634,8 +2647,7 @@ const CalendarView = {
   renderGrid() {
     const grid = $("calendarGrid");
     if (!grid) return;
-    const monthLabel = $("calMonthLabel");
-    if (monthLabel) monthLabel.textContent = `${TR_MONTHS[this.month]} ${this.year}`;
+    this.updateHeaderLabel();
 
     const map = new Map();
     DataStore.getAllItems().forEach((item) => {
@@ -2912,6 +2924,7 @@ const CalendarView = {
     const isTodaySelected = this.selectedDate === todayStr;
     const dateLabelEl = $("calSelectedDateLabel");
     if (dateLabelEl) dateLabelEl.textContent = DateUtils.formatLongTurkish(this.selectedDate);
+    this.updateHeaderLabel();
     const eyebrowEl = document.querySelector("#dayDetailPanel .detail-eyebrow");
     if (eyebrowEl) {
       eyebrowEl.innerHTML = isTodaySelected
@@ -3327,6 +3340,27 @@ const CalendarView = {
     }
   },
 
+  updateHeaderLabel() {
+    const labelEl = $("calMonthLabel");
+    const prevBtn = $("calPrevBtn");
+    const nextBtn = $("calNextBtn");
+    const isTl = this.viewMode === "timeline";
+    if (labelEl) {
+      labelEl.textContent = isTl
+        ? DateUtils.formatLongTurkish(this.selectedDate)
+        : `${TR_MONTHS[this.month]} ${this.year}`;
+      labelEl.classList.toggle("is-timeline-date", isTl);
+    }
+    if (prevBtn) {
+      prevBtn.title = isTl ? "Önceki Gün" : "Önceki Ay";
+      prevBtn.setAttribute("aria-label", isTl ? "Önceki Gün" : "Önceki Ay");
+    }
+    if (nextBtn) {
+      nextBtn.title = isTl ? "Sonraki Gün" : "Sonraki Ay";
+      nextBtn.setAttribute("aria-label", isTl ? "Sonraki Gün" : "Sonraki Ay");
+    }
+  },
+
   syncCalendarModeUi() {
     const grid = $("calendarGrid");
     const weekdays = grid?.previousElementSibling;
@@ -3339,6 +3373,7 @@ const CalendarView = {
     }
     if (legend) legend.classList.toggle("is-hidden", isTl);
     if (timeline) timeline.classList.toggle("is-hidden", !isTl);
+    this.updateHeaderLabel();
     if (typeof AmbientAiManager !== "undefined") AmbientAiManager.renderCalendarBar();
   },
 
@@ -3541,9 +3576,6 @@ const CalendarView = {
     const isPastDay = this.selectedDate < todayStr;
     const nowMin = now.getHours() * 60 + now.getMinutes();
 
-    const prevDate = DateUtils.toLocalDateStr(DateUtils.addDays(DateUtils.parseLocalDate(this.selectedDate) || now, -1));
-    const nextDate = DateUtils.toLocalDateStr(DateUtils.addDays(DateUtils.parseLocalDate(this.selectedDate) || now, 1));
-
     let summaryText = "";
     if (isPastDay) {
       const pastParts = [];
@@ -3593,11 +3625,7 @@ const CalendarView = {
 
     pane.innerHTML = `
       <div class="cal-tl-header">
-        <div class="cal-tl-nav">
-          <button type="button" class="icon-action-btn" id="calTlPrevDayBtn" title="Önceki Gün" aria-label="Önceki Gün">${AURORA_ICONS.chevLeft}</button>
-          <strong class="cal-tl-date-title">${escapeHtml(DateUtils.formatLongTurkish(this.selectedDate))}</strong>
-          <button type="button" class="icon-action-btn" id="calTlNextDayBtn" title="Sonraki Gün" aria-label="Sonraki Gün">${AURORA_ICONS.chevRight}</button>
-        </div>
+        <strong class="cal-tl-date-title">${escapeHtml(DateUtils.formatLongTurkish(this.selectedDate))}</strong>
         <span class="cal-tl-summary${isPastDay ? " is-past" : ""}${exams.length ? " is-exam-day" : ""}">${escapeHtml(summaryText)}</span>
       </div>
       ${allDayHtml}
@@ -3614,9 +3642,6 @@ const CalendarView = {
         </div>
       </div>
     `;
-
-    $("calTlPrevDayBtn")?.addEventListener("click", () => this.focusDate(prevDate));
-    $("calTlNextDayBtn")?.addEventListener("click", () => this.focusDate(nextDate));
 
     const track = $("calTlTrack");
     if (!track) return;
@@ -5524,8 +5549,51 @@ const AmbientAiManager = {
   _retryTimer: null,
   _retryCount: 0,
   _inFlight: false,
+  _lastPeriod: "",
+
+  _getPeriod(now = new Date()) {
+    const h = now.getHours();
+    if (h < 6) return "gece";
+    if (h < 12) return "sabah";
+    if (h < 14) return "ogle";
+    if (h < 18) return "ogleden_sonra";
+    if (h < 22) return "aksam";
+    return "gece";
+  },
+
+  _stripLeadingClock(text) {
+    let s = String(text || "").trim();
+    if (!s) return "";
+    s = s.replace(
+      /^(?:bugün|bugun|şu\s*an|su\s*an)?\s*(?:saat\s*)?(?:[01]?\d|2[0-3])[:.][0-5]\d(?:'?(?:d[ae]|t[ae]))?\s*[,;:\-–—]?\s*/i,
+      ""
+    ).trim();
+    s = s.replace(/^(?:bugün|bugun)\s*[,;:\-–—]\s*/i, "").trim();
+    if (s.length > 1 && /^[A-ZÇĞİÖŞÜ]/.test(s) && !/^[A-ZÇĞİÖŞÜ]{2}/.test(s) && !s.startsWith("'") && !s.startsWith('"')) {
+      s = s.charAt(0).toLocaleLowerCase("tr-TR") + s.slice(1);
+    }
+    return s;
+  },
+
+  updateLiveClock(now = new Date()) {
+    const hhmm = `${DateUtils.pad(now.getHours())}:${DateUtils.pad(now.getMinutes())}`;
+    const clockSpan = $("calLiveInsightClock");
+    if (clockSpan && clockSpan.textContent !== hhmm) {
+      clockSpan.textContent = hhmm;
+    }
+    const period = this._getPeriod(now);
+    if (this._lastPeriod && this._lastPeriod !== period) {
+      this._lastPeriod = period;
+      if (typeof AiProfileManager === "undefined" || AiProfileManager.ambientEnabled) {
+        this.refresh(false);
+      }
+    } else if (!this._lastPeriod) {
+      this._lastPeriod = period;
+    }
+  },
 
   init() {
+    this._lastPeriod = this._getPeriod(new Date());
     this.refresh(false);
   },
 
@@ -5580,11 +5648,12 @@ const AmbientAiManager = {
     const viewEl = $(viewId);
     if (!viewEl) return;
     const container = viewEl.querySelector(".view-container") || viewEl;
+    const hasHtml = typeof opts.htmlOverride === "string" && opts.htmlOverride.length > 0;
     const text = typeof opts.textOverride === "string"
       ? opts.textOverride
       : ((this.insights && this.insights[tabKey]) || "");
     let bar = container.querySelector(`.aurora-ambient-bar[data-ambient-tab="${tabKey}"]`);
-    if (!text) {
+    if (!hasHtml && !text) {
       if (bar) bar.remove();
       return;
     }
@@ -5599,10 +5668,11 @@ const AmbientAiManager = {
     const isAi = this.mode === "ai";
     const pillLabel = opts.pillLabel || (isAi ? "AI İnceleme" : "Akıllı Özet");
     bar.classList.toggle("is-ai", isAi);
+    const bodyHtml = hasHtml ? opts.htmlOverride : escapeHtml(text);
     bar.innerHTML = `
       <div class="aurora-ambient-left">
         <span class="aurora-ambient-pill">${AURORA_ICONS.sparkle}<span>${escapeHtml(pillLabel)}</span></span>
-        <span class="aurora-ambient-text">${escapeHtml(text)}</span>
+        <span class="aurora-ambient-text">${bodyHtml}</span>
       </div>
       <button type="button" class="aurora-ambient-refresh" title="Yorumu yenile" aria-label="Yorumu yenile">${ICON_REFRESH}</button>
     `;
@@ -5624,7 +5694,8 @@ const AmbientAiManager = {
       return;
     }
     const selDate = CalendarView.selectedDate;
-    const todayStr = DateUtils.toLocalDateStr();
+    const now = new Date();
+    const todayStr = DateUtils.toLocalDateStr(now);
     const isToday = selDate === todayStr;
     const schedMatches = CalendarView._lastScheduleData && CalendarView._lastScheduleData.date === selDate;
     const schedInsight = schedMatches ? (CalendarView._lastScheduleData.dayInsight || "") : "";
@@ -5639,12 +5710,24 @@ const AmbientAiManager = {
       instantFallback = `Vardiya günü (${clientCtx.shifts[0].label}); kişisel planlarını çalışma saatleri dışına alabilirsin.`;
     }
     const aiDayInsight = (this.insights && this.insights.calendarDay) || "";
-    const text = isToday
+    const rawText = isToday
       ? (clientCtx.exams.length ? (schedInsight || instantFallback) : (isAi && aiDayInsight ? aiDayInsight : (schedInsight || instantFallback || aiDayInsight || this.insights?.calendar || "")))
       : (schedInsight || instantFallback || aiDayInsight || this.insights?.calendar || "");
+
+    const pillLabel = isAi && isToday && !clientCtx.exams.length ? "Günlük İnceleme" : "Günlük Özet";
+    if (isToday && rawText) {
+      const liveClock = `${DateUtils.pad(now.getHours())}:${DateUtils.pad(now.getMinutes())}`;
+      const body = this._stripLeadingClock(rawText);
+      this._mountBar("view-calendar", "calendar", {
+        htmlOverride: `Bugün <span id="calLiveInsightClock">${liveClock}</span>, ${escapeHtml(body)}`,
+        pillLabel,
+      });
+      return;
+    }
+
     this._mountBar("view-calendar", "calendar", {
-      textOverride: text,
-      pillLabel: isAi && isToday && !clientCtx.exams.length ? "Günlük İnceleme" : "Günlük Özet",
+      textOverride: rawText,
+      pillLabel,
     });
   },
 

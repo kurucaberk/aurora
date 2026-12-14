@@ -3191,3 +3191,137 @@ html.desktop-app #view-aurora-ai.is-active {
 .aurora-voice-modal {
   max-width: 400px;
 }
+
+/* ==========================================================================
+   v2.6.2 — SADE GÜNLÜK AKIŞ, GEÇMİŞ PERDESİ & ÖZEL SVG İKON HİZALAMA
+   ========================================================================== */
+
+.ui-inline-row,
+.aurora-ambient-pill,
+.zen-eyebrow,
+.ai-hub-prefs-btn,
+.ai-hub-starter-chip,
+.ai-hub-act-btn,
+.ai-hub-msg-img-badge,
+.cal-auto-slot-btn,
+.cal-resolve-btn,
+.detect-chip,
+.backup-actions-row .btn-soft,
+.ai-tone-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.aurora-ambient-pill {
+  gap: 5px;
+}
+
+.ai-hub-msg-img-badge {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.ai-hub-orb svg {
+  width: 22px;
+  height: 22px;
+}
+
+/* Sade Günlük Akış: geçmiş saat karartma perdesi & gelecek saat ghost ipucu */
+.cal-tl-summary.is-past {
+  color: var(--muted);
+  opacity: 0.8;
+}
+
+.cal-tl-allday-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  overflow-x: auto;
+}
+
+.cal-tl-allday-lbl {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cal-tl-allday-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cal-tl-allday-chip {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+
+.cal-tl-past-shade {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  background: rgba(128, 134, 152, 0.08);
+  pointer-events: none;
+  z-index: 1;
+  transition: height 0.45s ease;
+}
+
+[data-theme="dark"] .cal-tl-past-shade {
+  background: rgba(12, 13, 18, 0.34);
+}
+
+.cal-tl-hour-row.is-past-hour {
+  opacity: 0.42;
+}
+
+.cal-tl-scroll.is-past-day .cal-tl-block {
+  cursor: default;
+}
+
+.cal-tl-hour-hit {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 10px;
+  z-index: 2;
+}
+
+.cal-tl-hour-hit.is-past-hour,
+.cal-tl-hour-hit:disabled {
+  pointer-events: none;
+  cursor: default;
+}
+
+.cal-tl-hour-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  background-color: var(--accent-soft);
+  opacity: 0;
+  transform: translateX(4px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+  pointer-events: none;
+}
+
+.cal-tl-hour-hit:hover .cal-tl-hour-ghost {
+  opacity: 1;
+  transform: translateX(0);
+}

@@ -54,7 +54,7 @@ else:
 
 import server
 
-APP_VERSION = "2.6.1"
+APP_VERSION = "2.6.2"
 # GitHub deposu varsayılanı: yeni sürüm yayınlandığında tüm kurulumlar buradan güncellenir.
 DEFAULT_GITHUB_REPO = "kurucaberk/aurora"
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -697,62 +697,6 @@ def trigger_win_v_clipboard_history() -> bool:
         return False
 
 
-def trigger_win_h_voice_typing() -> bool:
-    """Windows 10/11 yerel Sesle Yazma (Win + H) aracını gerçek Win32 SendInput ile açar/kapatır."""
-    if sys.platform != "win32":
-        return False
-    try:
-        user32 = ctypes.windll.user32
-        INPUT_KEYBOARD = 1
-        KEYEVENTF_KEYUP = 0x0002
-        VK_LWIN = 0x5B
-        VK_H = 0x48
-        VK_CONTROL = 0x11
-        VK_MENU = 0x12
-        VK_SHIFT = 0x10
-
-        user32.SendInput.argtypes = [ctypes.c_uint, ctypes.POINTER(_INPUT), ctypes.c_int]
-        user32.SendInput.restype = ctypes.c_uint
-        user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
-        user32.GetAsyncKeyState.restype = ctypes.c_short
-
-        def _kb(vk: int, flags: int = 0) -> _INPUT:
-            inp = _INPUT()
-            inp.type = INPUT_KEYBOARD
-            inp.union.ki.wVk = vk
-            inp.union.ki.wScan = 0
-            inp.union.ki.dwFlags = flags
-            inp.union.ki.time = 0
-            inp.union.ki.dwExtraInfo = 0
-            return inp
-
-        events: list[_INPUT] = []
-        for mod_vk in (VK_CONTROL, VK_MENU, VK_SHIFT):
-            if (user32.GetAsyncKeyState(mod_vk) & 0x8000) != 0:
-                events.append(_kb(mod_vk, KEYEVENTF_KEYUP))
-
-        events.extend([
-            _kb(VK_LWIN, 0),
-            _kb(VK_H, 0),
-            _kb(VK_H, KEYEVENTF_KEYUP),
-            _kb(VK_LWIN, KEYEVENTF_KEYUP),
-        ])
-
-        arr = (_INPUT * len(events))(*events)
-        sent = user32.SendInput(len(events), arr, ctypes.sizeof(_INPUT))
-        if sent > 0:
-            return True
-
-        user32.keybd_event.argtypes = [ctypes.c_ubyte, ctypes.c_ubyte, ctypes.c_uint32, ctypes.c_size_t]
-        user32.keybd_event(VK_LWIN, 0, 0, 0)
-        user32.keybd_event(VK_H, 0, 0, 0)
-        user32.keybd_event(VK_H, 0, KEYEVENTF_KEYUP, 0)
-        user32.keybd_event(VK_LWIN, 0, KEYEVENTF_KEYUP, 0)
-        return True
-    except Exception:
-        return False
-
-
 def normalize_github_repo(raw: str) -> str:
     """https://github.com/user/repo veya user/repo metnini 'user/repo' biçimine indirger."""
     s = str(raw or "").strip()
@@ -1357,23 +1301,6 @@ class AuroraDesktopApp:
             trigger_win_v_clipboard_history()
 
         threading.Thread(target=_fire, name="AuroraWinV", daemon=True).start()
-        return {"ok": True}
-
-    def start_voice_typing(self) -> dict:
-        """Windows yerel Sesle Yazma (Win + H) aracını güvenli şekilde başlatır/durdurur."""
-        if sys.platform != "win32":
-            return {"ok": False, "error": "Yerel sesle yazma yalnızca Windows'ta desteklenir."}
-        if not self.config.get("voiceConsent", False):
-            self.config["voiceConsent"] = True
-            save_desktop_config(self.config)
-
-        def _fire():
-            time.sleep(0.07)
-            self._bring_to_front()
-            time.sleep(0.05)
-            trigger_win_h_voice_typing()
-
-        threading.Thread(target=_fire, name="AuroraWinH", daemon=True).start()
         return {"ok": True}
 
     def _attach_webview2_permission_guard(self) -> None:
@@ -1989,7 +1916,7 @@ class AuroraDesktopApp:
             self.notify("Güncelsiniz • Aurora", msg, play_sound=False)
             self.eval_js_safe("window.AuroraDesktop && window.AuroraDesktop.setUpToDate && window.AuroraDesktop.setUpToDate();")
             if not self.is_hidden_to_tray:
-                self.eval_js_safe(f"typeof Toast !== 'undefined' && Toast.show({json.dumps('✓ ' + msg)});")
+                self.eval_js_safe(f"typeof Toast !== 'undefined' && Toast.show({json.dumps(msg)});")
 
     def _start_tray_thread(self) -> None:
         if pystray is None or Image is None:
@@ -2277,9 +2204,6 @@ class AuroraDesktopApp:
 
             def open_windows_clipboard_history(self):
                 return app.open_windows_clipboard_history()
-
-            def start_voice_typing(self):
-                return app.start_voice_typing()
 
             def check_for_updates(self, repo_override: str = ""):
                 return app.check_for_updates(repo_override)

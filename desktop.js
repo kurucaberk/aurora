@@ -28,9 +28,23 @@
   const SVG_CLOSE = `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
   const SVG_REFRESH = `<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"></path><polyline points="21 3 21 9 15 9"></polyline></svg>`;
   const SVG_DOWNLOAD = `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`;
+  const SVG_SPARKLE = `<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3z"></path><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"></path></svg>`;
+  const SVG_BOLT = `<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>`;
+  const SVG_FOLDER = `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>`;
+  const SVG_FILE = `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>`;
+  const SVG_IMAGE = `<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"></rect><circle cx="8.5" cy="9.5" r="1.5"></circle><polyline points="21 15 16 10 5 20"></polyline></svg>`;
+  const SVG_CLIPBOARD = `<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="4" rx="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path></svg>`;
+  const SVG_COPY = `<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
+  const SVG_EDIT = `<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>`;
+  const SVG_EXTERNAL = `<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"></line><polyline points="7 7 17 7 17 17"></polyline></svg>`;
+  const SVG_PIN = `<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="17" x2="12" y2="22"></line><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"></path></svg>`;
+  const SVG_RAIN = `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 13v8"></path><path d="M8 13v8"></path><path d="M12 15v8"></path><path d="M20 16.58A5 5 0 0 0 18 7h-1.26A8 8 0 1 0 4 15.25"></path></svg>`;
+  const SVG_WIND = `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.59 4.59A2 2 0 1 1 11 8H2"></path><path d="M12.59 19.41A2 2 0 1 0 14 16H2"></path><path d="M17.73 7.73A2.5 2.5 0 1 1 19.5 12H2"></path></svg>`;
+  const SVG_COFFEE = `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8h1a4 4 0 0 1 0 8h-1"></path><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"></path><line x1="6" y1="1" x2="6" y2="4"></line><line x1="10" y1="1" x2="10" y2="4"></line><line x1="14" y1="1" x2="14" y2="4"></line></svg>`;
+  const SVG_PULSE = `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>`;
 
   let _status = {
-    version: "2.6.1",
+    version: "2.6.2",
     githubRepo: "kurucaberk/aurora",
     isFrozen: false,
     alwaysOnTop: false,
@@ -165,11 +179,11 @@
     const isLite = document.documentElement.classList.contains("perf-lite");
     const sbEco = document.getElementById("sbEcoBtn");
     if (sbEco) {
-      sbEco.textContent = mode === "full"
-        ? "✨ Efektler: Tam"
+      sbEco.innerHTML = mode === "full"
+        ? `${SVG_SPARKLE}<span>Efektler: Tam</span>`
         : isLite
-          ? "⚡ Efektler: Tasarruf"
-          : "✨ Efektler: Dengeli";
+          ? `${SVG_BOLT}<span>Efektler: Tasarruf</span>`
+          : `${SVG_SPARKLE}<span>Efektler: Dengeli</span>`;
       sbEco.classList.toggle("is-eco", isLite);
       sbEco.title = mode === "full"
         ? "Görsel efektler arka planda da tam kalitede çalışır — Değiştirmek için tıkla"
@@ -287,7 +301,7 @@
           <img src="aurora-logo.png" alt="Aurora" class="tb-logo" draggable="false" />
           <div class="tb-brand-text" data-win-drag="1">
             <span class="tb-app-name">Aurora</span>
-            <span class="tb-app-ver" id="tbAppVersion">v2.6.1</span>
+            <span class="tb-app-ver" id="tbAppVersion">v2.6.2</span>
           </div>
         </div>
         <div class="tb-nav-history">
@@ -448,7 +462,7 @@
       el.className = "aurora-snap-indicator";
       document.body.appendChild(el);
     }
-    const labels = { top: "⬆ Bırak: Tam Ekran", left: "⬅ Bırak: Sol Yarıya Yasla", right: "➡ Bırak: Sağ Yarıya Yasla" };
+    const labels = { top: "Bırak: Tam Ekran", left: "Bırak: Sol Yarıya Yasla", right: "Bırak: Sağ Yarıya Yasla" };
     el.textContent = labels[zone] || "";
   }
 
@@ -531,7 +545,7 @@
       <div class="sb-group sb-left">
         <button type="button" class="sb-item" id="sbVaultBtn" title="Obsidian uyumlu yerel veri klasörünü (AuroraKasa) aç">
           <span class="sb-live-dot"></span>
-          <span>📁 AuroraKasa</span>
+          ${SVG_FOLDER}<span>AuroraKasa</span>
         </button>
         <button type="button" class="sb-item" id="sbTodayBtn" title="Ana Sayfaya git">Bugün: 0/0</button>
       </div>
@@ -543,7 +557,7 @@
       </div>
 
       <div class="sb-group sb-right">
-        <button type="button" class="sb-item" id="sbEcoBtn" title="Görsel efekt profilini değiştir">✨ Efektler: Dengeli</button>
+        <button type="button" class="sb-item" id="sbEcoBtn" title="Görsel efekt profilini değiştir">${SVG_SPARKLE}<span>Efektler: Dengeli</span></button>
       </div>
     `;
     document.body.appendChild(bar);
@@ -560,9 +574,9 @@
       const next = cur === "auto" ? "lite" : cur === "lite" ? "full" : "auto";
       applyPerfMode(next);
       const labels = {
-        auto: "Efektler: Dengeli (pencere açıkken çalışır) ✨",
-        lite: "Efektler: Tasarruf modu (düşük CPU) ⚡",
-        full: "Efektler: Tam görünüm (her zaman açık) ✨",
+        auto: "Efektler: Dengeli (pencere açıkken çalışır)",
+        lite: "Efektler: Tasarruf modu (düşük CPU)",
+        full: "Efektler: Tam görünüm (her zaman açık)",
       };
       showToast(labels[next]);
     });
@@ -922,10 +936,10 @@
             <button type="button" class="btn-link" id="tbAmbientStopBtn" style="font-size:11px;padding:1px 6px;">Durdur</button>
           </div>
           <div class="tb-ambient-grid">
-            <button type="button" class="tb-ambient-btn" data-ambient-sound="rain">🌧 Yağmur</button>
-            <button type="button" class="tb-ambient-btn" data-ambient-sound="brown">🌌 Rüzgar</button>
-            <button type="button" class="tb-ambient-btn" data-ambient-sound="cafe">☕ Kafe</button>
-            <button type="button" class="tb-ambient-btn" data-ambient-sound="drone">✦ Nabız</button>
+            <button type="button" class="tb-ambient-btn" data-ambient-sound="rain">${SVG_RAIN}<span>Yağmur</span></button>
+            <button type="button" class="tb-ambient-btn" data-ambient-sound="brown">${SVG_WIND}<span>Rüzgar</span></button>
+            <button type="button" class="tb-ambient-btn" data-ambient-sound="cafe">${SVG_COFFEE}<span>Kafe</span></button>
+            <button type="button" class="tb-ambient-btn" data-ambient-sound="drone">${SVG_PULSE}<span>Nabız</span></button>
           </div>
           <div class="tb-volume-row">
             <span>Ses</span>
@@ -939,7 +953,7 @@
       zen.id = "auroraZenOverlay";
       zen.className = "aurora-zen-overlay is-hidden";
       zen.innerHTML = `
-        <span class="zen-eyebrow">✦ Aurora Zen Odak Modu</span>
+        <span class="zen-eyebrow">${SVG_SPARKLE}<span>Aurora Zen Odak Modu</span></span>
         <div class="zen-clock" id="zenClockDisplay">25:00</div>
         <p class="zen-task-title" id="zenTaskTitle">Serbest Odaklanma</p>
         <div class="zen-controls">
@@ -995,7 +1009,7 @@
       document.getElementById("zenDoneTaskBtn")?.addEventListener("click", () => {
         if (this.linkedTaskId && typeof DataStore !== "undefined") {
           DataStore.updateItem(this.linkedTaskId, { completed: true });
-          showToast("Bağlı görev tamamlandı işaretlendi ✓");
+          showToast("Bağlı görev tamamlandı işaretlendi");
           this.linkedTaskId = "";
           this.refreshTaskOptions();
           this.render();
@@ -1080,7 +1094,7 @@
             }
           }
           api?.send_notification("Odak Süresi Tamamlandı • Aurora", `${mins} dakikalık odak bloğunu tamamladın!`);
-          showToast(`${mins} dakikalık odak bloğu tamamlandı! 🎉`);
+          showToast(`${mins} dakikalık odak bloğu tamamlandı`);
         }
         this.render();
       }, 1000);
@@ -1231,8 +1245,8 @@
             <input type="file" id="drawerImageFileInput" accept="image/*" class="is-hidden" />
             <div class="drawer-capture-actions">
               <div class="drawer-capture-left">
-                <button type="button" class="drawer-mini-btn" id="drawerPickImageBtn" title="Bilgisayardan görsel ekle">🖼️ Görsel</button>
-                <button type="button" class="drawer-mini-btn" id="drawerSmartPasteBtn" title="Pano Geçmişini Aç (Win+V) veya Panodan Yapıştır">📋 Pano</button>
+                <button type="button" class="drawer-mini-btn" id="drawerPickImageBtn" title="Bilgisayardan görsel ekle">${SVG_IMAGE}<span>Görsel</span></button>
+                <button type="button" class="drawer-mini-btn" id="drawerSmartPasteBtn" title="Pano Geçmişini Aç (Win+V) veya Panodan Yapıştır">${SVG_CLIPBOARD}<span>Pano</span></button>
               </div>
               <button type="button" class="btn-primary drawer-save-btn" id="drawerAddBtn" title="Kaydet (Ctrl+Enter)">Kaydet</button>
             </div>
@@ -1242,7 +1256,7 @@
         <div class="drawer-body" id="drawerItemsList"></div>
 
         <details class="drawer-footer-extras" id="drawerExtrasDetails">
-          <summary><span>📌 Karalama & Sabit Dosyalar</span><span>▾</span></summary>
+          <summary><span class="ui-inline-row">${SVG_PIN}<span>Karalama & Sabit Dosyalar</span></span><span>▾</span></summary>
           <textarea id="drawerScratchInput" class="drawer-scratchpad" placeholder="Hızlı karalama (AuroraKasa/Karalama.md)..."></textarea>
           <div style="display:flex;gap:6px;">
             <button type="button" class="drawer-mini-btn" id="drawerPinFileBtn">+ Dosya</button>
@@ -1532,7 +1546,7 @@
         } else {
           this.renderItems();
         }
-        showToast("Çekmeceye kaydedildi ✓");
+        showToast("Çekmeceye kaydedildi");
 
         if (saved.category === "link" && saved._autoTitlePending) {
           setTimeout(() => this.fetchItems(true), 3500);
@@ -1687,7 +1701,7 @@
                 this.editingId = "";
                 this._syncGlobalSearch();
                 this.renderItems();
-                showToast("Güncellendi ✓");
+                showToast("Güncellendi");
               }
             };
 
@@ -1726,11 +1740,11 @@
                   ${timeDisplay ? `<span class="drawer-time-lbl">${esc(timeDisplay)}</span>` : ""}
                 </div>
                 <div class="drawer-item-actions">
-                  ${it.category === "link" ? `<button type="button" class="icon-action-btn" data-act="open" title="Tarayıcıda Aç">↗</button>` : ""}
-                  ${it.category === "image" ? `<button type="button" class="icon-action-btn" data-act="vision" title="Görsel AI'a Gönder">✦</button>` : ""}
-                  ${(it.category === "text" || it.category === "link") && window.AuroraAi && window.AuroraAi.isActive() ? `<button type="button" class="icon-action-btn" data-act="ai-convert" title="AI ile Takvime / Notlara Aktar">✦</button>` : ""}
-                  <button type="button" class="icon-action-btn" data-act="copy" title="Kopyala">📋</button>
-                  <button type="button" class="icon-action-btn" data-act="edit" title="Düzenle">✎</button>
+                  ${it.category === "link" ? `<button type="button" class="icon-action-btn" data-act="open" title="Tarayıcıda Aç">${SVG_EXTERNAL}</button>` : ""}
+                  ${it.category === "image" ? `<button type="button" class="icon-action-btn" data-act="vision" title="Görsel AI'a Gönder">${SVG_SPARKLE}</button>` : ""}
+                  ${(it.category === "text" || it.category === "link") && window.AuroraAi && window.AuroraAi.isActive() ? `<button type="button" class="icon-action-btn" data-act="ai-convert" title="AI ile Takvime / Notlara Aktar">${SVG_SPARKLE}</button>` : ""}
+                  <button type="button" class="icon-action-btn" data-act="copy" title="Kopyala">${SVG_COPY}</button>
+                  <button type="button" class="icon-action-btn" data-act="edit" title="Düzenle">${SVG_EDIT}</button>
                   <button type="button" class="icon-action-btn is-danger" data-act="delete" title="Sil">${SVG_CLOSE}</button>
                 </div>
               </div>
@@ -1800,7 +1814,7 @@
                 }
                 if (typeof DataStore !== "undefined") {
                   const created = DataStore.createItem({ ...d.item, source: "drawer-ai" });
-                  showToast(created.date ? `Takvime eklendi: ${created.title} ✓` : `Notlara eklendi: ${created.title} ✓`);
+                  showToast(created.date ? `Takvime eklendi: ${created.title}` : `Notlara eklendi: ${created.title}`);
                 }
               } catch (_) {
                 showToast("Aktarım sırasında bağlantı hatası");
@@ -1813,7 +1827,7 @@
               const copyVal = it.category === "link" ? it.url : (it.content || it.title);
               try {
                 await navigator.clipboard.writeText(copyVal || "");
-                showToast("Kopyalandı ✓");
+                showToast("Kopyalandı");
               } catch (_) {
                 showToast("Kopyalanamadı");
               }
@@ -1867,7 +1881,7 @@
         row.className = "drawer-pin-row";
         row.innerHTML = `
           <button type="button" class="drawer-pin-open" title="${esc(p.path)}">
-            <span>${p.isDir ? "📁" : "📄"}</span>
+            <span class="ui-inline-row">${p.isDir ? SVG_FOLDER : SVG_FILE}</span>
             <span class="drawer-pin-name">${esc(p.name)}</span>
           </button>
           <button type="button" class="icon-action-btn is-danger" title="Kaldır">${SVG_CLOSE}</button>
@@ -2143,8 +2157,8 @@
       </div>
 
       <div class="backup-actions-row">
-        <button type="button" class="btn-soft" id="desktopOpenVaultBtn">📁 AuroraKasa'yı Aç</button>
-        <button type="button" class="btn-soft" id="desktopSyncVaultBtn">🔄 Kasayı Eşitle (.md)</button>
+        <button type="button" class="btn-soft" id="desktopOpenVaultBtn">${SVG_FOLDER}<span>AuroraKasa'yı Aç</span></button>
+        <button type="button" class="btn-soft" id="desktopSyncVaultBtn">${SVG_REFRESH}<span>Kasayı Eşitle (.md)</span></button>
         <button type="button" class="btn-soft" id="desktopBackupNowBtn">Şimdi Yedekle</button>
         <button type="button" class="btn-soft" id="desktopTestNotifyBtn">Bildirimi Test Et</button>
       </div>
@@ -2222,7 +2236,7 @@
     });
 
     document.getElementById("desktopTestNotifyBtn")?.addEventListener("click", () => {
-      getApi()?.send_notification("Aurora Bildirim Testi", "Masaüstü bildirimleri sorunsuz çalışıyor ✨");
+      getApi()?.send_notification("Aurora Bildirim Testi", "Masaüstü bildirimleri sorunsuz çalışıyor.");
     });
 
     document.getElementById("desktopQuitAppBtn")?.addEventListener("click", () => {
@@ -2267,7 +2281,6 @@
     if (valEl) valEl.textContent = `%${op}`;
     document.getElementById("tbOpacityBtn")?.classList.toggle("is-active", op < 100);
 
-    window.__AURORA_VOICE_CONSENT__ = Boolean(_status.voiceConsent);
     if (_status.upToDateOnBoot) {
       _deferredUpdateInfo = null;
       _updateUpToDate = true;

@@ -14,11 +14,31 @@ const DEFAULT_STATE = {
   dailyAiCache: null,
 };
 
-const ICON_EDIT = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>`;
-const ICON_DELETE = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>`;
-const ICON_CHECK = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+const ICON_EDIT = `<svg class="ui-svg-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>`;
+const ICON_DELETE = `<svg class="ui-svg-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>`;
+const ICON_CHECK = `<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
 const ICON_CLOSE = `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
 const ICON_REFRESH = `<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"></path><polyline points="21 3 21 9 15 9"></polyline></svg>`;
+
+const AURORA_ICONS = {
+  sparkle: `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3z"></path><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"></path></svg>`,
+  sparkleLg: `<svg class="ui-svg-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3z"></path><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"></path></svg>`,
+  bolt: `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>`,
+  briefcase: `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"></rect><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"></path></svg>`,
+  sliders: `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"></line><circle cx="9" cy="6" r="2" fill="var(--bg)"></circle><line x1="4" y1="12" x2="20" y2="12"></line><circle cx="15" cy="12" r="2" fill="var(--bg)"></circle><line x1="4" y1="18" x2="20" y2="18"></line><circle cx="11" cy="18" r="2" fill="var(--bg)"></circle></svg>`,
+  image: `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"></rect><circle cx="8.5" cy="9.5" r="1.5"></circle><polyline points="21 15 16 10 5 20"></polyline></svg>`,
+  importIcon: `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`,
+  alert: `<svg class="ui-svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>`,
+  undo: `<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 14 4 9 9 4"></polyline><path d="M20 20v-7a4 4 0 0 0-4-4H4"></path></svg>`,
+  plus: `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>`,
+  external: `<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"></line><polyline points="7 7 17 7 17 17"></polyline></svg>`,
+  trash: `<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path></svg>`,
+  chevLeft: `<svg class="ui-svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>`,
+  chevRight: `<svg class="ui-svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>`,
+  sun: `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><line x1="12" y1="2" x2="12" y2="4"></line><line x1="12" y1="20" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"></line><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="4" y2="12"></line><line x1="20" y1="12" x2="22" y2="12"></line></svg>`,
+  scale: `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>`,
+};
+window.AuroraIcons = AURORA_ICONS;
 
 const $ = (id) => document.getElementById(id);
 const IS_DESKTOP_APP = () => document.documentElement.classList.contains("desktop-app");
@@ -1224,37 +1244,18 @@ const renderPriorityBadge = (priority, { compact = false } = {}) => {
 const VoiceInput = {
   _activeRec: null,
   _activeBtn: null,
-  _nativeActive: false,
-  _nativeTarget: null,
-  _nativeEscHandler: null,
-  _nativeIdleTimer: null,
-
-  _getDesktopVoiceApi() {
-    const api = window.pywebview && window.pywebview.api;
-    return api && typeof api.start_voice_typing === "function" ? api : null;
-  },
 
   isSupported() {
-    return Boolean(this._getDesktopVoiceApi() || window.SpeechRecognition || window.webkitSpeechRecognition);
+    // WebView2 masaüstü ortamında tarayıcı ses servisi desteklenmediğinden yalnızca web tarayıcılarında aktiftir
+    if (IS_DESKTOP_APP()) return false;
+    return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
   },
 
-  stop(toggleNativeOff = false) {
+  stop() {
     if (this._activeRec) {
       try { this._activeRec.stop(); } catch (_) {}
       this._activeRec = null;
     }
-    clearTimeout(this._nativeIdleTimer);
-    this._nativeIdleTimer = null;
-    if (this._nativeEscHandler) {
-      document.removeEventListener("keydown", this._nativeEscHandler, true);
-      this._nativeEscHandler = null;
-    }
-    if (this._nativeActive && toggleNativeOff) {
-      const api = this._getDesktopVoiceApi();
-      api?.start_voice_typing();
-    }
-    this._nativeActive = false;
-    this._nativeTarget = null;
     if (this._activeBtn) {
       this._activeBtn.classList.remove("is-listening");
       this._activeBtn.setAttribute("aria-pressed", "false");
@@ -1262,127 +1263,14 @@ const VoiceInput = {
     }
   },
 
-  _requestBrandedConsent() {
-    return new Promise((resolve) => {
-      const existing = $("auroraVoiceConsentBackdrop");
-      if (existing) existing.remove();
-      const backdrop = document.createElement("div");
-      backdrop.id = "auroraVoiceConsentBackdrop";
-      backdrop.className = "aurora-update-modal-backdrop";
-      backdrop.innerHTML = `
-        <div class="aurora-update-modal aurora-voice-modal" role="dialog" aria-modal="true" aria-label="Aurora Mikrofon İzni">
-          <div class="upd-modal-head">
-            <div class="upd-modal-title-wrap">
-              <span class="upd-modal-pill">Aurora</span>
-              <h3>Mikrofon ve Sesle Yazma İzni</h3>
-            </div>
-            <button type="button" class="icon-action-btn" id="voiceConsentCloseBtn" aria-label="Kapat">${ICON_CLOSE}</button>
-          </div>
-          <p class="upd-modal-desc">
-            <strong>Aurora</strong>, Windows Sesle Yazma aracını kullanarak söylediklerini Türkçe olarak doğrudan aktif metin kutusuna yazabilir.
-          </p>
-          <div class="upd-modal-actions">
-            <button type="button" class="btn-soft" id="voiceConsentCancelBtn">İptal</button>
-            <button type="button" class="btn-primary" id="voiceConsentAllowBtn">İzin Ver</button>
-          </div>
-        </div>
-      `;
-      document.body.appendChild(backdrop);
-
-      const finish = (ok) => {
-        document.removeEventListener("keydown", onEsc);
-        backdrop.remove();
-        resolve(ok);
-      };
-      const onEsc = (e) => {
-        if (e.key === "Escape") finish(false);
-      };
-      document.addEventListener("keydown", onEsc);
-      backdrop.addEventListener("click", (e) => {
-        if (e.target === backdrop) finish(false);
-      });
-      $("voiceConsentCloseBtn")?.addEventListener("click", () => finish(false));
-      $("voiceConsentCancelBtn")?.addEventListener("click", () => finish(false));
-      $("voiceConsentAllowBtn")?.addEventListener("click", () => finish(true));
-    });
-  },
-
-  async _toggleDesktopNative(btn, targetInput, onUpdate) {
-    if (this._nativeActive && this._activeBtn === btn) {
-      this.stop(true);
-      Toast.show("Sesle yazma kapatıldı");
-      return;
-    }
-    this.stop(false);
-
-    const api = this._getDesktopVoiceApi();
-    if (!api) return;
-
-    if (!window.__AURORA_VOICE_CONSENT__) {
-      const allowed = await this._requestBrandedConsent();
-      if (!allowed) return;
-      window.__AURORA_VOICE_CONSENT__ = true;
-      try {
-        await api.set_desktop_pref("voiceConsent", true);
-      } catch (_) {}
-    }
-
-    if (targetInput) {
-      targetInput.focus();
-      try {
-        const end = targetInput.value.length;
-        targetInput.setSelectionRange(end, end);
-      } catch (_) {}
-    }
-
-    this._nativeActive = true;
-    this._nativeTarget = targetInput;
-    this._activeBtn = btn;
-    btn.classList.add("is-listening");
-    btn.setAttribute("aria-pressed", "true");
-
-    const onInp = () => {
-      if (typeof onUpdate === "function") onUpdate();
-      clearTimeout(this._nativeIdleTimer);
-      this._nativeIdleTimer = setTimeout(() => this.stop(false), 12000);
-    };
-    targetInput?.addEventListener("input", onInp, { passive: true });
-    this._nativeEscHandler = (e) => {
-      if (e.key === "Escape") {
-        targetInput?.removeEventListener("input", onInp);
-        this.stop(false);
-      }
-    };
-    document.addEventListener("keydown", this._nativeEscHandler, true);
-    this._nativeIdleTimer = setTimeout(() => {
-      targetInput?.removeEventListener("input", onInp);
-      this.stop(false);
-    }, 25000);
-
-    const res = await api.start_voice_typing();
-    if (res && res.ok) {
-      Toast.show("Windows Sesle Yazma açıldı — Türkçe konuşabilirsin (Durdurmak için Esc)");
-    } else {
-      this.stop(false);
-      Toast.show((res && res.error) || "Sesle yazma başlatılamadı");
-    }
-  },
-
   toggle(btn, targetInput, onUpdate) {
-    if (IS_DESKTOP_APP() && this._getDesktopVoiceApi()) {
-      this._toggleDesktopNative(btn, targetInput, onUpdate);
-      return;
-    }
+    if (!this.isSupported()) return;
     if (this._activeBtn === btn && this._activeRec) {
       this.stop();
       return;
     }
     this.stop();
     const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!Rec) {
-      Toast.show("Bu tarayıcıda sesle yazma desteklenmiyor");
-      return;
-    }
     try {
       const rec = new Rec();
       rec.lang = "tr-TR";
@@ -1413,7 +1301,7 @@ const VoiceInput = {
       rec.onerror = (ev) => {
         const code = ev?.error || "";
         if (code === "not-allowed" || code === "service-not-allowed") {
-          Toast.show("Mikrofon izni verilmedi — tarayıcı ayarlarını kontrol et");
+          Toast.show("Mikrofon izni verilmedi");
         } else if (code !== "aborted" && code !== "no-speech") {
           Toast.show("Ses algılanamadı, tekrar dene");
         }
@@ -1627,15 +1515,15 @@ const HomeView = {
         hint.innerHTML = `
           <span class="detect-prompt">
             <span class="detect-question">${escapeHtml(label)} mı?</span>
-            <button type="button" class="detect-chip is-selected" data-quick-detect="apply" title="Tarih/saat uygulanır ve metinden temizlenir">✓ Evet</button>
-            <button type="button" class="detect-chip" data-quick-detect="ignore" title="Tarih/saat uygulama, metni olduğu gibi kaydet">✕ Hayır</button>
+            <button type="button" class="detect-chip is-selected" data-quick-detect="apply" title="Tarih/saat uygulanır ve metinden temizlenir">${ICON_CHECK}<span>Evet</span></button>
+            <button type="button" class="detect-chip" data-quick-detect="ignore" title="Tarih/saat uygulama, metni olduğu gibi kaydet">${ICON_CLOSE}<span>Hayır</span></button>
           </span>
         `;
       } else {
         hint.innerHTML = `
           <span class="detect-prompt is-ignored">
             <span class="detect-question">Tarih uygulanmayacak (metin korunur)</span>
-            <button type="button" class="detect-chip" data-quick-detect="apply">↺ ${escapeHtml(label)} uygula</button>
+            <button type="button" class="detect-chip" data-quick-detect="apply">${AURORA_ICONS.undo}<span>${escapeHtml(label)} uygula</span></button>
           </span>
         `;
       }
@@ -1667,7 +1555,7 @@ const HomeView = {
 
     // Sesli giriş (Mikrofon) butonu
     const qpSubmit = form?.querySelector('button[type="submit"]');
-    if (qpSubmit && !$("quickPlanVoiceBtn")) {
+    if (qpSubmit && VoiceInput.isSupported() && !$("quickPlanVoiceBtn")) {
       const micBtn = document.createElement("button");
       micBtn.type = "button";
       micBtn.id = "quickPlanVoiceBtn";
@@ -1821,7 +1709,7 @@ const HomeView = {
         detectState = { signature: "", mode: "apply", parsed: null };
         update();
         const detail = [evCount ? `${evCount} etkinlik` : "", noteCount ? `${noteCount} not` : ""].filter(Boolean).join(", ");
-        Toast.show(`${multiParsed.length} kayıt otomatik ayrıştırıldı (${detail}) ✓`);
+        Toast.show(`${multiParsed.length} kayıt otomatik ayrıştırıldı (${detail})`);
         return;
       }
 
@@ -1945,15 +1833,15 @@ const NotesView = {
       badge.innerHTML = `
         <span class="detect-prompt is-ignored">
           <span class="detect-question">Tarih uygulanmayacak</span>
-          <button type="button" class="detect-chip" data-note-detect="apply">↺ ${escapeHtml(label)} uygula</button>
+          <button type="button" class="detect-chip" data-note-detect="apply">${AURORA_ICONS.undo}<span>${escapeHtml(label)} uygula</span></button>
         </span>
       `;
     } else {
       badge.innerHTML = `
         <span class="detect-prompt">
           <span class="detect-question">${escapeHtml(label)} mı?</span>
-          <button type="button" class="detect-chip is-selected" data-note-detect="apply" title="Tarih ve saati uygula, metinden temizle">✓ Evet</button>
-          <button type="button" class="detect-chip" data-note-detect="ignore" title="Tarih/saat uygulama, metin olduğu gibi kalsın">✕ Hayır</button>
+          <button type="button" class="detect-chip is-selected" data-note-detect="apply" title="Tarih ve saati uygula, metinden temizle">${ICON_CHECK}<span>Evet</span></button>
+          <button type="button" class="detect-chip" data-note-detect="ignore" title="Tarih/saat uygulama, metin olduğu gibi kalsın">${ICON_CLOSE}<span>Hayır</span></button>
         </span>
       `;
     }
@@ -2552,6 +2440,18 @@ const CalendarView = {
       if (dtTitle.date || dtTitle.time) title = dtTitle.cleanText;
       if (dtContent.date || dtContent.time) content = dtContent.cleanText;
 
+      const nowCheck = new Date();
+      const todayCheck = DateUtils.toLocalDateStr(nowCheck);
+      const nowTimeCheck = `${DateUtils.pad(nowCheck.getHours())}:${DateUtils.pad(nowCheck.getMinutes())}`;
+      if (date && date < todayCheck) {
+        Toast.show("Geçmiş tarihe kayıt eklenemez");
+        return;
+      }
+      if (date === todayCheck && time && time < nowTimeCheck) {
+        Toast.show("Geçmiş saate kayıt eklenemez — daha ileri bir saat seç");
+        return;
+      }
+
       const priority = parseInt($("calItemPriority")?.value || "0", 10) || 0;
       const durationMin = parseInt($("calItemDuration")?.value || "60", 10) || 60;
       const payload = {
@@ -2717,7 +2617,7 @@ const CalendarView = {
           const exPill = document.createElement("span");
           exPill.className = "cal-pill cal-pill-exam";
           exPill.title = `${calExam.type}: ${calExam.course}`;
-          exPill.textContent = `📝 ${calExam.course}`;
+          exPill.textContent = `Sınav: ${calExam.course}`;
           wrap.appendChild(exPill);
         }
 
@@ -2725,7 +2625,7 @@ const CalendarView = {
           const shPill = document.createElement("span");
           shPill.className = `cal-pill ${calShift.type === "work" ? "cal-pill-work" : "cal-pill-shift"}`;
           shPill.title = calShift.label;
-          shPill.textContent = calShift.type === "work" ? `💼 ${calShift.label}` : `🏖️ ${calShift.label}`;
+          shPill.textContent = calShift.label;
           wrap.appendChild(shPill);
         }
 
@@ -3166,7 +3066,7 @@ const CalendarView = {
           <option value="120">2 saat</option>
         </select>
         <button type="button" id="calAutoSlotBtn" class="btn-soft cal-auto-slot-btn" title="Mevcut planların, sınav/vardiya düzenin ve 15 dk nefes payına göre en iyi boş saati bul">
-          ✨ Uygun Saate Yerleştir
+          ${AURORA_ICONS.sparkle}<span>Uygun Saate Yerleştir</span>
         </button>
       `;
       const submitBtn = $("calFormSubmitBtn");
@@ -3213,12 +3113,15 @@ const CalendarView = {
     const grid = $("calendarGrid");
     const weekdays = grid?.previousElementSibling;
     const timeline = $("calTimelinePane");
+    const legend = document.querySelector("#view-calendar .calendar-legend");
     const isTl = this.viewMode === "timeline";
     if (grid) grid.classList.toggle("is-hidden", isTl);
     if (weekdays && weekdays.classList.contains("calendar-weekdays")) {
       weekdays.classList.toggle("is-hidden", isTl);
     }
+    if (legend) legend.classList.toggle("is-hidden", isTl);
     if (timeline) timeline.classList.toggle("is-hidden", !isTl);
+    if (typeof AmbientAiManager !== "undefined") AmbientAiManager.renderCalendarBar();
   },
 
   async refreshSmartSchedule() {
@@ -3233,6 +3136,7 @@ const CalendarView = {
       if (this.viewMode === "timeline") {
         this.renderTimeline(data);
       }
+      if (typeof AmbientAiManager !== "undefined") AmbientAiManager.renderCalendarBar();
     } catch (_) {}
   },
 
@@ -3261,10 +3165,10 @@ const CalendarView = {
 
     banner.innerHTML = `
       <div class="cal-conflict-info">
-        <strong>⚠ ${escapeHtml(parts.join(" • "))} tespit edildi</strong>
+        <strong class="ui-inline-row">${AURORA_ICONS.alert}<span>${escapeHtml(parts.join(" • "))} tespit edildi</span></strong>
         <small>Akıllı planlayıcı çakışan kayıtları en yakın boş saate kaydırabilir.</small>
       </div>
-      ${cCount ? `<button type="button" class="btn-soft cal-resolve-btn" id="calResolveConflictsBtn">✨ Çakışmaları Çöz</button>` : ""}
+      ${cCount ? `<button type="button" class="btn-soft cal-resolve-btn" id="calResolveConflictsBtn">${AURORA_ICONS.sparkle}<span>Çakışmaları Çöz</span></button>` : ""}
     `;
 
     $("calResolveConflictsBtn")?.addEventListener("click", async () => {
@@ -3287,7 +3191,7 @@ const CalendarView = {
         props.forEach((p) => {
           DataStore.updateItem(p.itemId, { date: p.toDate, time: p.toTime });
         });
-        Toast.show(`${props.length} çakışan kayıt en uygun boş saate taşındı ✓`);
+        Toast.show(`${props.length} çakışan kayıt en uygun boş saate taşındı`);
       } catch (_) {
         Toast.show("Çakışmalar çözülemedi");
       } finally {
@@ -3306,11 +3210,14 @@ const CalendarView = {
     const now = new Date();
     const isToday = this.selectedDate === DateUtils.toLocalDateStr(now);
     let nowLine = $("calTlNowLine");
+    let pastShade = $("calTlPastShade");
     if (!isToday) {
       if (nowLine) nowLine.remove();
       return;
     }
     const nowMin = now.getHours() * 60 + now.getMinutes();
+    const clampedTop = Math.max(0, Math.min((END_HOUR - START_HOUR) * ROW_H, ((nowMin - START_HOUR * 60) / 60) * ROW_H));
+    if (pastShade) pastShade.style.height = `${clampedTop}px`;
     if (nowMin >= START_HOUR * 60 && nowMin <= END_HOUR * 60) {
       if (!nowLine) {
         nowLine = document.createElement("div");
@@ -3318,11 +3225,19 @@ const CalendarView = {
         nowLine.className = "cal-tl-now-line";
         track.appendChild(nowLine);
       }
-      nowLine.style.top = `${((nowMin - START_HOUR * 60) / 60) * ROW_H}px`;
+      nowLine.style.top = `${clampedTop}px`;
       nowLine.title = `Şu an: ${DateUtils.pad(now.getHours())}:${DateUtils.pad(now.getMinutes())}`;
     } else if (nowLine) {
       nowLine.remove();
     }
+    // Saat geçtikçe yeni geçmiş saat satırlarını pasifleştir
+    track.querySelectorAll(".cal-tl-hour-hit[data-hour-min]").forEach((btn) => {
+      const hMin = Number(btn.dataset.hourMin);
+      if (hMin < nowMin) {
+        btn.disabled = true;
+        btn.classList.add("is-past-hour");
+      }
+    });
   },
 
   renderTimeline(data) {
@@ -3334,39 +3249,55 @@ const CalendarView = {
       this._timelineScrollTop = prevScrollEl.scrollTop;
     }
     const blocks = Array.isArray(data?.blocks) ? data.blocks : [];
+    const allDay = Array.isArray(data?.allDayItems) ? data.allDayItems : [];
     const freeSlots = Array.isArray(data?.freeSlots) ? data.freeSlots : [];
+    const conflicts = Array.isArray(data?.conflicts) ? data.conflicts : [];
     const START_HOUR = 8;
     const END_HOUR = 22;
     const ROW_H = 52;
     const totalH = (END_HOUR - START_HOUR) * ROW_H;
 
     const now = new Date();
-    const isToday = this.selectedDate === DateUtils.toLocalDateStr(now);
+    const todayStr = DateUtils.toLocalDateStr(now);
+    const isToday = this.selectedDate === todayStr;
+    const isPastDay = this.selectedDate < todayStr;
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+
     const prevDate = DateUtils.toLocalDateStr(DateUtils.addDays(DateUtils.parseLocalDate(this.selectedDate) || now, -1));
     const nextDate = DateUtils.toLocalDateStr(DateUtils.addDays(DateUtils.parseLocalDate(this.selectedDate) || now, 1));
 
     let summaryText = "";
-    if (blocks.length === 0) {
-      summaryText = freeSlots.length > 0 ? "Tüm gün boş" : "Bugün için müsait saat kalmadı";
+    if (isPastDay) {
+      summaryText = blocks.length ? `${blocks.length} kayıt • Geçmiş gün` : "Geçmiş gün • Salt okunur";
+    } else if (blocks.length === 0) {
+      summaryText = freeSlots.length > 0 ? "Tüm gün müsait" : "Bugün kalan saat yok";
+    } else if (conflicts.length > 0) {
+      summaryText = `${blocks.length} plan • ${conflicts.length} çakışma`;
     } else {
-      summaryText = `${blocks.length} saatli kayıt • ${freeSlots.length ? `${freeSlots.length} uygun aralık` : "Boş aralık yok"}`;
+      summaryText = `${blocks.length} plan`;
     }
+
+    const allDayHtml = allDay.length
+      ? `<div class="cal-tl-allday-strip"><span class="cal-tl-allday-lbl">Tüm Gün</span><div class="cal-tl-allday-chips">${allDay.map((it) => `<span class="cal-tl-allday-chip">${escapeHtml(it.title)}</span>`).join("")}</div></div>`
+      : "";
 
     pane.innerHTML = `
       <div class="cal-tl-header">
         <div class="cal-tl-nav">
-          <button type="button" class="icon-action-btn" id="calTlPrevDayBtn" title="Önceki Gün">‹</button>
+          <button type="button" class="icon-action-btn" id="calTlPrevDayBtn" title="Önceki Gün" aria-label="Önceki Gün">${AURORA_ICONS.chevLeft}</button>
           <strong class="cal-tl-date-title">${escapeHtml(DateUtils.formatLongTurkish(this.selectedDate))}</strong>
-          <button type="button" class="icon-action-btn" id="calTlNextDayBtn" title="Sonraki Gün">›</button>
+          <button type="button" class="icon-action-btn" id="calTlNextDayBtn" title="Sonraki Gün" aria-label="Sonraki Gün">${AURORA_ICONS.chevRight}</button>
         </div>
-        <span class="cal-tl-summary">${escapeHtml(summaryText)}</span>
+        <span class="cal-tl-summary${isPastDay ? " is-past" : ""}">${escapeHtml(summaryText)}</span>
       </div>
-      <div class="cal-tl-scroll" id="calTlScroll">
+      ${allDayHtml}
+      <div class="cal-tl-scroll${isPastDay ? " is-past-day" : ""}" id="calTlScroll">
         <div class="cal-tl-canvas" style="height:${totalH}px;">
           <div class="cal-tl-hours">
             ${Array.from({ length: END_HOUR - START_HOUR }, (_, idx) => {
               const h = START_HOUR + idx;
-              return `<div class="cal-tl-hour-row" style="height:${ROW_H}px;"><span>${String(h).padStart(2, "0")}:00</span></div>`;
+              const isPastHr = isPastDay || (isToday && (h * 60 + 59) < nowMin);
+              return `<div class="cal-tl-hour-row${isPastHr ? " is-past-hour" : ""}" style="height:${ROW_H}px;"><span>${String(h).padStart(2, "0")}:00</span></div>`;
             }).join("")}
           </div>
           <div class="cal-tl-track" id="calTlTrack"></div>
@@ -3380,23 +3311,42 @@ const CalendarView = {
     const track = $("calTlTrack");
     if (!track) return;
 
-    // Saat ızgara çizgileri & doğrudan tıklanabilir saat dilimleri
+    // Geçmiş saatler için sade karartma perdesi
+    if (isPastDay || isToday) {
+      const shadeH = isPastDay
+        ? totalH
+        : Math.max(0, Math.min(totalH, ((nowMin - START_HOUR * 60) / 60) * ROW_H));
+      const shade = document.createElement("div");
+      shade.id = "calTlPastShade";
+      shade.className = "cal-tl-past-shade";
+      shade.style.height = `${shadeH}px`;
+      track.appendChild(shade);
+    }
+
+    // Saat ızgara çizgileri — yalnızca gelecek saatler tıklanabilir
     for (let i = 0; i < END_HOUR - START_HOUR; i++) {
-      const hStr = `${String(START_HOUR + i).padStart(2, "0")}:00`;
-      const hit = document.createElement("button");
-      hit.type = "button";
-      hit.className = "cal-tl-hour-hit";
-      hit.style.top = `${i * ROW_H}px`;
-      hit.style.height = `${ROW_H}px`;
-      hit.title = `${hStr} için plan ekle`;
-      hit.setAttribute("aria-label", `${hStr} saatini seç`);
-      hit.addEventListener("click", () => {
-        if ($("calItemDate")) $("calItemDate").value = this.selectedDate;
-        if ($("calItemTime")) $("calItemTime").value = hStr;
-        $("calItemTitle")?.focus();
-        Toast.show(`${hStr} saati seçildi`);
-      });
-      track.appendChild(hit);
+      const h = START_HOUR + i;
+      const hStr = `${String(h).padStart(2, "0")}:00`;
+      const hMin = h * 60;
+      const isPastSlot = isPastDay || (isToday && hMin <= nowMin);
+
+      if (!isPastSlot) {
+        const hit = document.createElement("button");
+        hit.type = "button";
+        hit.className = "cal-tl-hour-hit";
+        hit.dataset.hourMin = String(hMin);
+        hit.style.top = `${i * ROW_H}px`;
+        hit.style.height = `${ROW_H}px`;
+        hit.innerHTML = `<span class="cal-tl-hour-ghost">${AURORA_ICONS.plus}<span>${hStr}</span></span>`;
+        hit.title = `${hStr} için plan ekle`;
+        hit.addEventListener("click", () => {
+          if ($("calItemDate")) $("calItemDate").value = this.selectedDate;
+          if ($("calItemTime")) $("calItemTime").value = hStr;
+          $("calItemTitle")?.focus();
+          Toast.show(`${hStr} saati seçildi`);
+        });
+        track.appendChild(hit);
+      }
 
       const line = document.createElement("div");
       line.className = "cal-tl-gridline";
@@ -3405,61 +3355,13 @@ const CalendarView = {
     }
 
     // Şu anki saat çizgisi (bugünse)
-    if (isToday) {
-      const nowMin = now.getHours() * 60 + now.getMinutes();
-      if (nowMin >= START_HOUR * 60 && nowMin <= END_HOUR * 60) {
-        const nowLine = document.createElement("div");
-        nowLine.id = "calTlNowLine";
-        nowLine.className = "cal-tl-now-line";
-        nowLine.style.top = `${((nowMin - START_HOUR * 60) / 60) * ROW_H}px`;
-        nowLine.title = `Şu an: ${DateUtils.pad(now.getHours())}:${DateUtils.pad(now.getMinutes())}`;
-        track.appendChild(nowLine);
-      }
-    }
-
-    // Boş aralık göstergeleri (tıkla -> o saate doldur)
-    freeSlots.forEach((slot) => {
-      if (slot.durationMin < 45) return;
-      const topPx = Math.max(0, ((slot.startMin - START_HOUR * 60) / 60) * ROW_H) + 3;
-      const hPx = Math.max(26, Math.min(44, ((slot.endMin - slot.startMin) / 60) * ROW_H - 6));
-      const pill = document.createElement("button");
-      pill.type = "button";
-      pill.className = "cal-tl-free-slot";
-      pill.style.top = `${topPx}px`;
-      pill.style.height = `${hPx}px`;
-      const slotLabel = blocks.length === 0
-        ? (isToday && slot.start !== "08:00"
-          ? `+ Kalan saatler müsait (${slot.start} – ${slot.end})`
-          : `+ Tüm gün müsait (${slot.start} – ${slot.end})`)
-        : `+ Boş aralık: ${slot.start} – ${slot.end}`;
-      pill.innerHTML = `<span>${escapeHtml(slotLabel)}</span>`;
-      pill.addEventListener("click", () => {
-        if ($("calItemDate")) $("calItemDate").value = this.selectedDate;
-        if ($("calItemTime")) $("calItemTime").value = slot.start;
-        $("calItemTitle")?.focus();
-        Toast.show(`${slot.start} saati seçildi`);
-      });
-      track.appendChild(pill);
-    });
-
-    // Kaydırma konumunu koru (yalnızca yeni güne geçildiğinde şu anki saate yumuşak hizala)
-    const scrollEl = $("calTlScroll");
-    if (scrollEl) {
-      if (sameDate && this._timelineScrollTop !== null) {
-        scrollEl.scrollTop = this._timelineScrollTop;
-      } else if (isToday) {
-        const nowMin = now.getHours() * 60 + now.getMinutes();
-        const targetPx = Math.max(0, ((nowMin - START_HOUR * 60) / 60) * ROW_H - 120);
-        scrollEl.scrollTop = targetPx;
-        this._timelineScrollTop = targetPx;
-      } else {
-        scrollEl.scrollTop = 0;
-        this._timelineScrollTop = 0;
-      }
-      this._timelineLastDate = this.selectedDate;
-      scrollEl.addEventListener("scroll", () => {
-        this._timelineScrollTop = scrollEl.scrollTop;
-      }, { passive: true });
+    if (isToday && nowMin >= START_HOUR * 60 && nowMin <= END_HOUR * 60) {
+      const nowLine = document.createElement("div");
+      nowLine.id = "calTlNowLine";
+      nowLine.className = "cal-tl-now-line";
+      nowLine.style.top = `${((nowMin - START_HOUR * 60) / 60) * ROW_H}px`;
+      nowLine.title = `Şu an: ${DateUtils.pad(now.getHours())}:${DateUtils.pad(now.getMinutes())}`;
+      track.appendChild(nowLine);
     }
 
     // Çakışan blokları yan yana sütunlara yerleştir
@@ -3481,7 +3383,7 @@ const CalendarView = {
       const clampedStart = Math.max(START_HOUR * 60, block.startMin);
       const clampedEnd = Math.min(END_HOUR * 60, Math.max(clampedStart + 30, block.endMin));
       const topPx = ((clampedStart - START_HOUR * 60) / 60) * ROW_H + 2;
-      const heightPx = Math.max(34, ((clampedEnd - clampedStart) / 60) * ROW_H - 4);
+      const heightPx = Math.max(36, ((clampedEnd - clampedStart) / 60) * ROW_H - 4);
       const widthPct = 100 / colCount;
       const leftPct = colIdx * widthPct;
 
@@ -3505,9 +3407,34 @@ const CalendarView = {
         </div>
         <div class="cal-tl-block-title">${escapeHtml(block.title)}</div>
       `;
-      el.addEventListener("click", () => this.loadForEdit(block.id));
+      if (!isPastDay) {
+        el.addEventListener("click", () => this.loadForEdit(block.id));
+      }
       track.appendChild(el);
     });
+
+    // Kaydırma konumunu koru (yalnızca yeni güne geçildiğinde uygun saate hizala)
+    const scrollEl = $("calTlScroll");
+    if (scrollEl) {
+      if (sameDate && this._timelineScrollTop !== null) {
+        scrollEl.scrollTop = this._timelineScrollTop;
+      } else if (isToday) {
+        const targetPx = Math.max(0, ((nowMin - START_HOUR * 60) / 60) * ROW_H - 90);
+        scrollEl.scrollTop = targetPx;
+        this._timelineScrollTop = targetPx;
+      } else if (blocks.length) {
+        const firstPx = Math.max(0, ((blocks[0].startMin - START_HOUR * 60) / 60) * ROW_H - 40);
+        scrollEl.scrollTop = firstPx;
+        this._timelineScrollTop = firstPx;
+      } else {
+        scrollEl.scrollTop = 0;
+        this._timelineScrollTop = 0;
+      }
+      this._timelineLastDate = this.selectedDate;
+      scrollEl.addEventListener("scroll", () => {
+        this._timelineScrollTop = scrollEl.scrollTop;
+      }, { passive: true });
+    }
   },
 
   render() {
@@ -3573,7 +3500,7 @@ const SettingsView = {
       lbl.className = "btn-soft";
       lbl.style.cursor = "pointer";
       lbl.title = "Google Takvim, Apple Takvim veya okul ders programından (.ics) etkinlikleri içeri aktar";
-      lbl.innerHTML = `📥 Takvim İçe Aktar (.ics)<input type="file" id="importIcsInput" accept=".ics,text/calendar" class="is-hidden" />`;
+      lbl.innerHTML = `${AURORA_ICONS.importIcon}<span>Takvim İçe Aktar (.ics)</span><input type="file" id="importIcsInput" accept=".ics,text/calendar" class="is-hidden" />`;
       expIcs.insertAdjacentElement("afterend", lbl);
       $("importIcsInput")?.addEventListener("change", async (e) => {
         const file = e.target.files && e.target.files[0];
@@ -3590,7 +3517,7 @@ const SettingsView = {
           if (!res.ok || !data.ok) throw new Error(data.error || "Takvim içe aktarılamadı");
           await DataStore.syncFromServer();
           const skipTxt = data.skipped ? ` (${data.skipped} tekrar atlandı)` : "";
-          Toast.show(`${data.imported} etkinlik takvime aktarıldı${skipTxt} ✓`);
+          Toast.show(`${data.imported} etkinlik takvime aktarıldı${skipTxt}`);
         } catch (err) {
           Toast.show("Takvim içe aktarma hatası: " + err.message);
         }
@@ -3931,7 +3858,7 @@ const VisionView = {
       const pill = document.createElement("div");
       pill.id = "visionLimitPill";
       pill.className = "vision-limit-pill";
-      pill.textContent = `🖼️ Tek seferde en fazla ${this.MAX_IMAGES} görsel yükleyebilir veya yapıştırabilirsin`;
+      pill.innerHTML = `${AURORA_ICONS.image}<span>Tek seferde en fazla ${this.MAX_IMAGES} görsel yükleyebilir veya yapıştırabilirsin</span>`;
       dropZone.appendChild(pill);
     }
 
@@ -3952,7 +3879,7 @@ const VisionView = {
       <div class="vision-queue-grid" id="visionQueueGrid"></div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
         <span style="font-size:11.5px;color:var(--muted);">En fazla ${this.MAX_IMAGES} görsel birlikte incelenip takvimine hazırlanır.</span>
-        <button type="button" class="btn-primary" id="visionAnalyzeQueueBtn" style="padding:8px 15px;font-size:12.5px;">✦ Görselleri Analiz Et</button>
+        <button type="button" class="btn-primary" id="visionAnalyzeQueueBtn" style="padding:8px 15px;font-size:12.5px;">${AURORA_ICONS.sparkle}<span>Görselleri Analiz Et</span></button>
       </div>
     `;
     uploadCard.appendChild(queueBox);
@@ -3986,9 +3913,9 @@ const VisionView = {
     if (title) title.textContent = `Seçili Görseller (${this.queuedImages.length}/${this.MAX_IMAGES})`;
     if (addMoreBtn) addMoreBtn.disabled = this.queuedImages.length >= this.MAX_IMAGES;
     if (analyzeBtn) {
-      analyzeBtn.textContent = this.queuedImages.length === 1
-        ? "✦ Görseli Analiz Et"
-        : `✦ ${this.queuedImages.length} Görseli Birlikte Analiz Et`;
+      analyzeBtn.innerHTML = this.queuedImages.length === 1
+        ? `${AURORA_ICONS.sparkle}<span>Görseli Analiz Et</span>`
+        : `${AURORA_ICONS.sparkle}<span>${this.queuedImages.length} Görseli Birlikte Analiz Et</span>`;
     }
 
     grid.innerHTML = "";
@@ -4891,10 +4818,10 @@ const AiProfileManager = {
               <div class="ai-instr-toolbar">
                 <div class="ai-instr-toolbar-left">
                   <button type="button" class="ai-optimize-btn" id="aiOptimizePromptBtn" title="Yazdığın talimatı Prompt Engineering ilkeleriyle netleştir ve güçlendir">
-                    ✨ Talimat Düzenle
+                    ${AURORA_ICONS.sparkle}<span>Talimat Düzenle</span>
                   </button>
                   <button type="button" class="ai-undo-btn is-hidden" id="aiUndoPromptBtn" title="Önceki talimat metnine geri dön">
-                    ↩ Geri Al
+                    ${AURORA_ICONS.undo}<span>Geri Al</span>
                   </button>
                 </div>
                 <span id="aiInstrCharCount" style="font-size:11.5px;color:var(--muted);">0 / 500</span>
@@ -4917,28 +4844,28 @@ const AiProfileManager = {
               <div class="ai-tone-grid" id="aiToneSelector" role="radiogroup" aria-label="İletişim Tarzı">
                 <button type="button" class="ai-tone-card is-selected" data-ai-tone="balanced" role="radio" aria-checked="true">
                   <span class="ai-tone-card-top">
-                    <span class="ai-tone-card-title">✦ Dengeli</span>
+                    <span class="ai-tone-card-title">${AURORA_ICONS.scale}<span>Dengeli</span></span>
                     <span class="ai-tone-card-check">${ICON_CHECK}</span>
                   </span>
                   <span class="ai-tone-card-sub">Doğal, akıcı ve dengeli</span>
                 </button>
                 <button type="button" class="ai-tone-card" data-ai-tone="concise" role="radio" aria-checked="false">
                   <span class="ai-tone-card-top">
-                    <span class="ai-tone-card-title">⚡ Kısa & Net</span>
+                    <span class="ai-tone-card-title">${AURORA_ICONS.bolt}<span>Kısa & Net</span></span>
                     <span class="ai-tone-card-check">${ICON_CHECK}</span>
                   </span>
                   <span class="ai-tone-card-sub">Doğrudan özlü cümleler</span>
                 </button>
                 <button type="button" class="ai-tone-card" data-ai-tone="motivating" role="radio" aria-checked="false">
                   <span class="ai-tone-card-top">
-                    <span class="ai-tone-card-title">✨ Motive Edici</span>
+                    <span class="ai-tone-card-title">${AURORA_ICONS.sparkle}<span>Motive Edici</span></span>
                     <span class="ai-tone-card-check">${ICON_CHECK}</span>
                   </span>
                   <span class="ai-tone-card-sub">Sıcak ve harekete geçirici</span>
                 </button>
                 <button type="button" class="ai-tone-card" data-ai-tone="formal" role="radio" aria-checked="false">
                   <span class="ai-tone-card-top">
-                    <span class="ai-tone-card-title">💼 Resmi</span>
+                    <span class="ai-tone-card-title">${AURORA_ICONS.briefcase}<span>Resmi</span></span>
                     <span class="ai-tone-card-check">${ICON_CHECK}</span>
                   </span>
                   <span class="ai-tone-card-sub">Ciddi ve düzenli üslup</span>
@@ -5001,7 +4928,7 @@ const AiProfileManager = {
     btn.id = "noteAiPolishBtn";
     btn.className = "note-ai-polish-btn is-hidden";
     btn.title = "Notu yapay zekâ ile düzenle, özetle ve tarih/etiket öner";
-    btn.innerHTML = "✨ AI ile Düzenle";
+    btn.innerHTML = `${AURORA_ICONS.sparkle}<span>AI ile Düzenle</span>`;
     submitBtn.insertAdjacentElement("beforebegin", btn);
 
     btn.addEventListener("click", async () => {
@@ -5044,7 +4971,7 @@ const AiProfileManager = {
           prioEl.value = String(it.priority);
         }
         if (typeof NotesView !== "undefined") NotesView.updatePreview();
-        Toast.show("Not AI ile düzenlendi — kontrol edip kaydedebilirsin ✨");
+        Toast.show("Not AI ile düzenlendi — kontrol edip kaydedebilirsin");
       } catch (_) {
         Toast.show("Not düzenlenirken bağlantı hatası");
       } finally {
@@ -5092,7 +5019,7 @@ const AiProfileManager = {
         ta.value = d.optimized.slice(0, 500);
         updateCounter();
         undoBtn?.classList.remove("is-hidden");
-        Toast.show("Talimatın Prompt Engineering ile güçlendirildi ✨ — Kaydet'e tıklayıp uygula");
+        Toast.show("Talimatın Prompt Engineering ile güçlendirildi — Kaydet ile uygula");
       } catch (_) {
         Toast.show("Talimat düzenlenirken bağlantı hatası");
       } finally {
@@ -5170,7 +5097,7 @@ const AiProfileManager = {
       );
       $("aiUndoPromptBtn")?.classList.add("is-hidden");
       this._prevInstrDraft = null;
-      Toast.show("AI kişiselleştirme ayarları kaydedildi ✓");
+      Toast.show("AI kişiselleştirme ayarları kaydedildi");
       if (ambEn) AmbientAiManager.refresh(true);
       else AmbientAiManager.clearAll();
     });
@@ -5185,7 +5112,7 @@ const AiProfileManager = {
         const res = await fetch("/api/ai/organize", { method: "POST" });
         const d = await res.json();
         await DataStore.syncFromServer();
-        Toast.show(d.updated ? `${d.updated} kaydın eksik etiket/başlığı tamamlandı ✓` : "Tüm kayıtların zaten düzenli görünüyor ✓");
+        Toast.show(d.updated ? `${d.updated} kaydın eksik etiket/başlığı tamamlandı` : "Tüm kayıtların zaten düzenli görünüyor");
       } catch (_) {
         Toast.show("Tarama tamamlanamadı");
       } finally {
@@ -5317,11 +5244,13 @@ const AmbientAiManager = {
     }
   },
 
-  _mountBar(viewId, tabKey) {
+  _mountBar(viewId, tabKey, opts = {}) {
     const viewEl = $(viewId);
     if (!viewEl) return;
     const container = viewEl.querySelector(".view-container") || viewEl;
-    const text = (this.insights && this.insights[tabKey]) || "";
+    const text = typeof opts.textOverride === "string"
+      ? opts.textOverride
+      : ((this.insights && this.insights[tabKey]) || "");
     let bar = container.querySelector(`.aurora-ambient-bar[data-ambient-tab="${tabKey}"]`);
     if (!text) {
       if (bar) bar.remove();
@@ -5336,10 +5265,11 @@ const AmbientAiManager = {
       else container.prepend(bar);
     }
     const isAi = this.mode === "ai";
+    const pillLabel = opts.pillLabel || (isAi ? "AI İnceleme" : "Akıllı Özet");
     bar.classList.toggle("is-ai", isAi);
     bar.innerHTML = `
       <div class="aurora-ambient-left">
-        <span class="aurora-ambient-pill">${isAi ? "✦ AI İnceleme" : "✦ Akıllı Özet"}</span>
+        <span class="aurora-ambient-pill">${AURORA_ICONS.sparkle}<span>${escapeHtml(pillLabel)}</span></span>
         <span class="aurora-ambient-text">${escapeHtml(text)}</span>
       </div>
       <button type="button" class="aurora-ambient-refresh" title="Yorumu yenile" aria-label="Yorumu yenile">${ICON_REFRESH}</button>
@@ -5352,8 +5282,30 @@ const AmbientAiManager = {
     });
   },
 
+  renderCalendarBar() {
+    const isAi = this.mode === "ai";
+    const isTimeline = typeof CalendarView !== "undefined" && CalendarView.viewMode === "timeline";
+    if (!isTimeline) {
+      this._mountBar("view-calendar", "calendar", {
+        pillLabel: isAi ? "Aylık İnceleme" : "Aylık Özet",
+      });
+      return;
+    }
+    const todayStr = DateUtils.toLocalDateStr();
+    const isToday = CalendarView.selectedDate === todayStr;
+    const schedInsight = CalendarView._lastScheduleData?.dayInsight || "";
+    const aiDayInsight = (this.insights && this.insights.calendarDay) || "";
+    const text = isToday
+      ? (isAi && aiDayInsight ? aiDayInsight : (schedInsight || aiDayInsight || this.insights?.calendar || ""))
+      : (schedInsight || aiDayInsight || this.insights?.calendar || "");
+    this._mountBar("view-calendar", "calendar", {
+      textOverride: text,
+      pillLabel: isAi && isToday ? "Günlük İnceleme" : "Günlük Özet",
+    });
+  },
+
   renderAll() {
-    this._mountBar("view-calendar", "calendar");
+    this.renderCalendarBar();
     this._mountBar("view-notes", "notes");
     this._mountBar("view-holidays", "holidays");
   },
@@ -5426,7 +5378,7 @@ const AuroraAiHub = {
           <aside class="ai-hub-sidebar" id="aiHubSidebar" aria-label="Sohbet geçmişi">
             <div class="ai-hub-sb-top">
               <button type="button" class="ai-hub-new-btn" id="aiHubNewChatBtn">
-                <span>＋</span><span>Yeni Sohbet</span>
+                ${AURORA_ICONS.plus}<span>Yeni Sohbet</span>
               </button>
               <div class="ai-hub-search-wrap">
                 <input type="text" id="aiHubSearchInput" class="ai-hub-search-input" placeholder="Sohbetlerde ara..." />
@@ -5446,20 +5398,20 @@ const AuroraAiHub = {
               </div>
               <div class="ai-hub-topbar-right">
                 <button type="button" class="ai-hub-prefs-btn" id="aiHubOpenPrefsBtn" title="AI Kişiselleştirme ve Talimatlar">
-                  ⚙ Kişiselleştir
+                  ${AURORA_ICONS.sliders}<span>Kişiselleştir</span>
                 </button>
               </div>
             </header>
 
             <div class="ai-hub-stage" id="aiHubStage">
               <div class="ai-hub-welcome" id="aiHubWelcome">
-                <div class="ai-hub-orb" aria-hidden="true">✦</div>
+                <div class="ai-hub-orb" aria-hidden="true">${AURORA_ICONS.sparkleLg}</div>
                 <h2>Bugün aklında ne var?</h2>
                 <p>Plan oluştur, takvimindeki çakışmaları düzenle, bilet veya ders programı ekran görüntüsü yükle.</p>
                 <div class="ai-hub-starters">
                   <button type="button" class="ai-hub-starter-chip" data-starter="Bugünkü ve bu haftaki planlarımı kısaca özetle, öncelik sırası öner.">Bugünkü planımı özetle</button>
                   <button type="button" class="ai-hub-starter-chip" data-starter="Yarın öğleden sonra 2 saatlik odak çalışma bloğu planla.">Çalışma bloğu planla</button>
-                  <button type="button" class="ai-hub-starter-chip" data-starter-img="1">🖼️ Görsel / Bilet tara</button>
+                  <button type="button" class="ai-hub-starter-chip" data-starter-img="1">${AURORA_ICONS.image}<span>Görsel / Bilet tara</span></button>
                 </div>
               </div>
               <div class="ai-hub-messages is-hidden" id="aiHubMessages"></div>
@@ -5469,11 +5421,8 @@ const AuroraAiHub = {
               <div class="ai-hub-img-strip is-hidden" id="aiHubImgStrip"></div>
               <form class="ai-hub-composer" id="aiHubForm">
                 <input type="file" id="aiHubFileInput" accept="image/*" multiple class="is-hidden" />
-                <button type="button" class="ai-hub-attach-btn" id="aiHubAttachBtn" title="Görsel ekle (en fazla 5 görsel — bilet, ders programı, not)">＋</button>
+                <button type="button" class="ai-hub-attach-btn" id="aiHubAttachBtn" title="Görsel ekle (en fazla 5 görsel — bilet, ders programı, not)">${AURORA_ICONS.plus}</button>
                 <textarea id="aiHubInput" class="ai-hub-input" rows="1" placeholder="Aurora'ya bir şey sor, plan yaz veya görsel yapıştır..."></textarea>
-                <button type="button" class="ai-hub-mic-btn" id="aiHubMicBtn" title="Sesli yaz (Türkçe)" aria-pressed="false">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line></svg>
-                </button>
                 <button type="submit" class="btn-primary ai-hub-send-btn" id="aiHubSendBtn">Gönder</button>
               </form>
               <div class="ai-hub-footnote">Görselleri sürükleyip bırakabilir veya Ctrl+V ile yapıştırabilirsin (en fazla 5 görsel)</div>
@@ -5573,9 +5522,6 @@ const AuroraAiHub = {
       this.sendMessage();
     });
 
-    $("aiHubMicBtn")?.addEventListener("click", () => {
-      VoiceInput.toggle($("aiHubMicBtn"), inp, autoResize);
-    });
 
     $("aiHubAttachBtn")?.addEventListener("click", () => $("aiHubFileInput")?.click());
     $("aiHubFileInput")?.addEventListener("change", (e) => {
@@ -5778,7 +5724,7 @@ const AuroraAiHub = {
     this.messages.forEach((m) => {
       const item = document.createElement("div");
       item.className = `ai-hub-msg is-${m.role === "user" ? "user" : "assistant"}`;
-      const imgTag = m.imagesCount ? `<div class="ai-hub-msg-img-badge">🖼️ ${m.imagesCount} görsel eklendi</div>` : "";
+      const imgTag = m.imagesCount ? `<div class="ai-hub-msg-img-badge">${AURORA_ICONS.image}<span>${m.imagesCount} görsel eklendi</span></div>` : "";
       item.innerHTML = `
         <div class="ai-hub-bubble">
           ${imgTag}
@@ -5796,16 +5742,16 @@ const AuroraAiHub = {
           const isOpen = act.mode === "open" && act.existingItemId;
           btn.className = `ai-hub-act-btn${isDel ? " is-danger" : ""}`;
           const when = [act.date ? DateUtils.formatFriendlyTurkish(act.date) : "", act.time || ""].filter(Boolean).join(" ");
-          btn.textContent = isDel
-            ? `🗑 Sil: ${act.label || act.title}`
+          btn.innerHTML = isDel
+            ? `${AURORA_ICONS.trash}<span>Sil: ${escapeHtml(act.label || act.title)}</span>`
             : isOpen
-              ? `↗ Takvimde Aç: ${act.title}`
-              : `＋ ${act.title}${when ? " (" + when + ")" : ""}`;
+              ? `${AURORA_ICONS.external}<span>Takvimde Aç: ${escapeHtml(act.title)}</span>`
+              : `${AURORA_ICONS.plus}<span>${escapeHtml(act.title)}${when ? " (" + escapeHtml(when) + ")" : ""}</span>`;
           btn.addEventListener("click", () => {
             if (isDel && act.itemId) {
               DataStore.deleteItem(act.itemId);
               btn.disabled = true;
-              btn.textContent = `✓ Silindi: ${act.title}`;
+              btn.innerHTML = `${ICON_CHECK}<span>Silindi: ${escapeHtml(act.title)}</span>`;
               Toast.show("Kayıt silindi");
             } else if (isOpen) {
               if (act.existingDate) CalendarView.focusDate(act.existingDate);
@@ -5823,8 +5769,8 @@ const AuroraAiHub = {
                 source: "ai-hub",
               });
               btn.disabled = true;
-              btn.textContent = `✓ Eklendi: ${act.title}`;
-              Toast.show("Takvime eklendi ✓");
+              btn.innerHTML = `${ICON_CHECK}<span>Eklendi: ${escapeHtml(act.title)}</span>`;
+              Toast.show("Takvime eklendi");
             }
           });
           actsWrap.appendChild(btn);

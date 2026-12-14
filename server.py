@@ -63,7 +63,7 @@ DESKTOP_TOKEN = ""
 DESKTOP_WAKEUP_TOKEN = ""
 DESKTOP_WAKEUP_CALLBACK = None
 
-APP_VERSION = "2.6.1"
+APP_VERSION = "2.6.2"
 APP_NAME = "Aurora — Kişisel Planlama"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 NVIDIA_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
@@ -1053,30 +1053,74 @@ def analyze_day_schedule(date_str: str, items: list[dict], user_settings: dict) 
         else:
             merged_busy[-1][1] = max(merged_busy[-1][1], e)
 
+    today_str_now = now_dt.strftime("%Y-%m-%d")
+    is_past_day = d_norm < today_str_now
+    is_today = d_norm == today_str_now
+
     free_slots = []
-    cursor = day_start
-    for s, e in merged_busy:
-        if s > cursor and (s - cursor) >= 30:
+    if not is_past_day:
+        cursor = day_start
+        prev_was_event = False
+        for s, e in merged_busy:
+            if s > cursor and (s - cursor) >= 30:
+                free_slots.append({
+                    "startMin": cursor,
+                    "endMin": min(s, day_end),
+                    "start": _min_to_time(cursor),
+                    "end": _min_to_time(min(s, day_end)),
+                    "durationMin": min(s, day_end) - cursor,
+                    "hasPrevBlock": prev_was_event,
+                })
+            if e > cursor:
+                cursor = e
+                prev_was_event = True
+        if cursor < day_end and (day_end - cursor) >= 30:
             free_slots.append({
                 "startMin": cursor,
-                "endMin": min(s, day_end),
+                "endMin": day_end,
                 "start": _min_to_time(cursor),
-                "end": _min_to_time(min(s, day_end)),
-                "durationMin": min(s, day_end) - cursor,
+                "end": _min_to_time(day_end),
+                "durationMin": day_end - cursor,
+                "hasPrevBlock": prev_was_event,
             })
-        cursor = max(cursor, e)
-    if cursor < day_end and (day_end - cursor) >= 30:
-        free_slots.append({
-            "startMin": cursor,
-            "endMin": day_end,
-            "start": _min_to_time(cursor),
-            "end": _min_to_time(day_end),
-            "durationMin": day_end - cursor,
-        })
+
+    # Seçili güne özel net Günlük Akış özeti
+    total_free_min = sum(fs["durationMin"] for fs in free_slots)
+    free_hours_txt = f"{total_free_min // 60} sa" + (f" {total_free_min % 60} dk" if total_free_min % 60 else "")
+    if is_past_day:
+        done_cnt = sum(1 for b in timed_blocks if b["completed"])
+        day_insight = (
+            f"Geçmiş gün özeti: {len(timed_blocks)} saatli kayıttan {done_cnt} tanesi tamamlandı."
+            if timed_blocks
+            else "Geçmiş bu tarihte saatli bir kayıt bulunmuyor."
+        )
+    elif conflicts:
+        c0 = conflicts[0]
+        day_insight = f"{c0['overlapStart']} civarında '{c0['aTitle']}' ve '{c0['bTitle']}' çakışıyor; tek tıkla kaydırabilirsin."
+    elif duplicates:
+        d0 = duplicates[0]
+        day_insight = f"{d0['time']} saatinde benzer iki kayıt var ('{d0['aTitle']}'). Fazla olanı temizleyebilirsin."
+    elif not active_blocks:
+        if is_today:
+            day_insight = (
+                f"Bugün kalan {free_hours_txt} tamamen müsait; bir odak bloğu ekleyebilir veya dinlenebilirsin."
+                if total_free_min >= 30
+                else "Bugün için aktif saatli kaydın yok; yarının planına geçebilirsin."
+            )
+        else:
+            day_insight = "Bu gün tamamen boş; önemli işlerini sabah odak saatlerine yerleştirebilirsin."
+    else:
+        upcoming_b = [b for b in active_blocks if (not is_today) or b["startMin"] >= (now_dt.hour * 60 + now_dt.minute)]
+        if upcoming_b:
+            nxt = upcoming_b[0]
+            day_insight = f"Sıradaki blok {nxt['time']} ({nxt['title']}); gün içinde toplam {free_hours_txt} boş alanın var." if total_free_min >= 30 else f"Sıradaki blok {nxt['time']} ({nxt['title']}); bugün oldukça dolu görünüyor."
+        else:
+            day_insight = f"Bugünkü {len(active_blocks)} saatli kaydın vakti geçti; tamamladıklarını işaretleyebilirsin."
 
     return {
         "ok": True,
         "date": d_norm,
+        "isPast": is_past_day,
         "blocks": timed_blocks,
         "allDayItems": all_day_items,
         "conflicts": conflicts,
@@ -1084,6 +1128,7 @@ def analyze_day_schedule(date_str: str, items: list[dict], user_settings: dict) 
         "freeSlots": free_slots,
         "examBusy": exam_busy,
         "shiftBusy": shift_busy,
+        "dayInsight": day_insight,
     }
 
 
@@ -1120,8 +1165,9 @@ def find_best_free_slot(
         for slot in analysis["freeSlots"]:
             s_min = slot["startMin"]
             e_min = slot["endMin"]
-            # Eğer bu boşluk bir etkinliğin hemen ardından geliyorsa 15 dk tampon koy (yeterli yer varsa)
-            adj_start = s_min + 15 if (e_min - (s_min + 15) >= dur and s_min > 8 * 60) else s_min
+            has_prev = bool(slot.get("hasPrevBlock", False))
+            # Yalnızca gerçekten bir önceki etkinliğin hemen ardındaysa 15 dk nefes payı bırak
+            adj_start = s_min + 15 if (has_prev and e_min - (s_min + 15) >= dur) else s_min
             adj_start = ((adj_start + 14) // 15) * 15
             if adj_start + dur > e_min:
                 adj_start = s_min
@@ -1144,13 +1190,13 @@ def find_best_free_slot(
 
             reason_parts = []
             if day_offset == 0:
-                reason_parts.append("Seçili günde çakışmasız boş aralık")
+                reason_parts.append("Çakışmasız ilk uygun saat")
             else:
                 dt_c = datetime.strptime(cand_date, "%Y-%m-%d")
                 reason_parts.append(f"{dt_c.day} {TR_MONTHS_DISPLAY[dt_c.month]} en ferah aralık")
             if 9 <= hour <= 12 and (priority >= 2 or prefers_morning):
-                reason_parts.append("yüksek odak saatleri")
-            elif adj_start > s_min:
+                reason_parts.append("odak saatleri")
+            elif has_prev and adj_start > s_min:
                 reason_parts.append("önceki kayıttan 15 dk sonra")
 
             candidates.append({
@@ -2859,9 +2905,13 @@ def build_local_ambient_insights(items: list[dict], user_settings: dict, drawer_
     else:
         home_text = "Bugün takvimin sakin; küçük bir odak bloğuyla istediğin konuya ilerleyebilirsin."
 
+    today_sched = analyze_day_schedule(today_str, items, user_settings)
+    cal_day_text = today_sched.get("dayInsight") or home_text
+
     return {
         "home": home_text,
         "calendar": cal_text,
+        "calendarDay": cal_day_text,
         "notes": notes_text,
         "holidays": hol_text,
     }
@@ -2886,7 +2936,7 @@ def _compute_ambient_signature(items: list[dict], user_settings: dict) -> str:
 def _load_ambient_cache_from_db() -> dict | None:
     try:
         with get_conn() as conn:
-            row = conn.execute("SELECT payload FROM ai_cache WHERE cache_date = 'ambient_v1'").fetchone()
+            row = conn.execute("SELECT payload FROM ai_cache WHERE cache_date = 'ambient_v2'").fetchone()
         if row and row["payload"]:
             parsed = json.loads(row["payload"])
             if isinstance(parsed, dict) and isinstance(parsed.get("data"), dict):
@@ -2905,7 +2955,7 @@ def _save_ambient_cache_to_db(sig: str, ts: float, data: dict) -> None:
         payload = json.dumps({"sig": sig, "ts": ts, "data": data}, ensure_ascii=False)
         with get_conn() as conn:
             conn.execute(
-                "INSERT INTO ai_cache (cache_date, payload) VALUES ('ambient_v1', ?) "
+                "INSERT INTO ai_cache (cache_date, payload) VALUES ('ambient_v2', ?) "
                 "ON CONFLICT(cache_date) DO UPDATE SET payload = excluded.payload",
                 (payload,),
             )
@@ -2995,11 +3045,12 @@ def get_ambient_insights(force: bool = False, priority: str = "background") -> d
         f"Bugün: {today_str} ({TR_WEEKDAYS[now_dt.weekday()]}), Saat: {now_time}.\n"
         "Kullanıcının tüm sekmeleri için TEK SEFERDE çok kısa (her biri en fazla 1 cümle, max 140 karakter), faydalı, doğal Türkçe gözlem/öneri üret:\n"
         '- "home": Ana sayfa için günün saatine uygun odak yorumu\n'
-        '- "calendar": Takvimdeki yoğunluk, çakışma veya boşluk gözlemi\n'
+        '- "calendar": Aylık/haftalık takvim yoğunluğu, en dolu gün ve genel denge gözlemi\n'
+        '- "calendarDay": Yalnızca bugünün saatlik akışı, kalan müsait saatler veya bugünkü çakışmalar üzerine kısa yorum\n'
         '- "notes": Tarihsiz, gecikmiş veya kritik notlara dair düzenleyici öneri\n'
         '- "holidays": Rolüne/sınav/vardiya düzenine göre kısa mola veya tatil tavsiyesi\n'
         "YALNIZCA geçerli JSON döndür (ek metin/markdown yok):\n"
-        '{"home": "...", "calendar": "...", "notes": "...", "holidays": "..."}'
+        '{"home": "...", "calendar": "...", "calendarDay": "...", "notes": "...", "holidays": "..."}'
         f"{personal_enforce}"
     )
 
@@ -3034,6 +3085,7 @@ def get_ambient_insights(force: bool = False, priority: str = "background") -> d
         merged = {
             "home": str(ai_res.get("home") or local_insights["home"]).strip()[:180],
             "calendar": str(ai_res.get("calendar") or local_insights["calendar"]).strip()[:180],
+            "calendarDay": str(ai_res.get("calendarDay") or local_insights["calendarDay"]).strip()[:180],
             "notes": str(ai_res.get("notes") or local_insights["notes"]).strip()[:180],
             "holidays": str(ai_res.get("holidays") or local_insights["holidays"]).strip()[:180],
         }
@@ -4341,7 +4393,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 )
             conn.execute("DELETE FROM settings WHERE key = 'nvidiaApiKey'")
             if ai_profile_changed:
-                conn.execute("DELETE FROM ai_cache WHERE cache_date IN ('ambient_v1', ?)", (datetime.now().strftime("%Y-%m-%d"),))
+                conn.execute("DELETE FROM ai_cache WHERE cache_date IN ('ambient_v2', ?)", (datetime.now().strftime("%Y-%m-%d"),))
             current = get_user_settings_from_db(conn, mask_secret=True)
 
         self._send_json(200, {"userSettings": current})

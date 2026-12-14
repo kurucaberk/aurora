@@ -37,6 +37,7 @@ const AURORA_ICONS = {
   chevRight: `<svg class="ui-svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>`,
   sun: `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><line x1="12" y1="2" x2="12" y2="4"></line><line x1="12" y1="20" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"></line><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="4" y2="12"></line><line x1="20" y1="12" x2="22" y2="12"></line></svg>`,
   scale: `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>`,
+  copy: `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`,
 };
 window.AuroraIcons = AURORA_ICONS;
 
@@ -1009,16 +1010,43 @@ const ThemeManager = {
   ensureSystemOption() {
     const container = $("themeSelector");
     if (!container || container.querySelector('[data-theme-choice="system"]')) return;
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "theme-option";
-    btn.dataset.themeChoice = "system";
-    btn.setAttribute("role", "radio");
-    btn.setAttribute("aria-checked", "false");
-    btn.innerHTML = `
-      <span class="theme-preview theme-preview-system" aria-hidden="true"></span>
-      <span>Sistem</span>
-    `;
+    const sibling = container.querySelector(".theme-option");
+    let btn;
+    if (sibling) {
+      btn = sibling.cloneNode(true);
+      btn.classList.remove("is-selected");
+      btn.dataset.themeChoice = "system";
+      btn.setAttribute("aria-checked", "false");
+      const previewEl = btn.querySelector("[class*='preview'], [class*='swatch']");
+      if (previewEl) {
+        previewEl.className = previewEl.className
+          .replace(/theme-preview-\S+/g, "")
+          .replace(/is-light|is-dark/g, "")
+          .trim() + " theme-preview-system";
+        previewEl.innerHTML = "";
+      }
+      const titleEl = btn.querySelector("strong, .theme-name, .theme-title");
+      const subEl = btn.querySelector("small, .theme-desc, .theme-sub, span:last-child");
+      if (titleEl) {
+        titleEl.textContent = "Sistem";
+        if (subEl && subEl !== titleEl) subEl.textContent = "Cihaz temasına otomatik uyar";
+      } else {
+        const textNodes = Array.from(btn.querySelectorAll("span")).filter((el) => el !== previewEl);
+        if (textNodes[0]) textNodes[0].textContent = "Sistem";
+        if (textNodes[1]) textNodes[1].textContent = "Cihaz temasına otomatik uyar";
+      }
+    } else {
+      btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "theme-option";
+      btn.dataset.themeChoice = "system";
+      btn.setAttribute("role", "radio");
+      btn.setAttribute("aria-checked", "false");
+      btn.innerHTML = `
+        <span class="theme-preview theme-preview-system" aria-hidden="true"></span>
+        <span class="theme-option-text"><strong>Sistem</strong><small>Cihaz temasına otomatik uyar</small></span>
+      `;
+    }
     container.appendChild(btn);
   },
 
@@ -6009,31 +6037,52 @@ const AiSettingsEnhancer = {
     const root = $("view-settings");
     if (!root) return;
 
-    // Lock model input to the fixed model pill in Desktop mode; keep editable in Web mode
-    if (IS_DESKTOP_APP()) {
-      const modelCandidates = Array.from(root.querySelectorAll("input, select")).filter((el) => {
-        const idn = `${el.id || ""} ${el.name || ""} ${el.placeholder || ""}`.toLowerCase();
-        const val = String(el.value || "").toLowerCase();
-        return idn.includes("model") || val.includes("nvidia/") || val.includes("nemotron");
-      });
+    // Lock model input to a fixed, uneditable, copyable pill in both Web and Desktop
+    const modelCandidates = Array.from(root.querySelectorAll("input, select")).filter((el) => {
+      const idn = `${el.id || ""} ${el.name || ""} ${el.placeholder || ""}`.toLowerCase();
+      const val = String(el.value || "").toLowerCase();
+      return idn.includes("model") || val.includes("nvidia/") || val.includes("nemotron");
+    });
 
-      modelCandidates.forEach((el) => {
-        if (el.dataset.modelLocked === "1") return;
-        el.dataset.modelLocked = "1";
-        el.value = FIXED_NVIDIA_MODEL;
-        el.readOnly = true;
-        el.disabled = true;
-        el.style.display = "none";
+    modelCandidates.forEach((el) => {
+      if (el.dataset.modelLocked === "1") return;
+      el.dataset.modelLocked = "1";
+      el.value = FIXED_NVIDIA_MODEL;
+      el.readOnly = true;
+      el.disabled = true;
+      el.style.display = "none";
 
-        const pill = document.createElement("div");
-        pill.className = "ai-model-readonly-pill";
-        pill.innerHTML = `
-          <code>${escapeHtml(FIXED_NVIDIA_MODEL)}</code>
+      const pill = document.createElement("div");
+      pill.className = "ai-model-readonly-pill";
+      pill.innerHTML = `
+        <code title="Seçerek veya kopyala butonuyla kopyalayabilirsin">${escapeHtml(FIXED_NVIDIA_MODEL)}</code>
+        <span class="ai-model-pill-right">
+          <button type="button" class="ai-model-copy-btn" title="Model ID'yi kopyala" aria-label="Model ID'yi kopyala">${AURORA_ICONS.copy}<span>Kopyala</span></button>
           <span class="ai-model-lock-badge">Sabit Model</span>
-        `;
-        el.insertAdjacentElement("afterend", pill);
+        </span>
+      `;
+      const copyBtn = pill.querySelector(".ai-model-copy-btn");
+      copyBtn?.addEventListener("click", async () => {
+        try {
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+            await navigator.clipboard.writeText(FIXED_NVIDIA_MODEL);
+          } else {
+            const ta = document.createElement("textarea");
+            ta.value = FIXED_NVIDIA_MODEL;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            ta.remove();
+          }
+          Toast.show("Model ID kopyalandı");
+        } catch (_) {
+          Toast.show("Kopyalama başarısız — metni seçip Ctrl+C yapabilirsin");
+        }
       });
-    }
+      el.insertAdjacentElement("afterend", pill);
+    });
 
     // Attach API key guidance banner and sync hooks
     const keyInput = Array.from(root.querySelectorAll("input")).find((el) => {
@@ -6060,7 +6109,7 @@ const AiSettingsEnhancer = {
           <strong>Ücretsiz & Sana Özel:</strong> NVIDIA API anahtarı <strong>ücretsizdir</strong> ve
           <strong>build.nvidia.com</strong> üzerinden kolayca alınabilir. Girdiğin anahtar yalnızca kendi
           bilgisayarında saklanır. Anahtarını eklediğinde tüm sekmelerde yapay zekâ incelemeleri, kişisel
-          öneriler, not düzenleyici ve sol menüde <strong>AI Profil</strong> sekmesi kendiliğinden açılır.
+          öneriler, not düzenleyici ve <strong>Aurora AI</strong> sekmesindeki <strong>Kişiselleştir</strong> menüsü kendiliğinden açılır.
           Anahtar girmezsen Aurora yerel özellikleriyle eksiksiz çalışmaya devam eder.
         `;
         card.appendChild(banner);
@@ -7566,10 +7615,8 @@ document.addEventListener("DOMContentLoaded", () => {
     ThemeManager.apply(DataStore.getUserSettings().theme);
   });
   safeInit("SidebarCleanup", () => {
-    if (IS_DESKTOP_APP()) {
-      ["sidebarBrandBtn", "cmdPaletteBtn", "themeToggleBtn"].forEach((id) => $(id)?.remove());
-      document.querySelectorAll(".sidebar-brand, .sidebar-footer").forEach((el) => el.remove());
-    }
+    ["sidebarBrandBtn", "cmdPaletteBtn", "themeToggleBtn"].forEach((id) => $(id)?.remove());
+    document.querySelectorAll(".sidebar-brand, .sidebar-footer").forEach((el) => el.remove());
     const lockSeasonBadge = () => {
       const root = $("view-settings");
       if (!root) return;
@@ -7599,8 +7646,8 @@ document.addEventListener("DOMContentLoaded", () => {
   safeInit("VisionView", () => VisionView.init());
   safeInit("AiSettingsEnhancer", () => AiSettingsEnhancer.init());
   safeInit("AmbientAiManager", () => AmbientAiManager.init());
-  safeInit("CommandPalette", () => CommandPalette.init());
   safeInit("DailyAiActionEnhancer", () => DailyAiActionEnhancer.init());
+  safeInit("CommandPalette", () => CommandPalette.init());
 
   $("themeToggleBtn")?.addEventListener("click", () => ThemeManager.toggle());
 

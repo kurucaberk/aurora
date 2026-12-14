@@ -64,7 +64,7 @@ DESKTOP_TOKEN = ""
 DESKTOP_WAKEUP_TOKEN = ""
 DESKTOP_WAKEUP_CALLBACK = None
 
-APP_VERSION = "2.7.4"
+APP_VERSION = "2.7.3"
 APP_NAME = "Aurora — Kişisel Planlama"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 NVIDIA_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
@@ -2728,13 +2728,10 @@ def get_user_settings_from_db(conn: sqlite3.Connection | None = None, mask_secre
             elif k in ("nvidiaApiKey", "aiKeyVerified", "hasApiKey"):
                 continue
             elif k == "nvidiaModel":
-                if not DESKTOP_MODE and str(v or "").strip():
-                    user_settings[k] = str(v).strip()
                 continue
             else:
                 user_settings[k] = v
-        if DESKTOP_MODE or not str(user_settings.get("nvidiaModel") or "").strip():
-            user_settings["nvidiaModel"] = DEFAULT_MODEL
+        user_settings["nvidiaModel"] = DEFAULT_MODEL
         vault_secrets = load_vault_secrets()
         api_key = str(vault_secrets.get("nvidiaApiKey") or "").strip() or os.environ.get("NVIDIA_API_KEY", "").strip()
         verified_hash = str(vault_secrets.get("verifiedKeyHash") or "").strip()
@@ -2904,11 +2901,7 @@ def get_nvidia_credentials(user_settings: dict, body: dict | None = None) -> tup
     if is_masked_api_key(settings_key):
         settings_key = str(load_vault_secrets().get("nvidiaApiKey") or "").strip()
     api_key = body_key or settings_key or os.environ.get("NVIDIA_API_KEY", "").strip()
-    if DESKTOP_MODE:
-        return api_key, DEFAULT_MODEL
-    body_model = (body.get("nvidiaModel") or "").strip() if isinstance(body, dict) else ""
-    model = body_model or (user_settings.get("nvidiaModel") or "").strip() or DEFAULT_MODEL
-    return api_key, model
+    return api_key, DEFAULT_MODEL
 
 
 def row_to_item(row: sqlite3.Row) -> dict:
@@ -3855,7 +3848,7 @@ def call_nvidia_messages(
     priority: str = "interactive",
 ) -> dict:
     payload = {
-        "model": DEFAULT_MODEL if DESKTOP_MODE else (model or DEFAULT_MODEL),
+        "model": DEFAULT_MODEL,
         "messages": messages,
         "temperature": temperature,
         "max_tokens": max_tokens,
@@ -3944,7 +3937,7 @@ def call_nvidia_chat(
     priority: str = "interactive",
 ) -> dict:
     payload = {
-        "model": DEFAULT_MODEL if DESKTOP_MODE else (model or DEFAULT_MODEL),
+        "model": DEFAULT_MODEL,
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_content},
@@ -3960,7 +3953,7 @@ def call_nvidia_chat(
 
 def call_nvidia_test(api_key: str, model: str, timeout: int = 15, priority: str = "interactive") -> dict:
     payload = {
-        "model": DEFAULT_MODEL if DESKTOP_MODE else (model or DEFAULT_MODEL),
+        "model": DEFAULT_MODEL,
         "messages": [{"role": "user", "content": "Sadece OK yaz"}],
         "temperature": 0.1,
         "max_tokens": 256,
@@ -4078,9 +4071,10 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
         self.send_header("Permissions-Policy", "camera=(), geolocation=(), payment=(), usb=()")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
-            "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; "
-            "object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "img-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; "
+            "connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
         )
         super().end_headers()
 
@@ -4292,10 +4286,6 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                 + (
                     "#sidebarBrandBtn,.sidebar-brand,#cmdPaletteBtn,#themeToggleBtn,.sidebar-footer{display:none!important;}"
                     "@media (min-width:769px){.sidebar{padding-top:14px!important;}}"
-                    if is_desktop
-                    else ""
-                )
-                + (
                     ".aurora-ambient-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 13px;margin:0 0 14px 0;border-radius:12px;background:var(--surface);border:1px solid var(--border);font-size:12.5px;color:var(--text);line-height:1.45;box-shadow:0 2px 10px rgba(0,0,0,0.03);transition:border-color .18s ease,background-color .18s ease,opacity .18s ease;}"
                     ".aurora-ambient-bar.is-ai{border-color:rgba(142,132,216,0.42);background:linear-gradient(90deg,var(--accent-soft),var(--surface));}"
                     ".aurora-ambient-left{display:flex;align-items:center;gap:8px;min-width:0;flex:1;}"
@@ -4358,6 +4348,10 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                     ".ai-inline-action-btn:hover:not(:disabled){border-color:var(--accent);color:var(--accent);background:var(--accent-soft);}"
                     ".ai-inline-action-btn:disabled{opacity:.55;cursor:default;}"
                     ".ai-row-controls{display:flex;align-items:center;gap:10px;flex-shrink:0;}"
+                    ".role-sub-item{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;}"
+                    ".role-sub-item-info{display:flex!important;align-items:center!important;gap:8px!important;flex-wrap:wrap!important;min-width:0!important;flex:1 1 auto!important;}"
+                    ".role-sub-item-actions{display:inline-flex!important;flex-direction:row!important;align-items:center!important;gap:8px!important;flex-shrink:0!important;width:auto!important;}"
+                    ".role-exam-prio-select{width:auto!important;min-width:108px!important;max-width:132px!important;height:32px!important;padding:4px 26px 4px 10px!important;font-size:12px!important;margin:0!important;flex-shrink:0!important;}"
                 )
                 + "</style>"
             )
@@ -4385,26 +4379,20 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
 
             html_text = re.sub(r"<html([^>]*)>", _patch_html_tag, html_text, count=1)
 
+            if "desktop.css" not in html_text:
+                html_text = html_text.replace(
+                    "</head>",
+                    '  <link rel="stylesheet" href="desktop.css" />\n</head>',
+                    1,
+                )
             if is_desktop:
-                if "desktop.css" not in html_text:
-                    html_text = html_text.replace(
-                        "</head>",
-                        '  <link rel="stylesheet" href="desktop.css" />\n</head>',
-                        1,
-                    )
                 if "desktop.js" not in html_text:
                     html_text = html_text.replace(
                         "</body>",
                         '  <script src="desktop.js" defer></script>\n</body>',
                         1,
                     )
-            else:
-                if "web.css" not in html_text:
-                    html_text = html_text.replace(
-                        "</head>",
-                        '  <link rel="stylesheet" href="web.css" />\n</head>',
-                        1,
-                    )
+
 
             body = html_text.encode("utf-8")
             self.send_response(200)
@@ -4829,8 +4817,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
             "aiPersonalInstructions", "aiTone", "aiAutoOrganize", "aiAmbientEnabled",
             "lastView",
         }
-        if not DESKTOP_MODE:
-            allowed.add("nvidiaModel")
+
         updates = {}
         new_api_key = None
         for k, v in body.items():
@@ -4852,8 +4839,7 @@ class PlannerRequestHandler(SimpleHTTPRequestHandler):
                         updates[k] = lv
                 else:
                     updates[k] = str(v)
-        if DESKTOP_MODE:
-            updates["nvidiaModel"] = DEFAULT_MODEL
+        updates["nvidiaModel"] = DEFAULT_MODEL
 
         if new_api_key is not None and not is_masked_api_key(new_api_key):
             prev_secrets = load_vault_secrets()

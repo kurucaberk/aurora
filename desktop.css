@@ -3103,3 +3103,91 @@ html.desktop-app #view-aurora-ai.is-active {
     box-shadow: 10px 0 28px rgba(0, 0, 0, 0.25);
   }
 }
+
+/* ==========================================================================
+   v2.6.1 — MİNİMAL SVG İKONLAR, AURORA AI ALT ALTA ETİKET, DİNAMİK AKIŞ
+   ========================================================================== */
+
+/* Estetik SVG ikon hizalaması (tik, çarpı, yenile, indir) */
+.ui-svg-icon {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.sb-update-btn,
+#updModalInstallBtn,
+#zenDoneTaskBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.icon-action-btn,
+.ai-hub-session-del,
+.drawer-search-clear,
+.ai-hub-img-thumb button,
+.vision-thumb-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ai-hub-img-thumb button .ui-svg-icon,
+.vision-thumb-remove .ui-svg-icon {
+  width: 10px;
+  height: 10px;
+}
+
+.ai-hub-session-del .ui-svg-icon,
+.drawer-search-clear .ui-svg-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.ai-tone-card-check svg {
+  width: 10px;
+  height: 10px;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.ai-tone-card.is-selected .ai-tone-card-check svg {
+  opacity: 1;
+}
+
+/* Sol barda "Aurora AI" iki satır, taşmasız ve ortalı */
+#navAuroraAiBtn .nav-label-stacked {
+  display: block;
+  white-space: normal;
+  line-height: 1.15;
+  text-align: center;
+  font-size: 11px;
+  max-width: 100%;
+}
+
+/* Günlük Akış: tıklanabilir saat dilimleri & akıcı şu anki saat çizgisi */
+.cal-tl-hour-hit {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  z-index: 0;
+  transition: background-color 0.14s ease;
+}
+
+.cal-tl-hour-hit:hover {
+  background-color: rgba(142, 132, 216, 0.06);
+}
+
+.cal-tl-now-line {
+  transition: top 0.45s ease;
+}
+
+/* Aurora markalı sesle yazma izin penceresi */
+.aurora-voice-modal {
+  max-width: 400px;
+}

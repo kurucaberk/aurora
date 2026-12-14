@@ -21,9 +21,16 @@
   let _isSleeping = false;
   let _deferredUpdateInfo = null;
   let _updateUpToDate = false;
+  let _isUpdating = false;
   let _pointerMovedAfterReveal = false;
+
+  const SVG_CHECK = `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5" opacity="0.22" fill="currentColor" stroke="none"></circle><path d="M8 12.5l2.8 2.8L16.5 9.5"></path></svg>`;
+  const SVG_CLOSE = `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
+  const SVG_REFRESH = `<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"></path><polyline points="21 3 21 9 15 9"></polyline></svg>`;
+  const SVG_DOWNLOAD = `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`;
+
   let _status = {
-    version: "2.6.0",
+    version: "2.6.1",
     githubRepo: "kurucaberk/aurora",
     isFrozen: false,
     alwaysOnTop: false,
@@ -280,7 +287,7 @@
           <img src="aurora-logo.png" alt="Aurora" class="tb-logo" draggable="false" />
           <div class="tb-brand-text" data-win-drag="1">
             <span class="tb-app-name">Aurora</span>
-            <span class="tb-app-ver" id="tbAppVersion">v2.6.0</span>
+            <span class="tb-app-ver" id="tbAppVersion">v2.6.1</span>
           </div>
         </div>
         <div class="tb-nav-history">
@@ -531,7 +538,7 @@
 
       <div class="sb-center">
         <button type="button" class="sb-item sb-update-btn" id="sbCheckUpdateBtn" title="Yeni Aurora sürümünü kontrol et">
-          🔄 Güncelleştirmeleri Denetle
+          ${SVG_REFRESH}<span>Güncelleştirmeleri Denetle</span>
         </button>
       </div>
 
@@ -562,17 +569,18 @@
 
     const sbUpdBtn = document.getElementById("sbCheckUpdateBtn");
     sbUpdBtn?.addEventListener("click", async () => {
+      if (_isUpdating || sbUpdBtn.disabled) return;
+      window.__auroraAutoUpdateChecked = true;
       if (_deferredUpdateInfo && _deferredUpdateInfo.hasUpdate && _deferredUpdateInfo.downloadUrl) {
-        showStartupUpdatePopup(_deferredUpdateInfo);
+        await startDirectUpdate(_deferredUpdateInfo);
         return;
       }
       const api = getApi();
       if (!api || typeof api.check_for_updates !== "function") return;
-      if (sbUpdBtn.disabled) return;
       _updateUpToDate = false;
       sbUpdBtn.disabled = true;
       sbUpdBtn.classList.remove("is-up-to-date", "is-update-available");
-      sbUpdBtn.innerHTML = `<span class="inline-spinner"></span>Denetleniyor...`;
+      sbUpdBtn.innerHTML = `<span class="inline-spinner"></span><span>Denetleniyor...</span>`;
       try {
         const info = await api.check_for_updates("");
         if (!info || !info.ok) {
@@ -587,34 +595,80 @@
         } else {
           _updateUpToDate = true;
           setDeferredUpdateBadge(null);
-          showToast(`✓ Güncelsiniz (v${info.currentVersion || _status.version})`);
+          showToast(`Güncelsiniz (v${info.currentVersion || _status.version})`);
         }
       } catch (_) {
         showToast("Güncelleme kontrol edilirken bağlantı hatası");
         setDeferredUpdateBadge(null);
       } finally {
-        sbUpdBtn.disabled = false;
-        syncDeferredUpdateButton();
+        if (!_isUpdating) {
+          sbUpdBtn.disabled = false;
+          syncDeferredUpdateButton();
+        }
       }
     });
   }
 
+  async function startDirectUpdate(info) {
+    if (_isUpdating || !info || !info.downloadUrl) return;
+    const api = getApi();
+    if (!api || typeof api.apply_update !== "function") return;
+    _isUpdating = true;
+    window.__auroraAutoUpdateChecked = true;
+    document.getElementById("auroraUpdateModalBackdrop")?.remove();
+
+    const sbUpdBtn = document.getElementById("sbCheckUpdateBtn");
+    if (sbUpdBtn) {
+      sbUpdBtn.disabled = true;
+      sbUpdBtn.classList.remove("is-up-to-date");
+      sbUpdBtn.classList.add("is-update-available");
+      sbUpdBtn.innerHTML = `<span class="inline-spinner"></span><span>Güncelleme indiriliyor...</span>`;
+      sbUpdBtn.title = "Yeni sürüm indiriliyor";
+    }
+    showToast(`Aurora v${info.latestVersion || ""} indiriliyor, lütfen bekleyin...`);
+
+    try {
+      const res = await api.apply_update(info.downloadUrl, info.assetName);
+      if (res && res.ok) {
+        if (sbUpdBtn) {
+          sbUpdBtn.innerHTML = `${SVG_CHECK}<span>${res.restarting ? "Yeniden başlatılıyor..." : "İndirildi"}</span>`;
+        }
+        showToast(res.message || "Güncelleme uygulanıyor...");
+        if (!res.restarting) {
+          _isUpdating = false;
+          if (sbUpdBtn) sbUpdBtn.disabled = false;
+          syncDeferredUpdateButton();
+        }
+      } else {
+        _isUpdating = false;
+        if (sbUpdBtn) sbUpdBtn.disabled = false;
+        setDeferredUpdateBadge(info);
+        showToast((res && res.error) || "Güncelleme uygulanamadı");
+      }
+    } catch (_) {
+      _isUpdating = false;
+      if (sbUpdBtn) sbUpdBtn.disabled = false;
+      setDeferredUpdateBadge(info);
+      showToast("Güncelleme indirilirken bağlantı hatası");
+    }
+  }
+
   function syncDeferredUpdateButton() {
     const btn = document.getElementById("sbCheckUpdateBtn");
-    if (!btn || btn.disabled) return;
+    if (!btn || btn.disabled || _isUpdating) return;
     if (_deferredUpdateInfo && _deferredUpdateInfo.hasUpdate && _deferredUpdateInfo.downloadUrl) {
       btn.classList.add("is-update-available");
       btn.classList.remove("is-up-to-date");
-      btn.innerHTML = `<span class="sb-upd-dot" aria-hidden="true"></span><span>✨ Yeni Güncelleme Var</span>`;
-      btn.title = `Aurora v${_deferredUpdateInfo.latestVersion} hazır — İndirmek için tıkla`;
+      btn.innerHTML = `<span class="sb-upd-dot" aria-hidden="true"></span><span>Yeni Güncelleme Var — Güncelle</span>`;
+      btn.title = `Aurora v${_deferredUpdateInfo.latestVersion} hazır — Doğrudan güncellemek için tıkla`;
     } else if (_updateUpToDate) {
       btn.classList.remove("is-update-available");
       btn.classList.add("is-up-to-date");
-      btn.innerHTML = `✓ Güncelsiniz`;
+      btn.innerHTML = `${SVG_CHECK}<span>Güncelsiniz</span>`;
       btn.title = `Aurora v${_status.version} güncel — Tekrar denetlemek için tıkla`;
     } else {
       btn.classList.remove("is-update-available", "is-up-to-date");
-      btn.innerHTML = `🔄 Güncelleştirmeleri Denetle`;
+      btn.innerHTML = `${SVG_REFRESH}<span>Güncelleştirmeleri Denetle</span>`;
       btn.title = "Yeni Aurora sürümünü kontrol et";
     }
   }
@@ -890,7 +944,7 @@
         <p class="zen-task-title" id="zenTaskTitle">Serbest Odaklanma</p>
         <div class="zen-controls">
           <button type="button" class="btn-primary" id="zenStartBtn">Başlat</button>
-          <button type="button" class="btn-soft" id="zenDoneTaskBtn" style="display:none;">✓ Görevi Tamamla</button>
+          <button type="button" class="btn-soft" id="zenDoneTaskBtn" style="display:none;">${SVG_CHECK}<span>Görevi Tamamla</span></button>
           <button type="button" class="btn-soft" id="zenExitBtn">Odaktan Çık (Esc)</button>
         </div>
       `;
@@ -1146,14 +1200,14 @@
             <span class="drawer-title">Çekmece</span>
             <span class="drawer-count-pill" id="drwTotalBadge">0</span>
           </div>
-          <button type="button" class="icon-action-btn" id="drawerCloseBtn" aria-label="Kapat" title="Kapat (Esc)">✕</button>
+          <button type="button" class="icon-action-btn" id="drawerCloseBtn" aria-label="Kapat" title="Kapat (Esc)">${SVG_CLOSE}</button>
         </header>
 
         <div class="drawer-top-controls">
           <div class="drawer-search-wrap">
             <svg class="drawer-search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
             <input type="text" id="drawerSearchInput" class="drawer-search-input" placeholder="Çekmecede ara... (Ctrl+F)" />
-            <button type="button" id="drawerSearchClearBtn" class="drawer-search-clear is-hidden" aria-label="Temizle">✕</button>
+            <button type="button" id="drawerSearchClearBtn" class="drawer-search-clear is-hidden" aria-label="Temizle">${SVG_CLOSE}</button>
           </div>
 
           <div class="drawer-tabs drawer-tabs-4" role="tablist">
@@ -1677,7 +1731,7 @@
                   ${(it.category === "text" || it.category === "link") && window.AuroraAi && window.AuroraAi.isActive() ? `<button type="button" class="icon-action-btn" data-act="ai-convert" title="AI ile Takvime / Notlara Aktar">✦</button>` : ""}
                   <button type="button" class="icon-action-btn" data-act="copy" title="Kopyala">📋</button>
                   <button type="button" class="icon-action-btn" data-act="edit" title="Düzenle">✎</button>
-                  <button type="button" class="icon-action-btn is-danger" data-act="delete" title="Sil">✕</button>
+                  <button type="button" class="icon-action-btn is-danger" data-act="delete" title="Sil">${SVG_CLOSE}</button>
                 </div>
               </div>
               <div class="drawer-item-title">${esc(it.title || "Kayıt")}</div>
@@ -1816,7 +1870,7 @@
             <span>${p.isDir ? "📁" : "📄"}</span>
             <span class="drawer-pin-name">${esc(p.name)}</span>
           </button>
-          <button type="button" class="icon-action-btn is-danger" title="Kaldır">✕</button>
+          <button type="button" class="icon-action-btn is-danger" title="Kaldır">${SVG_CLOSE}</button>
         `;
         row.querySelector(".drawer-pin-open")?.addEventListener("click", async () => {
           const res = await getApi()?.open_local_path(p.path);
@@ -1911,7 +1965,7 @@
       <span class="clip-banner-text"><strong>Panoda yakalandı:</strong> ${esc(text)}</span>
       <button type="button" class="btn-primary" id="clipAddPlanBtn" style="padding:5px 11px;font-size:12px;">Takvime Ekle</button>
       <button type="button" class="btn-soft" id="clipAddDrawerBtn" style="padding:5px 10px;font-size:12px;">Çekmeceye At</button>
-      <button type="button" class="icon-action-btn" id="clipDismissBtn" aria-label="Kapat">✕</button>
+      <button type="button" class="icon-action-btn" id="clipDismissBtn" aria-label="Kapat">${SVG_CLOSE}</button>
     `;
     document.body.appendChild(banner);
 
@@ -2213,6 +2267,13 @@
     if (valEl) valEl.textContent = `%${op}`;
     document.getElementById("tbOpacityBtn")?.classList.toggle("is-active", op < 100);
 
+    window.__AURORA_VOICE_CONSENT__ = Boolean(_status.voiceConsent);
+    if (_status.upToDateOnBoot) {
+      _deferredUpdateInfo = null;
+      _updateUpToDate = true;
+      window.__auroraAutoUpdateChecked = true;
+      syncDeferredUpdateButton();
+    }
     WorkspaceDrawer.renderPins();
     FocusStudio.render();
     updateStatusBar();
@@ -2458,7 +2519,7 @@
   }
 
   function showStartupUpdatePopup(info) {
-    if (!info || !info.ok || !info.hasUpdate || !info.downloadUrl) return;
+    if (_isUpdating || !info || !info.ok || !info.hasUpdate || !info.downloadUrl) return;
     document.getElementById("auroraUpdateModalBackdrop")?.remove();
 
     const pubDateTr = formatUpdateDateTr(info);
@@ -2475,14 +2536,14 @@
             <span class="upd-modal-pill">Yeni Sürüm</span>
             <h3>Aurora v${esc(info.latestVersion)} Hazır</h3>
           </div>
-          <button type="button" class="icon-action-btn" id="updModalCloseBtn" aria-label="Kapat">✕</button>
+          <button type="button" class="icon-action-btn" id="updModalCloseBtn" aria-label="Kapat">${SVG_CLOSE}</button>
         </div>
         <p class="upd-modal-meta">Mevcut sürüm: v${esc(info.currentVersion)}${pubDateTr ? " • " + esc(pubDateTr) : ""}${sizeBadge}</p>
         ${cleanedNotes ? `<div class="desktop-update-notes">${esc(cleanedNotes)}</div>` : `<p class="upd-modal-desc">Yeni iyileştirmeler ve hata düzeltmeleri güvenle indirilecek.</p>`}
         <div class="upd-modal-actions">
           <button type="button" class="btn-soft" id="updModalLaterBtn">Daha Sonra</button>
           <button type="button" class="btn-soft" id="updModalGithubBtn">GitHub'da Gör</button>
-          <button type="button" class="btn-primary" id="updModalInstallBtn">⬇ İndir ve Güncelle</button>
+          <button type="button" class="btn-primary" id="updModalInstallBtn">${SVG_DOWNLOAD}<span>İndir ve Güncelle</span></button>
         </div>
       </div>
     `;
@@ -2493,7 +2554,7 @@
     const closeModal = () => {
       document.removeEventListener("keydown", onEsc);
       backdrop.remove();
-      setDeferredUpdateBadge(info);
+      if (!_isUpdating) setDeferredUpdateBadge(info);
     };
     const onEsc = (e) => {
       if (e.key === "Escape") closeModal();
@@ -2510,21 +2571,9 @@
     });
 
     const installBtn = document.getElementById("updModalInstallBtn");
-    installBtn?.addEventListener("click", async () => {
-      const api = getApi();
-      if (!api || !api.apply_update) return;
-      installBtn.disabled = true;
-      installBtn.innerHTML = `<span class="inline-spinner"></span>İndiriliyor...`;
-      showToast("Yeni sürüm indiriliyor, lütfen bekleyin...");
-      const res = await api.apply_update(info.downloadUrl, info.assetName);
-      if (res && res.ok) {
-        installBtn.textContent = res.restarting ? "✓ Yeniden Başlatılıyor..." : "✓ İndirildi";
-        showToast(res.message || "Güncelleme uygulanıyor...");
-      } else {
-        installBtn.disabled = false;
-        installBtn.textContent = "⬇ İndir ve Güncelle";
-        showToast((res && res.error) || "Güncelleme uygulanamadı");
-      }
+    installBtn?.addEventListener("click", () => {
+      document.removeEventListener("keydown", onEsc);
+      startDirectUpdate(info);
     });
   }
 
@@ -2534,12 +2583,12 @@
     // Yalnızca Ayarlar'dan "Açılışta Otomatik Güncelleme Kontrolü" açık olan kullanıcılarda çalışır
     if (!_status.autoUpdateCheck) return;
     setTimeout(async () => {
-      if (!_status.autoUpdateCheck) return;
+      if (!_status.autoUpdateCheck || _isUpdating || _updateUpToDate) return;
       const api = getApi();
       if (!api || typeof api.check_for_updates !== "function") return;
       try {
         const info = await api.check_for_updates("");
-        if (info && info.ok && info.hasUpdate && info.downloadUrl) {
+        if (!_isUpdating && info && info.ok && info.hasUpdate && info.downloadUrl) {
           showStartupUpdatePopup(info);
         }
       } catch (_) {}

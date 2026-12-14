@@ -54,7 +54,7 @@ else:
 
 import server
 
-APP_VERSION = "2.6.0"
+APP_VERSION = "2.6.1"
 # GitHub deposu varsayılanı: yeni sürüm yayınlandığında tüm kurulumlar buradan güncellenir.
 DEFAULT_GITHUB_REPO = "kurucaberk/aurora"
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -78,6 +78,9 @@ DEFAULT_DESKTOP_CONFIG = {
     "windowWidth": 1380,
     "windowHeight": 960,
     "githubRepo": DEFAULT_GITHUB_REPO,
+    "lastInstalledVersion": "",
+    "justUpdated": False,
+    "voiceConsent": False,
     "pinnedFiles": [],
     "focusStats": {"date": "", "minutes": 0, "sessions": 0},
 }
@@ -694,6 +697,62 @@ def trigger_win_v_clipboard_history() -> bool:
         return False
 
 
+def trigger_win_h_voice_typing() -> bool:
+    """Windows 10/11 yerel Sesle Yazma (Win + H) aracını gerçek Win32 SendInput ile açar/kapatır."""
+    if sys.platform != "win32":
+        return False
+    try:
+        user32 = ctypes.windll.user32
+        INPUT_KEYBOARD = 1
+        KEYEVENTF_KEYUP = 0x0002
+        VK_LWIN = 0x5B
+        VK_H = 0x48
+        VK_CONTROL = 0x11
+        VK_MENU = 0x12
+        VK_SHIFT = 0x10
+
+        user32.SendInput.argtypes = [ctypes.c_uint, ctypes.POINTER(_INPUT), ctypes.c_int]
+        user32.SendInput.restype = ctypes.c_uint
+        user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+        user32.GetAsyncKeyState.restype = ctypes.c_short
+
+        def _kb(vk: int, flags: int = 0) -> _INPUT:
+            inp = _INPUT()
+            inp.type = INPUT_KEYBOARD
+            inp.union.ki.wVk = vk
+            inp.union.ki.wScan = 0
+            inp.union.ki.dwFlags = flags
+            inp.union.ki.time = 0
+            inp.union.ki.dwExtraInfo = 0
+            return inp
+
+        events: list[_INPUT] = []
+        for mod_vk in (VK_CONTROL, VK_MENU, VK_SHIFT):
+            if (user32.GetAsyncKeyState(mod_vk) & 0x8000) != 0:
+                events.append(_kb(mod_vk, KEYEVENTF_KEYUP))
+
+        events.extend([
+            _kb(VK_LWIN, 0),
+            _kb(VK_H, 0),
+            _kb(VK_H, KEYEVENTF_KEYUP),
+            _kb(VK_LWIN, KEYEVENTF_KEYUP),
+        ])
+
+        arr = (_INPUT * len(events))(*events)
+        sent = user32.SendInput(len(events), arr, ctypes.sizeof(_INPUT))
+        if sent > 0:
+            return True
+
+        user32.keybd_event.argtypes = [ctypes.c_ubyte, ctypes.c_ubyte, ctypes.c_uint32, ctypes.c_size_t]
+        user32.keybd_event(VK_LWIN, 0, 0, 0)
+        user32.keybd_event(VK_H, 0, 0, 0)
+        user32.keybd_event(VK_H, 0, KEYEVENTF_KEYUP, 0)
+        user32.keybd_event(VK_LWIN, 0, KEYEVENTF_KEYUP, 0)
+        return True
+    except Exception:
+        return False
+
+
 def normalize_github_repo(raw: str) -> str:
     """https://github.com/user/repo veya user/repo metnini 'user/repo' biçimine indirger."""
     s = str(raw or "").strip()
@@ -884,6 +943,17 @@ class AuroraDesktopApp:
         self._last_clip_seq = 0
         self._last_clip_text = ""
         self._pending_update: dict | None = None
+        self._updating = False
+
+        prev_ver = str(self.config.get("lastInstalledVersion") or "").strip()
+        just_upd_flag = bool(self.config.get("justUpdated", False))
+        self._up_to_date_on_boot = bool(
+            just_upd_flag or (prev_ver and is_newer_version(APP_VERSION, prev_ver))
+        )
+        if just_upd_flag or prev_ver != APP_VERSION:
+            self.config["justUpdated"] = False
+            self.config["lastInstalledVersion"] = APP_VERSION
+            save_desktop_config(self.config)
 
     # --- Pencere Durumu, Gerçek Work-Area Maximize & Sürükle-Küçült ---
     def _save_current_normal_rect(self, hwnd: int) -> None:
@@ -1289,6 +1359,48 @@ class AuroraDesktopApp:
         threading.Thread(target=_fire, name="AuroraWinV", daemon=True).start()
         return {"ok": True}
 
+    def start_voice_typing(self) -> dict:
+        """Windows yerel Sesle Yazma (Win + H) aracını güvenli şekilde başlatır/durdurur."""
+        if sys.platform != "win32":
+            return {"ok": False, "error": "Yerel sesle yazma yalnızca Windows'ta desteklenir."}
+        if not self.config.get("voiceConsent", False):
+            self.config["voiceConsent"] = True
+            save_desktop_config(self.config)
+
+        def _fire():
+            time.sleep(0.07)
+            self._bring_to_front()
+            time.sleep(0.05)
+            trigger_win_h_voice_typing()
+
+        threading.Thread(target=_fire, name="AuroraWinH", daemon=True).start()
+        return {"ok": True}
+
+    def _attach_webview2_permission_guard(self) -> None:
+        """WebView2'nin yerel 127.0.0.1 için ham IP izin çubuğu göstermesini engeller."""
+        if sys.platform != "win32" or not self.window:
+            return
+        try:
+            native = getattr(self.window, "native", None)
+            wv = getattr(native, "webview", None) if native is not None else None
+            core = getattr(wv, "CoreWebView2", None) if wv is not None else None
+            if core is None:
+                return
+
+            def _on_perm(_sender, args):
+                try:
+                    uri = str(getattr(args, "Uri", "") or "")
+                    if uri.startswith(f"http://{server.HOST}:") or uri.startswith("http://localhost:"):
+                        # CoreWebView2PermissionState.Allow == 1
+                        perm_enum = type(args.State)
+                        args.State = perm_enum.Allow if hasattr(perm_enum, "Allow") else 1
+                except Exception:
+                    pass
+
+            core.PermissionRequested += _on_perm
+        except Exception:
+            pass
+
     def check_for_updates(self, repo_override: str = "") -> dict:
         """GitHub Releases API üzerinden en son sürümü kontrol eder."""
         raw_repo = str(repo_override or "").strip() or DEFAULT_GITHUB_REPO or str(self.config.get("githubRepo") or "").strip()
@@ -1416,6 +1528,10 @@ class AuroraDesktopApp:
         if not _is_trusted_github_url(url):
             return {"ok": False, "error": "Güvenlik nedeniyle yalnızca resmi GitHub sürüm bağlantılarından indirme yapılabilir."}
 
+        if self._updating:
+            return {"ok": False, "error": "Güncelleme zaten indiriliyor..."}
+        self._updating = True
+
         update_dir = server.VAULT_META_DIR / "_update"
         update_dir.mkdir(parents=True, exist_ok=True)
         raw_path = update_dir / Path(name).name
@@ -1456,6 +1572,7 @@ class AuroraDesktopApp:
                         raw_path.unlink()
                     except OSError:
                         pass
+                    self._updating = False
                     return {
                         "ok": False,
                         "error": "İndirilen dosyanın bütünlüğü doğrulanamadı; güvenlik için güncelleme iptal edildi.",
@@ -1476,7 +1593,7 @@ class AuroraDesktopApp:
                 except OSError:
                     pass
                 if not extracted:
-                    return {"ok": False, "error": "İndirilen ZIP arşivinin içinde .exe dosyası bulunamadı."}
+                    self._updating = False; return {"ok": False, "error": "İndirilen ZIP arşivinin içinde .exe dosyası bulunamadı."}
             else:
                 if raw_path != new_exe_path:
                     if new_exe_path.exists():
@@ -1484,16 +1601,18 @@ class AuroraDesktopApp:
                     raw_path.replace(new_exe_path)
 
             if not new_exe_path.exists() or new_exe_path.stat().st_size < 100_000:
-                return {"ok": False, "error": "İndirilen güncelleme dosyası bozuk veya eksik görünüyor."}
+                self._updating = False; return {"ok": False, "error": "İndirilen güncelleme dosyası bozuk veya eksik görünüyor."}
 
             with open(new_exe_path, "rb") as f_chk:
                 if f_chk.read(2) != b"MZ":
-                    return {"ok": False, "error": "İndirilen dosya geçerli bir Windows çalıştırılabilir (.exe) dosyası değil."}
+                    self._updating = False; return {"ok": False, "error": "İndirilen dosya geçerli bir Windows çalıştırılabilir (.exe) dosyası değil."}
         except Exception as e:
+            self._updating = False
             return {"ok": False, "error": f"Güncelleme indirilemedi: {e}"}
 
         # Geliştirme modunda (python desktop_app.py) python.exe'yi ezme
         if not getattr(sys, "frozen", False):
+            self._updating = False
             dev_target = server.DATA_DIR / "Aurora_latest.exe"
             try:
                 if dev_target.exists():
@@ -1547,6 +1666,8 @@ class AuroraDesktopApp:
             "Start-Sleep -Seconds 2\n"
             "Remove-Item -LiteralPath $updDir -Recurse -Force\n"
         )
+        self.config["justUpdated"] = True
+        save_desktop_config(self.config)
         ps1_path.write_text(ps1_script, encoding="utf-8")
 
         # PyInstaller --onefile ortam değişkenlerini (_PYI_*, _MEIPASS*, PATH içindeki _MEI) temizle
@@ -1851,6 +1972,8 @@ class AuroraDesktopApp:
 
     def trigger_tray_update_check(self) -> None:
         """Sistem tepsisi menüsünden güncelleme denetler; yeni sürüm varsa pencereyi açıp pop-up gösterir."""
+        if self._updating:
+            return
         info = self.check_for_updates("")
         if not info or not info.get("ok"):
             err = (info or {}).get("error") or "Güncelleme kontrol edilemedi."
@@ -2091,6 +2214,8 @@ class AuroraDesktopApp:
                     "vaultDir": str(server.VAULT_DIR),
                     "dbPath": str(server.DB_PATH),
                     "port": app.port,
+                    "upToDateOnBoot": bool(app._up_to_date_on_boot),
+                    "voiceConsent": bool(app.config.get("voiceConsent", False)),
                     "focusStats": fstats,
                     "pinnedFiles": app.config.get("pinnedFiles", []),
                 }
@@ -2113,7 +2238,7 @@ class AuroraDesktopApp:
                     app.config["githubRepo"] = norm
                     save_desktop_config(app.config)
                     return {"ok": True, "value": norm}
-                if key in ("closeToTray", "notifyEnabled", "autoBackup", "clipboardWatch", "ecoSleepOnBlur", "autoUpdateCheck"):
+                if key in ("closeToTray", "notifyEnabled", "autoBackup", "clipboardWatch", "ecoSleepOnBlur", "autoUpdateCheck", "voiceConsent"):
                     app.config[key] = bool(value)
                     save_desktop_config(app.config)
                     return {"ok": True, "value": bool(value)}
@@ -2152,6 +2277,9 @@ class AuroraDesktopApp:
 
             def open_windows_clipboard_history(self):
                 return app.open_windows_clipboard_history()
+
+            def start_voice_typing(self):
+                return app.start_voice_typing()
 
             def check_for_updates(self, repo_override: str = ""):
                 return app.check_for_updates(repo_override)
@@ -2371,6 +2499,7 @@ class AuroraDesktopApp:
         def on_loaded():
             self._sync_theme_dwm(saved_theme)
             apply_window_icon("Aurora")
+            self._attach_webview2_permission_guard()
             saved_opacity = int(self.config.get("opacity", 100))
             if saved_opacity < 100:
                 hwnd = _find_window_hwnd("Aurora")

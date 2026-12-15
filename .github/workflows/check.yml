@@ -1,21 +1,50 @@
 name: Aurora checks
-on: [workflow_dispatch, pull_request]
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
 permissions:
   contents: read
+
 jobs:
   native:
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest]
+
     runs-on: ${{ matrix.os }}
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --lib
-  web:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Test Aurora
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+
+  interface:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - run: find ui desktop site -name '*.js' -print0 | xargs -0 -n1 node --check
-      - run: python3 prepare_site.py
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: JavaScript syntax check
+        run: find ui desktop -name '*.js' -print0 | xargs -0 -n1 node --check

@@ -1,0 +1,1133 @@
+use crate::models::{
+    normalize_date, normalize_duration, normalize_priority, normalize_time, tr_fold, utc_now_iso,
+    ChatMessage, ChatSessionDetail, ChatSessionSummary, Item, UserSettings, DEFAULT_MODEL,
+};
+use crate::paths::AppPaths;
+use crate::secrets::{is_masked_key, mask_api_key, SecretStore};
+use chrono::{Local, NaiveDate, NaiveDateTime, TimeDelta};
+use regex::Regex;
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Map, Value};
+use std::collections::HashSet;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+pub struct Database {
+    paths: AppPaths,
+    conn: Mutex<Connection>,
+}
+
+impl Database {
+    pub fn open(paths: AppPaths, secrets: &SecretStore) -> Result<Self, String> {
+        paths.ensure_structure().map_err(|e| e.to_string())?;
+        let conn = Connection::open(&paths.db_path).map_err(|e| format!("SQLite açılamadı: {e}"))?;
+        conn.busy_timeout(std::time::Duration::from_secs(10))
+            .map_err(|e| e.to_string())?;
+        conn.execute_batch(
+            r#"
+            PRAGMA journal_mode=WAL;
+            PRAGMA synchronous=FULL;
+            PRAGMA temp_store=MEMORY;
+
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS items (
+                id TEXT PRIMARY KEY,
+                type TEXT,
+                title TEXT,
+                content TEXT,
+                date TEXT,
+                time TEXT,
+                tags TEXT,
+                source TEXT,
+                updated_at TEXT,
+                priority INTEGER DEFAULT 0,
+                completed INTEGER DEFAULT 0,
+                short_label TEXT DEFAULT '',
+                duration_min INTEGER DEFAULT 60
+            );
+
+            CREATE TABLE IF NOT EXISTS chat_sessions (
+                id TEXT PRIMARY KEY,
+                title TEXT,
+                created_at TEXT,
+                updated_at TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS chat_messages (
+                id TEXT PRIMARY KEY,
+                session_id TEXT,
+                role TEXT,
+                content TEXT,
+                actions_json TEXT,
+                images_count INTEGER DEFAULT 0,
+                created_at TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_chat_msg_session ON chat_messages(session_id, created_at ASC);
+
+            CREATE TABLE IF NOT EXISTS habit_profile (
+                key TEXT PRIMARY KEY,
+                value TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS ai_cache (
+                cache_date TEXT PRIMARY KEY,
+                payload TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_items_date ON items(date);
+            CREATE INDEX IF NOT EXISTS idx_items_updated ON items(updated_at DESC);
+            "#,
+        )
+        .map_err(|e| format!("SQLite şema hatası: {e}"))?;
+
+        let existing_cols = table_columns(&conn, "items");
+        if !existing_cols.contains("priority") {
+            let _ = conn.execute("ALTER TABLE items ADD COLUMN priority INTEGER DEFAULT 0", []);
+        }
+        if !existing_cols.contains("completed") {
+            let _ = conn.execute("ALTER TABLE items ADD COLUMN completed INTEGER DEFAULT 0", []);
+        }
+        if !existing_cols.contains("short_label") {
+            let _ = conn.execute("ALTER TABLE items ADD COLUMN short_label TEXT DEFAULT ''", []);
+        }
+        if !existing_cols.contains("duration_min") {
+            let _ = conn.execute("ALTER TABLE items ADD COLUMN duration_min INTEGER DEFAULT 60", []);
+        }
+
+        let defaults: [(&str, &str); 10] = [
+            ("name", ""),
+            ("role", "student"),
+            ("theme", "light"),
+            ("roleConfig", "{}"),
+            ("nvidiaModel", DEFAULT_MODEL),
+            ("aiPersonalInstructions", ""),
+            ("aiTone", "balanced"),
+            ("aiAutoOrganize", "1"),
+            ("aiAmbientEnabled", "1"),
+            ("lastView", "home"),
+        ];
+        for (k, v) in defaults {
+            let _ = conn.execute(
+                "INSERT OR IGNORE INTO settings (key, value) VALUES (?1, ?2)",
+                params![k, v],
+            );
+        }
+
+        let legacy_sql_key: Option<String> = conn
+            .query_row("SELECT value FROM settings WHERE key = 'nvidiaApiKey'", [], |r| r.get(0))
+            .optional()
+            .unwrap_or(None);
+        if let Some(k) = legacy_sql_key {
+            let trimmed = k.trim();
+            if !trimmed.is_empty() && secrets.get_api_key().is_empty() {
+                secrets.set_api_key(trimmed);
+            }
+            let _ = conn.execute("DELETE FROM settings WHERE key = 'nvidiaApiKey'", []);
+        }
+
+        Ok(Self {
+            paths,
+            conn: Mutex::new(conn),
+        })
+    }
+
+    pub fn get_settings(&self, secrets: &SecretStore, mask_secret: bool) -> UserSettings {
+        let conn = self.conn.lock().unwrap();
+        let mut s = UserSettings::default();
+        if let Ok(mut stmt) = conn.prepare("SELECT key, value FROM settings") {
+            if let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) {
+                for (k, v) in rows.flatten() {
+                    match k.as_str() {
+                        "name" => s.name = v,
+                        "role" => s.role = v,
+                        "theme" => s.theme = v,
+                        "roleConfig" => {
+                            s.role_config = serde_json::from_str(&v).unwrap_or_else(|_| json!({}));
+                        }
+                        "aiPersonalInstructions" => s.ai_personal_instructions = v,
+                        "aiTone" => s.ai_tone = v,
+                        "aiAutoOrganize" => {
+                            let low = v.trim().to_lowercase();
+                            s.ai_auto_organize = !matches!(low.as_str(), "false" | "0" | "no" | "off");
+                        }
+                        "aiAmbientEnabled" => {
+                            let low = v.trim().to_lowercase();
+                            s.ai_ambient_enabled = !matches!(low.as_str(), "false" | "0" | "no" | "off");
+                        }
+                        "lastView" => s.last_view = v,
+                        _ => {}
+                    }
+                }
+            }
+        }
+        s.nvidia_model = DEFAULT_MODEL.to_string();
+        let api_key = secrets.get_api_key();
+        s.has_api_key = !api_key.is_empty();
+        s.ai_key_verified = secrets.is_key_verified(&api_key);
+        s.nvidia_api_key = if mask_secret { mask_api_key(&api_key) } else { api_key };
+        s
+    }
+
+    pub fn update_settings(&self, payload: &Map<String, Value>, secrets: &SecretStore) -> Result<(UserSettings, bool), String> {
+        let mut updates: Vec<(String, String)> = Vec::new();
+        let mut ai_profile_changed = false;
+        let mut new_api_key: Option<String> = None;
+
+        for (k, v) in payload {
+            match k.as_str() {
+                "name" | "role" | "theme" => {
+                    if let Some(s) = v.as_str() {
+                        if k == "role" {
+                            ai_profile_changed = true;
+                        }
+                        updates.push((k.clone(), s.to_string()));
+                    }
+                }
+                "roleConfig" => {
+                    ai_profile_changed = true;
+                    let json_s = if v.is_object() {
+                        serde_json::to_string(v).unwrap_or_else(|_| "{}".to_string())
+                    } else {
+                        "{}".to_string()
+                    };
+                    updates.push((k.clone(), json_s));
+                }
+                "nvidiaApiKey" => {
+                    if let Some(s) = v.as_str() {
+                        new_api_key = Some(s.trim().to_string());
+                    }
+                }
+                "aiPersonalInstructions" => {
+                    ai_profile_changed = true;
+                    let trimmed: String = v.as_str().unwrap_or("").trim().chars().take(500).collect();
+                    updates.push((k.clone(), trimmed));
+                }
+                "aiTone" => {
+                    ai_profile_changed = true;
+                    let tone = v.as_str().unwrap_or("balanced").trim().to_lowercase();
+                    let valid = match tone.as_str() {
+                        "concise" | "motivating" | "formal" => tone,
+                        _ => "balanced".to_string(),
+                    };
+                    updates.push((k.clone(), valid));
+                }
+                "aiAutoOrganize" | "aiAmbientEnabled" => {
+                    let b = v.as_bool().unwrap_or(true);
+                    updates.push((k.clone(), if b { "1" } else { "0" }.to_string()));
+                }
+                "lastView" => {
+                    let lv = v.as_str().unwrap_or("home").trim().to_lowercase();
+                    if matches!(
+                        lv.as_str(),
+                        "home" | "calendar" | "notes" | "holidays" | "vision" | "ai-profile" | "aurora-ai" | "settings"
+                    ) {
+                        updates.push((k.clone(), lv));
+                    }
+                }
+                _ => {}
+            }
+        }
+        updates.push(("nvidiaModel".to_string(), DEFAULT_MODEL.to_string()));
+
+        let mut key_changed = false;
+        if let Some(nk) = new_api_key {
+            if !is_masked_key(&nk) {
+                let prev = secrets.get_api_key();
+                if nk != prev {
+                    secrets.set_api_key(&nk);
+                    secrets.set_verified_hash("");
+                    key_changed = !nk.is_empty();
+                }
+            }
+        }
+
+        {
+            let conn = self.conn.lock().unwrap();
+            for (k, v) in &updates {
+                conn.execute(
+                    "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    params![k, v],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+            let _ = conn.execute("DELETE FROM settings WHERE key = 'nvidiaApiKey'", []);
+            if ai_profile_changed {
+                let today = Local::now().format("%Y-%m-%d").to_string();
+                let _ = conn.execute(
+                    "DELETE FROM ai_cache WHERE cache_date IN ('ambient_v4', ?1)",
+                    params![today],
+                );
+            }
+        }
+
+        Ok((self.get_settings(secrets, true), key_changed))
+    }
+
+    pub fn list_items(&self) -> Vec<Item> {
+        let conn = self.conn.lock().unwrap();
+        let mut out = Vec::new();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60)
+             FROM items ORDER BY updated_at DESC",
+        ) {
+            if let Ok(rows) = stmt.query_map([], row_to_item) {
+                for it in rows.flatten() {
+                    out.push(it);
+                }
+            }
+        }
+        out
+    }
+
+    pub fn list_items_in_range(&self, start_date: &str, end_date: &str) -> Vec<Item> {
+        let conn = self.conn.lock().unwrap();
+        let mut out = Vec::new();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60)
+             FROM items WHERE date >= ?1 AND date <= ?2 ORDER BY date ASC, time ASC",
+        ) {
+            if let Ok(rows) = stmt.query_map(params![start_date, end_date], row_to_item) {
+                for it in rows.flatten() {
+                    out.push(it);
+                }
+            }
+        }
+        out
+    }
+
+    pub fn get_item(&self, id: &str) -> Option<Item> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60)
+             FROM items WHERE id = ?1",
+            params![id],
+            row_to_item,
+        )
+        .optional()
+        .ok()
+        .flatten()
+    }
+
+    pub fn upsert_item(&self, raw: &Value, explicit_id: Option<&str>) -> Result<Item, String> {
+        let item = local_enrich_item(sanitize_item(raw, explicit_id));
+        let tags_json = serde_json::to_string(&item.tags).unwrap_or_else(|_| "[]".to_string());
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO items
+             (id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, duration_min)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            params![
+                item.id,
+                item.item_type,
+                item.title,
+                item.content,
+                item.date,
+                item.time,
+                tags_json,
+                item.source,
+                item.updated_at,
+                item.priority,
+                if item.completed { 1 } else { 0 },
+                item.short_label,
+                item.duration_min
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        let today = Local::now().format("%Y-%m-%d").to_string();
+        let _ = conn.execute("DELETE FROM ai_cache WHERE cache_date = ?1", params![today]);
+        Ok(item)
+    }
+
+    pub fn update_item(&self, id: &str, partial: &Value) -> Result<Item, String> {
+        let Some(existing) = self.get_item(id) else {
+            return Err("Kayıt bulunamadı".to_string());
+        };
+        let mut merged = serde_json::to_value(&existing).unwrap_or_else(|_| json!({}));
+        if let (Some(dst), Some(src)) = (merged.as_object_mut(), partial.as_object()) {
+            for (k, v) in src {
+                dst.insert(k.clone(), v.clone());
+            }
+            dst.insert("updatedAt".to_string(), Value::String(utc_now_iso()));
+        }
+        let item = sanitize_item(&merged, Some(id));
+        let tags_json = serde_json::to_string(&item.tags).unwrap_or_else(|_| "[]".to_string());
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE items SET type=?1, title=?2, content=?3, date=?4, time=?5, tags=?6, source=?7,
+             updated_at=?8, priority=?9, completed=?10, short_label=?11, duration_min=?12 WHERE id=?13",
+            params![
+                item.item_type,
+                item.title,
+                item.content,
+                item.date,
+                item.time,
+                tags_json,
+                item.source,
+                item.updated_at,
+                item.priority,
+                if item.completed { 1 } else { 0 },
+                item.short_label,
+                item.duration_min,
+                id
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        if existing.completed != item.completed {
+            let today = Local::now().format("%Y-%m-%d").to_string();
+            let _ = conn.execute("DELETE FROM ai_cache WHERE cache_date = ?1", params![today]);
+        }
+        Ok(item)
+    }
+
+    pub fn delete_item(&self, id: &str) -> Result<bool, String> {
+        let conn = self.conn.lock().unwrap();
+        let n = conn
+            .execute("DELETE FROM items WHERE id = ?1", params![id])
+            .map_err(|e| e.to_string())?;
+        if n > 0 {
+            let today = Local::now().format("%Y-%m-%d").to_string();
+            let _ = conn.execute("DELETE FROM ai_cache WHERE cache_date = ?1", params![today]);
+        }
+        Ok(n > 0)
+    }
+
+    pub fn update_item_enrichment(&self, id: &str, short_label: &str, tags: &[String], priority: i32) {
+        let conn = self.conn.lock().unwrap();
+        let tags_json = serde_json::to_string(tags).unwrap_or_else(|_| "[]".to_string());
+        let _ = conn.execute(
+            "UPDATE items SET short_label = ?1, tags = ?2, priority = ?3 WHERE id = ?4",
+            params![short_label, tags_json, normalize_priority(priority as i64), id],
+        );
+    }
+
+    pub fn get_habit_profile(&self) -> Map<String, Value> {
+        let conn = self.conn.lock().unwrap();
+        let mut map = Map::new();
+        if let Ok(mut stmt) = conn.prepare("SELECT key, value FROM habit_profile") {
+            if let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) {
+                for (k, v) in rows.flatten() {
+                    let parsed = serde_json::from_str::<Value>(&v).unwrap_or(Value::String(v));
+                    map.insert(k, parsed);
+                }
+            }
+        }
+        map
+    }
+
+    pub fn update_habit_profile(&self, payload: &Map<String, Value>) -> Result<(), String> {
+        let conn = self.conn.lock().unwrap();
+        for (k, v) in payload {
+            let v_str = if v.is_string() {
+                v.as_str().unwrap_or("").to_string()
+            } else {
+                serde_json::to_string(v).unwrap_or_default()
+            };
+            conn.execute(
+                "INSERT INTO habit_profile (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![k, v_str],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    pub fn get_ai_cache(&self, key: &str) -> Option<Value> {
+        let conn = self.conn.lock().unwrap();
+        let raw: Option<String> = conn
+            .query_row("SELECT payload FROM ai_cache WHERE cache_date = ?1", params![key], |r| r.get(0))
+            .optional()
+            .ok()
+            .flatten();
+        raw.and_then(|s| serde_json::from_str(&s).ok())
+    }
+
+    pub fn set_ai_cache(&self, key: &str, val: &Value) {
+        let conn = self.conn.lock().unwrap();
+        if let Ok(s) = serde_json::to_string(val) {
+            let _ = conn.execute(
+                "INSERT INTO ai_cache (cache_date, payload) VALUES (?1, ?2) ON CONFLICT(cache_date) DO UPDATE SET payload = excluded.payload",
+                params![key, s],
+            );
+        }
+    }
+
+    pub fn list_chat_sessions(&self, limit: i64) -> Vec<ChatSessionSummary> {
+        let conn = self.conn.lock().unwrap();
+        let mut out = Vec::new();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT s.id, s.title, s.created_at, s.updated_at,
+                    (SELECT COUNT(*) FROM chat_messages m WHERE m.session_id = s.id) AS cnt,
+                    COALESCE((SELECT content FROM chat_messages m WHERE m.session_id = s.id ORDER BY m.created_at DESC LIMIT 1), '') AS prev
+             FROM chat_sessions s ORDER BY s.updated_at DESC LIMIT ?1",
+        ) {
+            if let Ok(rows) = stmt.query_map(params![limit], |r| {
+                let prev_full: String = r.get(5)?;
+                Ok(ChatSessionSummary {
+                    id: r.get(0)?,
+                    title: r.get::<_, Option<String>>(1)?.unwrap_or_else(|| "Yeni Sohbet".to_string()),
+                    created_at: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                    updated_at: r.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                    message_count: r.get(4)?,
+                    preview: prev_full.chars().take(90).collect(),
+                })
+            }) {
+                for row in rows.flatten() {
+                    out.push(row);
+                }
+            }
+        }
+        out
+    }
+
+    pub fn create_chat_session(&self, title: &str) -> Result<ChatSessionSummary, String> {
+        let now = utc_now_iso();
+        let sid = format!(
+            "chat_{}_{:06x}",
+            chrono::Utc::now().timestamp_millis(),
+            (chrono::Utc::now().timestamp_subsec_nanos() & 0xFFFFFF)
+        );
+        let clean: String = title.trim().chars().take(80).collect();
+        let final_title = if clean.is_empty() { "Yeni Sohbet".to_string() } else { clean };
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO chat_sessions (id, title, created_at, updated_at) VALUES (?1, ?2, ?3, ?4)",
+            params![sid, final_title, now, now],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(ChatSessionSummary {
+            id: sid,
+            title: final_title,
+            created_at: now.clone(),
+            updated_at: now,
+            message_count: 0,
+            preview: String::new(),
+        })
+    }
+
+    pub fn get_chat_session(&self, session_id: &str) -> Option<ChatSessionDetail> {
+        let conn = self.conn.lock().unwrap();
+        let srow: (String, String, String, String) = conn
+            .query_row(
+                "SELECT id, COALESCE(title, 'Yeni Sohbet'), COALESCE(created_at, ''), COALESCE(updated_at, '')
+                 FROM chat_sessions WHERE id = ?1",
+                params![session_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()
+            .ok()
+            .flatten()?;
+        let mut messages = Vec::new();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT id, role, COALESCE(content, ''), COALESCE(actions_json, '[]'), COALESCE(images_count, 0), COALESCE(created_at, '')
+             FROM chat_messages WHERE session_id = ?1 ORDER BY created_at ASC",
+        ) {
+            if let Ok(rows) = stmt.query_map(params![session_id], |r| {
+                let acts_str: String = r.get(3)?;
+                let acts = serde_json::from_str::<Vec<Value>>(&acts_str).unwrap_or_default();
+                Ok(ChatMessage {
+                    id: r.get(0)?,
+                    role: r.get(1)?,
+                    content: r.get(2)?,
+                    actions: acts,
+                    images_count: r.get(4)?,
+                    created_at: r.get(5)?,
+                })
+            }) {
+                for m in rows.flatten() {
+                    messages.push(m);
+                }
+            }
+        }
+        Some(ChatSessionDetail {
+            id: srow.0,
+            title: srow.1,
+            created_at: srow.2,
+            updated_at: srow.3,
+            messages,
+        })
+    }
+
+    pub fn rename_chat_session(&self, session_id: &str, title: &str) -> Result<bool, String> {
+        let clean: String = title.trim().chars().take(80).collect();
+        if clean.is_empty() {
+            return Err("Başlık boş olamaz".to_string());
+        }
+        let conn = self.conn.lock().unwrap();
+        let n = conn
+            .execute("UPDATE chat_sessions SET title = ?1 WHERE id = ?2", params![clean, session_id])
+            .map_err(|e| e.to_string())?;
+        Ok(n > 0)
+    }
+
+    pub fn delete_chat_session(&self, session_id: &str) -> Result<bool, String> {
+        let conn = self.conn.lock().unwrap();
+        let _ = conn.execute("DELETE FROM chat_messages WHERE session_id = ?1", params![session_id]);
+        let n = conn
+            .execute("DELETE FROM chat_sessions WHERE id = ?1", params![session_id])
+            .map_err(|e| e.to_string())?;
+        Ok(n > 0)
+    }
+
+    pub fn append_chat_turn(
+        &self,
+        session_id: &str,
+        user_text: &str,
+        assistant_reply: &str,
+        actions: &[Value],
+        images_count: usize,
+    ) -> Option<Value> {
+        if session_id.trim().is_empty() {
+            return None;
+        }
+        let now1 = utc_now_iso();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let now2 = utc_now_iso();
+        let ms = chrono::Utc::now().timestamp_millis();
+        let uid = format!("msg_{ms}u");
+        let aid = format!("msg_{ms}a");
+
+        let conn = self.conn.lock().unwrap();
+        let existing_title: Option<String> = conn
+            .query_row("SELECT title FROM chat_sessions WHERE id = ?1", params![session_id], |r| r.get(0))
+            .optional()
+            .ok()
+            .flatten();
+
+        let auto_title: String = user_text
+            .lines()
+            .next()
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(52)
+            .collect();
+        let fallback_title = if auto_title.is_empty() {
+            "Görsel Analizi".to_string()
+        } else {
+            auto_title
+        };
+
+        let title_out = match existing_title {
+            None => {
+                let _ = conn.execute(
+                    "INSERT INTO chat_sessions (id, title, created_at, updated_at) VALUES (?1, ?2, ?3, ?4)",
+                    params![session_id, fallback_title, now1, now2],
+                );
+                fallback_title
+            }
+            Some(t) => {
+                let next_t = if t.is_empty() || t == "Yeni Sohbet" {
+                    fallback_title
+                } else {
+                    t
+                };
+                let _ = conn.execute(
+                    "UPDATE chat_sessions SET title = ?1, updated_at = ?2 WHERE id = ?3",
+                    params![next_t, now2, session_id],
+                );
+                next_t
+            }
+        };
+
+        let acts_json = serde_json::to_string(actions).unwrap_or_else(|_| "[]".to_string());
+        let _ = conn.execute(
+            "INSERT INTO chat_messages (id, session_id, role, content, actions_json, images_count, created_at)
+             VALUES (?1, ?2, 'user', ?3, '[]', ?4, ?5)",
+            params![uid, session_id, user_text, images_count as i64, now1],
+        );
+        let _ = conn.execute(
+            "INSERT INTO chat_messages (id, session_id, role, content, actions_json, images_count, created_at)
+             VALUES (?1, ?2, 'assistant', ?3, ?4, 0, ?5)",
+            params![aid, session_id, assistant_reply, acts_json, now2],
+        );
+        Some(json!({ "id": session_id, "title": title_out, "updatedAt": now2 }))
+    }
+
+    pub fn create_backup(&self, max_keep: usize) -> Result<PathBuf, String> {
+        fs::create_dir_all(&self.paths.backup_dir).map_err(|e| e.to_string())?;
+        let stamp = chrono::Utc::now().format("%Y-%m-%d_%H%M%S_%f").to_string();
+        let dest = self.paths.backup_dir.join(format!("aurora-db-{stamp}.db"));
+        let tmp = dest.with_extension("partial");
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        options.open(&tmp).map_err(|e| e.to_string())?;
+        let publish = || -> Result<(), String> {
+            let mut dst = Connection::open(&tmp).map_err(|e| e.to_string())?;
+            {
+                let conn = self.conn.lock().map_err(|_| "Veritabanı kilidi alınamadı".to_owned())?;
+                let backup = rusqlite::backup::Backup::new(&conn, &mut dst).map_err(|e| e.to_string())?;
+                backup.run_to_completion(256, std::time::Duration::from_millis(1), None)
+                    .map_err(|e| e.to_string())?;
+            }
+            let check: String = dst.query_row("PRAGMA quick_check", [], |r| r.get(0))
+                .map_err(|e| e.to_string())?;
+            if check != "ok" { return Err("Yedek doğrulanamadı".into()); }
+            dst.close().map_err(|(_, e)| e.to_string())?;
+            fs::rename(&tmp, &dest).map_err(|e| e.to_string())
+        };
+        if let Err(error) = publish() {
+            let _ = fs::remove_file(&tmp);
+            return Err(error);
+        }
+        if let Ok(entries) = fs::read_dir(&self.paths.backup_dir) {
+            let mut files: Vec<PathBuf> = entries
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.file_name()
+                        .and_then(|s| s.to_str())
+                        .map(|n| n.starts_with("aurora-db-") && n.ends_with(".db"))
+                        .unwrap_or(false)
+                })
+                .collect();
+            files.sort_by(|a, b| {
+                let ma = fs::metadata(a).and_then(|m| m.modified()).ok();
+                let mb = fs::metadata(b).and_then(|m| m.modified()).ok();
+                mb.cmp(&ma)
+            });
+            for old in files.into_iter().filter(|p| p != &dest).skip(max_keep.saturating_sub(1)) {
+                let _ = fs::remove_file(old);
+            }
+        }
+        Ok(dest)
+    }
+
+    pub fn export_json_string(&self, secrets: &SecretStore) -> String {
+        let mut settings = self.get_settings(secrets, false);
+        settings.nvidia_api_key.clear();
+        let items = self.list_items();
+        let payload = json!({
+            "app": "Aurora",
+            "version": 3,
+            "exportedAt": utc_now_iso(),
+            "userSettings": settings,
+            "items": items
+        });
+        serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    pub fn export_ics_string(&self) -> String {
+        let items = self.list_items();
+        build_ics_calendar(&items)
+    }
+
+    pub fn import_json(&self, body: &Value, secrets: &SecretStore) -> Result<(usize, usize), String> {
+        let Some(obj) = body.as_object() else {
+            return Err("Geçersiz yedek dosyası (JSON)".to_string());
+        };
+        if let Some(settings_val) = obj.get("userSettings").and_then(|v| v.as_object()) {
+            let mut allowed = Map::new();
+            for k in ["name", "role", "theme", "roleConfig"] {
+                if let Some(v) = settings_val.get(k) {
+                    allowed.insert(k.to_string(), v.clone());
+                }
+            }
+            if !allowed.is_empty() {
+                let _ = self.update_settings(&allowed, secrets);
+            }
+        }
+        let mut imported = 0usize;
+        if let Some(arr) = obj.get("items").and_then(|v| v.as_array()) {
+            for raw in arr.iter().take(5000) {
+                if raw.is_object() && self.upsert_item(raw, None).is_ok() {
+                    imported += 1;
+                }
+            }
+        }
+        let total = self.list_items().len();
+        Ok((imported, total))
+    }
+
+    pub fn import_ics(&self, ics_text: &str) -> Result<(usize, usize, usize), String> {
+        let parsed = parse_ics_calendar(ics_text);
+        if parsed.is_empty() {
+            return Err("Dosyada geçerli takvim etkinliği (VEVENT) bulunamadı.".to_string());
+        }
+        let mut seen: HashSet<(String, String, String)> = self
+            .list_items()
+            .into_iter()
+            .map(|it| (tr_fold(&it.title), it.date, it.time))
+            .collect();
+        let mut imported = 0usize;
+        let mut skipped = 0usize;
+        for ev in parsed.iter().take(5000) {
+            let key = (tr_fold(&ev.title), ev.date.clone(), ev.time.clone());
+            if seen.contains(&key) {
+                skipped += 1;
+                continue;
+            }
+            seen.insert(key);
+            if let Ok(val) = serde_json::to_value(ev) {
+                if self.upsert_item(&val, Some(&ev.id)).is_ok() {
+                    imported += 1;
+                }
+            }
+        }
+        Ok((imported, skipped, parsed.len()))
+    }
+}
+
+fn table_columns(conn: &Connection, table: &str) -> HashSet<String> {
+    let mut set = HashSet::new();
+    let sql = format!("PRAGMA table_info({table})");
+    if let Ok(mut stmt) = conn.prepare(&sql) {
+        if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(1)) {
+            for c in rows.flatten() {
+                set.insert(c);
+            }
+        }
+    }
+    set
+}
+
+fn row_to_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
+    let tags_raw: String = row.get::<_, Option<String>>(6)?.unwrap_or_default();
+    let tags = serde_json::from_str::<Vec<String>>(&tags_raw).unwrap_or_default();
+    let completed_i: i64 = row.get::<_, Option<i64>>(10)?.unwrap_or(0);
+    Ok(Item {
+        id: row.get(0)?,
+        item_type: row.get::<_, Option<String>>(1)?.unwrap_or_else(|| "note".to_string()),
+        title: row.get::<_, Option<String>>(2)?.unwrap_or_else(|| "Başlıksız Kayıt".to_string()),
+        content: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+        date: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+        time: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
+        tags,
+        source: row.get::<_, Option<String>>(7)?.unwrap_or_else(|| "manual".to_string()),
+        updated_at: row.get::<_, Option<String>>(8)?.unwrap_or_default(),
+        priority: normalize_priority(row.get::<_, Option<i64>>(9)?.unwrap_or(0)),
+        completed: completed_i != 0,
+        short_label: row.get::<_, Option<String>>(11)?.unwrap_or_default().trim().to_string(),
+        duration_min: normalize_duration(row.get::<_, Option<i64>>(12)?.unwrap_or(60)),
+    })
+}
+
+pub fn sanitize_item(raw: &Value, explicit_id: Option<&str>) -> Item {
+    let content = raw.get("content").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let mut title = raw.get("title").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    if title.is_empty() {
+        let first: String = content.lines().next().unwrap_or("").trim().chars().take(60).collect();
+        title = if first.is_empty() { "Başlıksız Kayıt".to_string() } else { first };
+    }
+
+    let tags: Vec<String> = match raw.get("tags") {
+        Some(Value::Array(arr)) => arr
+            .iter()
+            .filter_map(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        Some(Value::String(s)) => s
+            .split(',')
+            .map(|x| x.trim().to_string())
+            .filter(|x| !x.is_empty())
+            .collect(),
+        _ => Vec::new(),
+    };
+
+    let id = explicit_id
+        .map(|s| s.to_string())
+        .or_else(|| raw.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string()))
+        .unwrap_or_else(|| {
+            format!(
+                "item_{}_{:04x}",
+                chrono::Utc::now().timestamp_millis(),
+                chrono::Utc::now().timestamp_subsec_nanos() & 0xFFFF
+            )
+        });
+
+    let item_type = match raw.get("type").and_then(|v| v.as_str()) {
+        Some("event") => "event".to_string(),
+        _ => "note".to_string(),
+    };
+
+    let source = raw
+        .get("source")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("manual")
+        .to_string();
+
+    let updated_at = raw
+        .get("updatedAt")
+        .or_else(|| raw.get("updated_at"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .unwrap_or_else(utc_now_iso);
+
+    let priority = normalize_priority(raw.get("priority").and_then(|v| v.as_i64()).unwrap_or(0));
+    let completed = raw.get("completed").and_then(|v| v.as_bool()).unwrap_or(false);
+    let short_label: String = raw
+        .get("shortLabel")
+        .or_else(|| raw.get("short_label"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(18)
+        .collect();
+    let duration_min = normalize_duration(
+        raw.get("durationMin")
+            .or_else(|| raw.get("duration_min"))
+            .and_then(|v| v.as_i64())
+            .unwrap_or(60),
+    );
+
+    Item {
+        id,
+        item_type,
+        title,
+        content,
+        date: normalize_date(raw.get("date").and_then(|v| v.as_str()).unwrap_or("")),
+        time: normalize_time(raw.get("time").and_then(|v| v.as_str()).unwrap_or("")),
+        tags,
+        source,
+        updated_at,
+        priority,
+        completed,
+        short_label,
+        duration_min,
+    }
+}
+
+pub fn local_enrich_item(mut item: Item) -> Item {
+    let blob = tr_fold(&format!("{} {}", item.title, item.content));
+    let rules: [(&str, &str, &str, i32); 18] = [
+        ("vize", "Vize", "sınav", 3),
+        ("final", "Final", "sınav", 3),
+        ("sinav", "Sınav", "sınav", 3),
+        ("ucus", "Uçuş", "bilet", 3),
+        ("bilet", "Bilet", "bilet", 3),
+        ("otel", "Otel", "otel", 3),
+        ("toplanti", "Toplantı", "toplantı", 2),
+        ("randevu", "Randevu", "randevu", 3),
+        ("doktor", "Doktor", "sağlık", 3),
+        ("disci", "Dişçi", "sağlık", 3),
+        ("sunum", "Sunum", "proje", 2),
+        ("proje", "Proje", "proje", 2),
+        ("odev", "Ödev", "ders", 2),
+        ("teslim", "Teslim", "teslim", 3),
+        ("spor", "Spor", "spor", 1),
+        ("kargo", "Kargo", "kişisel", 1),
+        ("tatil", "Tatil", "tatil", 1),
+        ("ders", "Ders", "ders", 2),
+    ];
+
+    let mut matched: Option<(&str, &str, i32)> = None;
+    for (kw, lbl, tag, prio) in rules {
+        if blob.contains(kw) {
+            matched = Some((lbl, tag, prio));
+            break;
+        }
+    }
+
+    if item.short_label.trim().is_empty() {
+        if let Some((lbl, _, _)) = matched {
+            item.short_label = lbl.to_string();
+        } else if let Some(first_word) = item.title.split_whitespace().next() {
+            item.short_label = first_word.chars().take(13).collect();
+        }
+    }
+    if item.tags.is_empty() {
+        if let Some((_, tag, _)) = matched {
+            item.tags.push(tag.to_string());
+        }
+    }
+    if item.priority == 0 && !item.date.is_empty() {
+        if let Some((_, _, prio)) = matched {
+            if prio >= 3 {
+                item.priority = prio;
+            }
+        }
+    }
+    item
+}
+
+fn ics_escape(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace(';', "\\;")
+        .replace(',', "\\,")
+        .replace("\r\n", "\\n")
+        .replace('\n', "\\n")
+}
+
+pub fn build_ics_calendar(items: &[Item]) -> String {
+    let dtstamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
+    let mut lines = vec![
+        "BEGIN:VCALENDAR".to_string(),
+        "VERSION:2.0".to_string(),
+        "PRODID:-//Aurora Planner//TR".to_string(),
+        "CALSCALE:GREGORIAN".to_string(),
+        "X-WR-CALNAME:Aurora Kisisel Planlama".to_string(),
+    ];
+
+    for it in items {
+        if it.date.is_empty() {
+            continue;
+        }
+        let Ok(d_start) = NaiveDate::parse_from_str(&it.date, "%Y-%m-%d") else {
+            continue;
+        };
+        let uid: String = it
+            .id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+            .collect();
+        lines.push("BEGIN:VEVENT".to_string());
+        lines.push(format!("UID:{uid}@aurora.local"));
+        lines.push(format!("DTSTAMP:{dtstamp}"));
+
+        if !it.time.is_empty() {
+            if let Ok(dt_s) = NaiveDateTime::parse_from_str(&format!("{} {}", it.date, it.time), "%Y-%m-%d %H:%M") {
+                let dt_e = dt_s + TimeDelta::minutes(it.duration_min as i64);
+                lines.push(format!("DTSTART:{}", dt_s.format("%Y%m%dT%H%M%S")));
+                lines.push(format!("DTEND:{}", dt_e.format("%Y%m%dT%H%M%S")));
+            }
+        } else {
+            let d_end = d_start + TimeDelta::days(1);
+            lines.push(format!("DTSTART;VALUE=DATE:{}", d_start.format("%Y%m%d")));
+            lines.push(format!("DTEND;VALUE=DATE:{}", d_end.format("%Y%m%d")));
+        }
+
+        lines.push(format!("SUMMARY:{}", ics_escape(&it.title)));
+        if !it.content.is_empty() && it.content != it.title {
+            lines.push(format!("DESCRIPTION:{}", ics_escape(&it.content)));
+        }
+        if !it.tags.is_empty() {
+            let cats: Vec<String> = it.tags.iter().map(|t| ics_escape(t)).collect();
+            lines.push(format!("CATEGORIES:{}", cats.join(",")));
+        }
+        if it.priority > 0 {
+            let p = match it.priority {
+                3 => 1,
+                2 => 5,
+                _ => 9,
+            };
+            lines.push(format!("PRIORITY:{p}"));
+        }
+        lines.push(format!("STATUS:{}", if it.completed { "COMPLETED" } else { "CONFIRMED" }));
+        lines.push("END:VEVENT".to_string());
+    }
+
+    lines.push("END:VCALENDAR".to_string());
+    lines.join("\r\n") + "\r\n"
+}
+
+fn ics_unescape(s: &str) -> String {
+    s.replace("\\n", "\n")
+        .replace("\\N", "\n")
+        .replace("\\,", ",")
+        .replace("\\;", ";")
+        .replace("\\\\", "\\")
+        .trim()
+        .to_string()
+}
+
+pub fn parse_ics_calendar(ics_text: &str) -> Vec<Item> {
+    if !ics_text.to_uppercase().contains("BEGIN:VEVENT") {
+        return Vec::new();
+    }
+    let unfold_re = Regex::new(r"\r?\n[ \t]").unwrap();
+    let unfolded = unfold_re.replace_all(ics_text, "");
+    let dt_re = Regex::new(r"^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2}))?").unwrap();
+
+    let mut out = Vec::new();
+    let mut cur: Option<std::collections::HashMap<String, String>> = None;
+
+    for raw_line in unfolded.lines() {
+        let s = raw_line.trim();
+        if s.is_empty() {
+            continue;
+        }
+        let up = s.to_uppercase();
+        if up == "BEGIN:VEVENT" {
+            cur = Some(std::collections::HashMap::new());
+            continue;
+        }
+        if up == "END:VEVENT" {
+            if let Some(map) = cur.take() {
+                if let Some(ds_raw) = map.get("DTSTART") {
+                    if let Some(caps) = dt_re.captures(ds_raw) {
+                        let date = format!("{}-{}-{}", &caps[1], &caps[2], &caps[3]);
+                        let time = match (caps.get(4), caps.get(5)) {
+                            (Some(h), Some(m)) => format!("{}:{}", h.as_str(), m.as_str()),
+                            _ => String::new(),
+                        };
+                        let title = map
+                            .get("SUMMARY")
+                            .map(|x| ics_unescape(x))
+                            .filter(|x| !x.is_empty())
+                            .unwrap_or_else(|| "İçe Aktarılan Etkinlik".to_string());
+                        let content = map.get("DESCRIPTION").map(|x| ics_unescape(x)).unwrap_or_default();
+                        let completed = map
+                            .get("STATUS")
+                            .map(|x| x.to_uppercase() == "COMPLETED")
+                            .unwrap_or(false);
+                        let id = format!(
+                            "ics_{}_{:04x}",
+                            chrono::Utc::now().timestamp_millis(),
+                            out.len()
+                        );
+                        out.push(Item {
+                            id,
+                            item_type: "event".to_string(),
+                            title: title.chars().take(100).collect(),
+                            content: content.chars().take(2000).collect(),
+                            date,
+                            time,
+                            tags: vec!["plan".to_string()],
+                            source: "ics-import".to_string(),
+                            updated_at: utc_now_iso(),
+                            priority: 0,
+                            completed,
+                            short_label: String::new(),
+                            duration_min: 60,
+                        });
+                    }
+                }
+            }
+            continue;
+        }
+        if let Some(map) = cur.as_mut() {
+            if let Some((k, v)) = s.split_once(':') {
+                let base_k = k.split(';').next().unwrap_or("").trim().to_uppercase();
+                if matches!(
+                    base_k.as_str(),
+                    "SUMMARY" | "DESCRIPTION" | "DTSTART" | "DTEND" | "CATEGORIES" | "PRIORITY" | "STATUS"
+                ) {
+                    map.insert(base_k, v.trim().to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn backup_is_readable_and_retention_is_bounded() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut paths = AppPaths::resolve();
+    paths.backup_dir = dir.path().to_owned();
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch("CREATE TABLE sample(n INTEGER); INSERT INTO sample VALUES(42);").unwrap();
+    let db = Database { paths, conn: Mutex::new(conn) };
+    for _ in 0..3 {
+        let path = db.create_backup(2).unwrap();
+        let saved = Connection::open(path).unwrap();
+        let n: i64 = saved.query_row("SELECT n FROM sample", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 42);
+    }
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+}

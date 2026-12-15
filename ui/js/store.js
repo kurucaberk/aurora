@@ -1,0 +1,424 @@
+class DataStoreClass {
+  constructor(key) {
+    this.key = key;
+    this.state = null;
+    this.listeners = new Set();
+    this.apiEnabled = typeof AuroraApi !== "undefined" && AuroraApi.isBackendAvailable();
+    this._settingsSyncTimer = null;
+    this._saveTimer = null;
+    this._saveDirty = false;
+    this._writeChain = Promise.resolve();
+    this._pendingSettings = null;
+    this._revision = 0;
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) this.whenWritesSettled();
+    });
+    window.addEventListener("pagehide", () => this.whenWritesSettled());
+    window.addEventListener("pagehide", () => this._flushSaveNow());
+    window.addEventListener("beforeunload", () => this._flushSaveNow());
+  }
+
+  init() {
+    this._preloaded = false;
+    this.state = this._load();
+    this._save();
+    this.reconcileExamPriorities();
+    if (!this._preloaded) {
+      this.syncFromServer();
+    }
+    return this.state;
+  }
+
+  subscribe(fn) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  _notify(type, meta = null) {
+    this.listeners.forEach((fn) => fn(this.state, type, meta));
+  }
+
+  _normalize(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const content = typeof raw.content === "string" ? raw.content : "";
+    const title = typeof raw.title === "string" && raw.title.trim()
+      ? raw.title.trim()
+      : content.split("\n")[0].slice(0, 60).trim() || "Başlıksız Kayıt";
+    return {
+      id: raw.id || `item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      type: raw.type === "event" ? "event" : "note",
+      title,
+      content,
+      date: typeof raw.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.date) ? raw.date : "",
+      time: typeof raw.time === "string" && /^\d{2}:\d{2}$/.test(raw.time) ? raw.time : "",
+      tags: Array.isArray(raw.tags) ? raw.tags.map((t) => String(t).trim()).filter(Boolean) : [],
+      source: typeof raw.source === "string" && raw.source.trim() ? raw.source.trim() : "manual",
+      updatedAt: raw.updatedAt || raw.updated_at || raw.createdAt || new Date().toISOString(),
+      priority: (() => { const pr = Number(raw.priority); return Number.isFinite(pr) && [0, 1, 2, 3].includes(pr) ? pr : 0; })(),
+      completed: Boolean(raw.completed),
+      shortLabel: typeof raw.shortLabel === "string" ? raw.shortLabel.trim().slice(0, 18) : "",
+      durationMin: (() => {
+        const n = Number(raw.durationMin ?? raw.duration_min ?? 60);
+        return Number.isFinite(n) ? Math.max(15, Math.min(960, Math.round(n))) : 60;
+      })(),
+    };
+  }
+
+  _load() {
+    try {
+      const pre = typeof AuroraApi !== "undefined" ? AuroraApi.getPreload() : null;
+      if (pre) {
+        this._preloaded = true;
+        return {
+          ...structuredClone(DEFAULT_STATE),
+          userSettings: { ...DEFAULT_STATE.userSettings, ...(pre.userSettings || {}) },
+          items: Array.isArray(pre.items) ? pre.items.map((x) => this._normalize(x)).filter(Boolean) : [],
+          habitProfile: pre.habitProfile && typeof pre.habitProfile === "object" ? pre.habitProfile : {},
+          dailyAiCache: pre.dailyAiCache ?? null,
+        };
+      }
+      const raw = localStorage.getItem(this.key);
+      if (!raw) return structuredClone(DEFAULT_STATE);
+      const p = JSON.parse(raw);
+      return {
+        ...structuredClone(DEFAULT_STATE),
+        ...p,
+        userSettings: { ...DEFAULT_STATE.userSettings, ...(p?.userSettings || {}) },
+        items: Array.isArray(p?.items) ? p.items.map((x) => this._normalize(x)).filter(Boolean) : [],
+        habitProfile: p?.habitProfile && typeof p.habitProfile === "object" ? p.habitProfile : {},
+        dailyAiCache: p?.dailyAiCache ?? null,
+      };
+    } catch {
+      return structuredClone(DEFAULT_STATE);
+    }
+  }
+
+  _flushSaveNow() {
+    if (!this._saveDirty || !this.state) return;
+    clearTimeout(this._saveTimer);
+    this._saveTimer = null;
+    this._saveDirty = false;
+    // Desktop (SQLite) and Demo (demo-adapter localStorage) persist via AuroraApi directly
+    if ((IS_DESKTOP_APP() || (typeof AuroraApi !== "undefined" && AuroraApi.isDemo())) && this.apiEnabled) return;
+    try {
+      localStorage.setItem(this.key, JSON.stringify(this.state, (key, value) => key === "nvidiaApiKey" ? undefined : value));
+    } catch (e) {
+      this._saveDirty = true;
+      this._warnWrite();
+    }
+  }
+
+  _save(immediate = false) {
+    this._saveDirty = true;
+    clearTimeout(this._saveTimer);
+    if (immediate) {
+      this._flushSaveNow();
+      return;
+    }
+    this._saveTimer = setTimeout(() => this._flushSaveNow(), 220);
+  }
+
+
+
+  async syncFromServer() {
+    try {
+      const request = this._syncRequest = Symbol();
+      let remote, revision;
+      do {
+        const writes = this.whenWritesSettled();
+        revision = this._revision;
+        await writes;
+        if (request !== this._syncRequest) return;
+        remote = await AuroraApi.state.get();
+        if (request !== this._syncRequest) return;
+        if (!remote) {
+          if (this.apiEnabled) this._warnWrite("Veriler yüklenemedi. Yeni kayıt eklemeden önce uygulamayı yeniden açın.");
+          return;
+        }
+      } while (revision !== this._revision);
+
+      const remoteItems = Array.isArray(remote.items)
+        ? remote.items.map((x) => this._normalize(x)).filter(Boolean)
+        : [];
+      const remoteSettings = { ...DEFAULT_STATE.userSettings, ...(remote.userSettings || {}) };
+
+      const serverEmpty = remoteItems.length === 0 && !remoteSettings.name;
+      const localHasData = this.state.items.length > 0 || Boolean(this.state.userSettings.name);
+      if (serverEmpty && localHasData && !localStorage.getItem("auraSqliteMigrated")) {
+        if (!await AuroraApi.settings.update(this.state.userSettings)) return this._warnWrite();
+        for (const item of [...this.state.items].reverse()) {
+          if (!await AuroraApi.items.create(item)) return this._warnWrite();
+        }
+        localStorage.setItem("auraSqliteMigrated", "1");
+        return;
+      }
+
+      const prevItemsJson = JSON.stringify(this.state.items);
+      const prevSettingsJson = JSON.stringify(this.state.userSettings);
+      const nextItemsJson = JSON.stringify(remoteItems);
+      const nextSettingsJson = JSON.stringify(remoteSettings);
+      const itemsChanged = prevItemsJson !== nextItemsJson;
+      const settingsChanged = prevSettingsJson !== nextSettingsJson;
+
+      localStorage.setItem("auraSqliteMigrated", "1");
+      try { localStorage.setItem("auroraThemeCache", remoteSettings.theme || "light"); } catch (_) {}
+      if (Array.isArray(remote.drawerItems)) {
+        window.__AURORA_DRAWER_ITEMS__ = remote.drawerItems;
+      }
+      this.state = {
+        userSettings: remoteSettings,
+        items: remoteItems,
+        habitProfile: remote.habitProfile && typeof remote.habitProfile === "object" ? remote.habitProfile : {},
+        dailyAiCache: remote.dailyAiCache ?? null,
+      };
+      if (itemsChanged || settingsChanged) {
+        this._save();
+      }
+
+      if (settingsChanged) {
+        ThemeManager.apply(this.state.userSettings.theme);
+        const nameInput = $("settingNameInput");
+        if (nameInput && document.activeElement !== nameInput) {
+          nameInput.value = this.state.userSettings.name;
+        }
+        this._notify("settings");
+      }
+      if (itemsChanged) {
+        this._notify("items");
+      }
+    } catch (e) {
+      console.warn("syncFromServer hatası:", e);
+    }
+  }
+
+  _ensureState() {
+    if (!this.state) this.state = this._load();
+    return this.state;
+  }
+
+  getUserSettings() {
+    return this._ensureState().userSettings;
+  }
+
+  updateUserSettings(partial, { immediate = false } = {}) {
+    const changedKeys = Object.keys(partial || {});
+    this.state.userSettings = { ...this.state.userSettings, ...partial };
+    if (partial && partial.theme) { try { localStorage.setItem("auroraThemeCache", partial.theme); } catch (_) {} }
+    this._save(immediate);
+    this._notify("settings", changedKeys);
+
+    const buildPayload = () => {
+      const copy = { ...this.state.userSettings };
+      if (typeof copy.nvidiaApiKey === "string" && copy.nvidiaApiKey.includes("••••")) {
+        delete copy.nvidiaApiKey;
+      }
+      return copy;
+    };
+
+    clearTimeout(this._settingsSyncTimer);
+    this._revision++;
+    this._pendingSettings = buildPayload;
+    if (immediate) return this.whenWritesSettled();
+    this._settingsSyncTimer = setTimeout(() => this.whenWritesSettled(), 180);
+    return Promise.resolve(null);
+  }
+
+  saveLastView(view) {
+    if (!view) return;
+    this._ensureState().userSettings.lastView = view;
+    this._save(false);
+    this._enqueueWrite(() => AuroraApi.settings.update({ lastView: view }));
+  }
+
+  getAllItems() {
+    return [...this._ensureState().items];
+  }
+
+  getItemById(id) {
+    return this._ensureState().items.find((i) => i.id === id) || null;
+  }
+
+  getItemsByDate(dateStr) {
+    return DateUtils.sortByTime(this._ensureState().items.filter((i) => i.date === dateStr));
+  }
+
+  _warnWrite(message) {
+    if (document.getElementById("save-warning")) return;
+    const warning = document.createElement("button");
+    warning.id = "save-warning";
+    warning.type = "button";
+    warning.setAttribute("role", "alert");
+    warning.textContent = message || "Değişiklik kaydedilemedi. Kapatmadan önce içeriği kopyalayın ve tekrar deneyin.  ×";
+    warning.onclick = () => warning.remove();
+    document.body.append(warning);
+  }
+
+  _enqueueWrite(fn) {
+    this._revision++;
+    this._writeChain = this._writeChain.then(() => fn()).then(result => {
+      if (result == null || result.error || result.ok === false) this._warnWrite();
+      return result;
+    }).catch(() => {
+      this._warnWrite();
+      return null;
+    });
+    return this._writeChain;
+  }
+
+  whenWritesSettled() {
+    if (this._pendingSettings) {
+      clearTimeout(this._settingsSyncTimer);
+      const payload = this._pendingSettings();
+      this._pendingSettings = null;
+      this._enqueueWrite(() => AuroraApi.settings.update(payload));
+    }
+    return this._writeChain;
+  }
+
+  _itemMatchesExam(item, ex) {
+    if (!item || !ex || item.completed) return false;
+    const courseWords = DateTimeParser.normalize(ex.course || "")
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 3);
+    if (!courseWords.length) return false;
+
+    const itemBlob = DateTimeParser.normalize(`${item.title || ""} ${item.content || ""}`);
+    const itemWords = itemBlob.split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+    if (!itemWords.length) return false;
+
+    const hasCourse = courseWords.some((cw) => {
+      const stem = cw.length >= 5 ? cw.slice(0, 5) : cw;
+      return itemWords.some((iw) => iw.startsWith(stem) || cw.startsWith(iw.slice(0, 5)));
+    });
+    if (!hasCourse) return false;
+
+    const s = ex.startDate || ex.date || "";
+    const e = ex.endDate || s;
+    const onExamDate = Boolean(item.date && s && item.date >= s && item.date <= e);
+    const hasExamWord = /\b(vize|final|sinav|quiz|butunleme)\w*/.test(itemBlob) ||
+      (Array.isArray(item.tags) && item.tags.some((t) => DateTimeParser.normalize(t) === "sinav"));
+    return onExamDate || hasExamWord;
+  }
+
+  syncExamPriorityFromItem(item, { overwrite = false } = {}) {
+    if (this._syncingExamLink || !item || item.completed) return;
+    const itemPrio = Number(item.priority) || 0;
+    if (!overwrite && itemPrio <= 0) return;
+
+    const settings = this.getUserSettings();
+    const roleCfg = settings?.roleConfig;
+    if (!roleCfg || !Array.isArray(roleCfg.exams) || !roleCfg.exams.length) return;
+
+    let changed = false;
+    const nextExams = roleCfg.exams.map((ex) => {
+      if (!ex || typeof ex !== "object" || !this._itemMatchesExam(item, ex)) return ex;
+      const curP = Number(ex.priority) || 0;
+      if (overwrite) {
+        if (curP === itemPrio) return ex;
+        changed = true;
+        return { ...ex, priority: itemPrio, priorityManual: itemPrio === 0 };
+      }
+      if (curP > 0 || ex.priorityManual) return ex;
+      changed = true;
+      return { ...ex, priority: itemPrio };
+    });
+
+    if (changed) {
+      this._syncingExamLink = true;
+      try {
+        this.updateUserSettings({ roleConfig: { ...roleCfg, exams: nextExams } });
+      } finally {
+        this._syncingExamLink = false;
+      }
+    }
+  }
+
+  syncItemsFromExams(exams) {
+    if (this._syncingExamLink || !Array.isArray(exams) || !exams.length) return;
+    const items = this._ensureState().items;
+    this._syncingExamLink = true;
+    try {
+      exams.forEach((ex) => {
+        if (!ex || typeof ex !== "object") return;
+        const exPrio = Number(ex.priority) || 0;
+        items.forEach((it) => {
+          if (this._itemMatchesExam(it, ex) && (Number(it.priority) || 0) !== exPrio) {
+            this.updateItem(it.id, { priority: exPrio });
+          }
+        });
+      });
+    } finally {
+      this._syncingExamLink = false;
+    }
+  }
+
+  reconcileExamPriorities() {
+    if (this._syncingExamLink) return;
+    const settings = this.getUserSettings();
+    const roleCfg = settings?.roleConfig;
+    if (!roleCfg || !Array.isArray(roleCfg.exams) || !roleCfg.exams.length) return;
+    const activeItems = this._ensureState().items.filter((it) => !it.completed);
+
+    let examsChanged = false;
+    const nextExams = roleCfg.exams.map((ex) => {
+      if (!ex || typeof ex !== "object") return ex;
+      const curP = Number(ex.priority) || 0;
+      if (curP > 0 || ex.priorityManual) return ex;
+      const matchedPrios = activeItems
+        .filter((it) => this._itemMatchesExam(it, ex) && (Number(it.priority) || 0) > 0)
+        .map((it) => Number(it.priority));
+      if (!matchedPrios.length) return ex;
+      examsChanged = true;
+      return { ...ex, priority: Math.max(...matchedPrios) };
+    });
+
+    if (examsChanged) {
+      this._syncingExamLink = true;
+      try {
+        this.updateUserSettings({ roleConfig: { ...roleCfg, exams: nextExams } });
+      } finally {
+        this._syncingExamLink = false;
+      }
+    }
+  }
+
+  createItem(payload) {
+    const item = this._normalize({ ...payload, updatedAt: new Date().toISOString() });
+    this.state.items.unshift(item);
+    this._save();
+    this._enqueueWrite(() => AuroraApi.items.create(item));
+    this._notify("items");
+    this.syncExamPriorityFromItem(item, { overwrite: false });
+    return item;
+  }
+
+  updateItem(id, partial) {
+    const idx = this.state.items.findIndex((i) => i.id === id);
+    if (idx === -1) return null;
+    const updated = this._normalize({
+      ...this.state.items[idx],
+      ...partial,
+      id,
+      updatedAt: new Date().toISOString(),
+    });
+    this.state.items[idx] = updated;
+    this._save();
+    this._enqueueWrite(() => AuroraApi.items.update(id, updated));
+    this._notify("items");
+    this.syncExamPriorityFromItem(updated, { overwrite: Object.prototype.hasOwnProperty.call(partial || {}, "priority") });
+    return updated;
+  }
+
+  deleteItem(id) {
+    const prev = this.state.items.length;
+    this.state.items = this.state.items.filter((i) => i.id !== id);
+    if (this.state.items.length === prev) return false;
+    this._save();
+    this._enqueueWrite(() => AuroraApi.items.delete(id));
+    this._notify("items");
+    return true;
+  }
+}
+
+const DataStore = new DataStoreClass(typeof STORAGE_KEY !== "undefined" ? STORAGE_KEY : "appState");
+

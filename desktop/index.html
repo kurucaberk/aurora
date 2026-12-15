@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="tr" class="desktop-app aurora-booting">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aurora — Kişisel Planlama</title>
+  <link rel="icon" type="image/png" href="aurora-logo.png" />
+  <link rel="apple-touch-icon" href="aurora-logo.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("auroraThemeCache");
+        if (!t) {
+          var raw = localStorage.getItem("appState");
+          if (raw) t = JSON.parse(raw)?.userSettings?.theme;
+        }
+        var dark = (t === "dark") || (t === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        if (dark) document.documentElement.setAttribute("data-theme", "dark");
+      } catch (_) {}
+    })();
+  </script>
+
+  <link rel="stylesheet" href="ui/css/base.css" />
+  <link rel="stylesheet" href="ui/css/views.css" />
+  <link rel="stylesheet" href="ui/css/overlays.css" />
+  <link rel="stylesheet" href="ui/css/responsive.css" />
+  <link rel="stylesheet" href="ui/css/seasonal.css" />
+  <link rel="stylesheet" href="ui/css/components.css" />
+  <link rel="stylesheet" href="ui/css/timeline.css" />
+  <link rel="stylesheet" href="ui/css/ai-hub.css" />
+  <link rel="stylesheet" href="desktop/shell.css" />
+  <link rel="stylesheet" href="desktop/focus.css" />
+  <link rel="stylesheet" href="desktop/drawer.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sol Navigasyon Çubuğu (Mobilde Alt Bar) -->
+    <aside class="sidebar" aria-label="Ana navigasyon">
+      <button type="button" class="sidebar-brand" id="sidebarBrandBtn" title="Aurora — Kişisel Planlama" aria-label="Aurora Ana Sayfa">
+        <img src="aurora-logo.png" alt="Aurora Logo" class="brand-logo-img" />
+        <span class="brand-name">Aurora</span>
+      </button>
+
+      <nav class="nav-list" role="tablist" aria-orientation="vertical">
+        <button class="nav-item is-active" data-view="home" role="tab" aria-selected="true" title="Ana Sayfa (Alt+1)">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5 12 3l9 7.5"></path>
+            <path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"></path>
+          </svg>
+          <span class="nav-label">Ana Sayfa</span>
+        </button>
+
+        <button class="nav-item" data-view="calendar" role="tab" aria-selected="false" title="Takvim (Alt+2)">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="18" rx="3"></rect>
+            <line x1="16" y1="2" x2="16" y2="6"></line>
+            <line x1="8" y1="2" x2="8" y2="6"></line>
+            <line x1="3" y1="10" x2="21" y2="10"></line>
+          </svg>
+          <span class="nav-label">Takvim</span>
+        </button>
+
+        <button class="nav-item" data-view="notes" role="tab" aria-selected="false" title="Notlar (Alt+3)">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="8" y1="13" x2="16" y2="13"></line>
+            <line x1="8" y1="17" x2="13" y2="17"></line>
+          </svg>
+          <span class="nav-label">Notlar</span>
+        </button>
+
+        <button class="nav-item" data-view="holidays" role="tab" aria-selected="false" title="Tatil Planlayıcı (Alt+4)">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"></path>
+          </svg>
+          <span class="nav-label">Tatil</span>
+        </button>
+
+        <button class="nav-item" data-view="vision" role="tab" aria-selected="false" title="Görsel AI (Alt+5)">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+            <circle cx="9" cy="9" r="1.5"></circle>
+            <path d="m21 15-4.5-4.5a2 2 0 0 0-2.83 0L6 18"></path>
+          </svg>
+          <span class="nav-label">Görsel AI</span>
+        </button>
+
+        <button class="nav-item" data-view="settings" role="tab" aria-selected="false" title="Ayarlar (Alt+6)">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          <span class="nav-label">Ayarlar</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button id="cmdPaletteBtn" class="theme-toggle-btn sidebar-search-btn" type="button" aria-label="Hızlı arama ve komutlar" title="Hızlı Arama & Komutlar (Ctrl+K)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="7"></circle>
+            <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
+          </svg>
+        </button>
+        <button id="themeToggleBtn" class="theme-toggle-btn" type="button" aria-label="Temayı değiştir" title="Açık / Koyu Tema (Alt+T)">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2"></path>
+            <path d="M12 20v2"></path>
+            <path d="m4.93 4.93 1.41 1.41"></path>
+            <path d="m17.66 17.66 1.41 1.41"></path>
+            <path d="M2 12h2"></path>
+            <path d="M20 12h2"></path>
+            <path d="m6.34 17.66-1.41 1.41"></path>
+            <path d="m19.07 4.93-1.41 1.41"></path>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Ana İçerik Alanı (SPA Görünümleri) -->
+    <main class="main-content" id="mainContent">
+      <!-- 1. ANA SAYFA -->
+      <section class="view is-active" id="view-home" data-view-panel="home">
+        <div class="home-container">
+          <header class="hero-header">
+            <div class="hero-brand-bar">
+              <div class="hero-brand-lockup">
+                <img src="aurora-logo.png" alt="Aurora" class="hero-brand-logo" />
+                <span class="hero-brand-title">Aurora <span class="hero-brand-sep">—</span> <span class="hero-brand-sub">Kişisel Planlama</span></span>
+              </div>
+              <button type="button" class="cmd-trigger-pill" id="homeCmdTriggerBtn" title="Hızlı Arama & Komutlar (Ctrl+K)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="11" cy="11" r="7"></circle>
+                  <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
+                </svg>
+                <span>Hızlı Ara</span>
+                <kbd>Ctrl+K</kbd>
+              </button>
+            </div>
+            <div class="hero-meta-row">
+              <span class="role-badge" id="homeRoleBadge">Öğrenci</span>
+              <div class="live-datetime">
+                <span id="liveDate"></span>
+                <span class="meta-dot" aria-hidden="true">•</span>
+                <time id="liveClock" class="live-clock"></time>
+              </div>
+            </div>
+            <h1 class="greeting-title" id="greetingTitle">Günaydın</h1>
+          </header>
+
+          <section class="composer-section" aria-label="Hızlı planlama">
+            <form id="quickPlanForm" class="plan-bubble">
+              <textarea
+                id="quickPlanInput"
+                class="plan-input"
+                rows="2"
+                placeholder="Şimdi ne planlayalım? (Örn: Yarın öğlen proje toplantısı veya haftaya prş akşam teslim)"
+                aria-label="Şimdi ne planlayalım?"
+              ></textarea>
+              <div class="plan-bubble-actions">
+                <span class="plan-hint" id="quickPlanDetectedHint">Enter ile gönder • Tarih ve saat otomatik algılanır • Ctrl+V ile ekran görüntüsü yapıştır</span>
+                <div class="plan-action-buttons">
+                  <button type="button" class="btn-soft ai-plan-btn" id="quickPlanAiBtn" title="NVIDIA AI ile Planla">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3z"></path>
+                    </svg>
+                    <span>AI ile Planla</span>
+                  </button>
+                  <button type="button" class="btn-soft vision-btn" id="quickPlanVisionBtn" title="Görsel Tara (NVIDIA Vision AI)" aria-label="Görsel Tara">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+                      <circle cx="9" cy="9" r="1.5"></circle>
+                      <path d="m21 15-4.5-4.5a2 2 0 0 0-2.83 0L6 18"></path>
+                    </svg>
+                    <span>Görsel Tara</span>
+                  </button>
+                  <input type="file" id="visionFileInput" accept="image/*" class="is-hidden" aria-hidden="true" />
+                  <button type="submit" class="send-btn" aria-label="Planı ekle">
+                    <span>Planla</span>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <line x1="22" y1="2" x2="11" y2="13"></line>
+                      <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </form>
+
+            <div id="aiPlanBox" class="ai-plan-box is-hidden"></div>
+
+            <div class="suggestion-chips" id="homeSuggestionChips" aria-label="Örnek planlama önerileri"></div>
+          </section>
+
+          <!-- Günlük AI Öneri Kartı -->
+          <div id="homeAiContainer"></div>
+
+          <section class="summary-grid" aria-label="Günlük özet">
+            <article class="summary-card">
+              <div class="card-header">
+                <div class="card-title-group">
+                  <span class="card-dot dot-accent"></span>
+                  <h2 class="card-title">Bugünkü Planlar</h2>
+                </div>
+                <span class="card-badge" id="todayPlansCount">0 kayıt</span>
+              </div>
+              <div id="todayProgressWrap" class="today-progress-wrap is-hidden">
+                <div class="today-progress-meta">
+                  <span id="todayProgressText">0/0 tamamlandı</span>
+                  <span id="todayProgressPct">0%</span>
+                </div>
+                <div class="today-progress-bar">
+                  <div class="today-progress-fill" id="todayProgressFill" style="width:0%"></div>
+                </div>
+              </div>
+              <div class="card-body" id="todayPlansBody">
+                <p class="placeholder-text">
+                  Bugüne ait kayıtlı bir plan yok. Yukarıdaki alandan veya Takvim/Notlar sekmesinden ekleyebilirsin.
+                </p>
+              </div>
+            </article>
+
+            <article class="summary-card">
+              <div class="card-header">
+                <div class="card-title-group">
+                  <span class="card-dot dot-warm"></span>
+                  <h2 class="card-title" id="upcomingHolidayCardTitle">Yaklaşan Tatil Fırsatı</h2>
+                </div>
+                <span class="card-badge" id="upcomingHolidayBadge">Yakında</span>
+              </div>
+              <div class="card-body" id="upcomingHolidayBody">
+                <p class="placeholder-text">Yükleniyor...</p>
+              </div>
+            </article>
+          </section>
+        </div>
+      </section>
+
+      <!-- 2. TAKVİM -->
+      <section class="view view-wide" id="view-calendar" data-view-panel="calendar">
+        <div class="view-container">
+          <header class="view-header view-header-row">
+            <div>
+              <h1 class="view-title">Takvim</h1>
+              <p class="view-subtitle">Tarihli tüm notlar, etkinlikler ve resmi tatiller tek görünümde.</p>
+            </div>
+            <div class="calendar-controls">
+              <button type="button" class="btn-ghost" id="calPrevBtn" aria-label="Önceki ay" title="Önceki ay">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="15 18 9 12 15 6"></polyline>
+                </svg>
+              </button>
+              <h2 class="calendar-month-label" id="calMonthLabel">Aralık 2026</h2>
+              <button type="button" class="btn-ghost" id="calNextBtn" aria-label="Sonraki ay" title="Sonraki ay">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+              </button>
+              <button type="button" class="btn-soft" id="calTodayBtn">Bugün</button>
+            </div>
+          </header>
+
+          <div class="calendar-layout">
+            <div class="calendar-board">
+              <div class="calendar-weekdays" aria-hidden="true">
+                <span>Pzt</span>
+                <span>Sal</span>
+                <span>Çar</span>
+                <span>Per</span>
+                <span>Cum</span>
+                <span>Cmt</span>
+                <span>Paz</span>
+              </div>
+              <div class="calendar-grid" id="calendarGrid" role="grid" aria-label="Aylık takvim"></div>
+              <div class="calendar-legend">
+                <span class="legend-item"><span class="legend-dot dot-accent"></span>Etkinlik</span>
+                <span class="legend-item"><span class="legend-dot dot-secondary"></span>Tarihli Not</span>
+                <span class="legend-item"><span class="legend-dot dot-warm"></span>Resmi Tatil</span>
+              </div>
+            </div>
+
+            <aside class="day-detail-panel" id="dayDetailPanel" aria-label="Seçili gün detayları">
+              <div class="detail-panel-header">
+                <div>
+                  <span class="detail-eyebrow">Seçili Gün</span>
+                  <h3 class="detail-date-title" id="calSelectedDateLabel"></h3>
+                </div>
+                <span class="card-badge" id="calDayItemCount">0 kayıt</span>
+              </div>
+
+              <div class="day-items-list" id="calDayItemsList"></div>
+
+              <form class="detail-form" id="calItemForm">
+                <div class="detail-form-head">
+                  <h4 class="detail-form-title" id="calFormTitle">Bu Güne Kayıt Ekle</h4>
+                  <button type="button" class="btn-link is-hidden" id="calFormCancelBtn">Vazgeç</button>
+                </div>
+
+                <input type="hidden" id="calEditId" value="" />
+
+                <div class="form-row-two">
+                  <select id="calItemType" class="field-input" aria-label="Kayıt türü">
+                    <option value="event">Etkinlik</option>
+                    <option value="note">Not</option>
+                  </select>
+                  <input type="text" id="calItemTime" class="field-input" aria-label="Saat" readonly placeholder="Tüm Gün" data-time-input />
+                </div>
+
+                <input
+                  type="text"
+                  id="calItemTitle"
+                  class="field-input"
+                  placeholder="Başlık (Örn: Proje teslimi)"
+                  required
+                />
+
+                <textarea
+                  id="calItemContent"
+                  class="field-input field-textarea"
+                  rows="2"
+                  placeholder="Detay veya not ekle..."
+                ></textarea>
+
+                <div class="form-row-two">
+                  <input type="date" id="calItemDate" class="field-input" aria-label="Tarih" required />
+                  <input type="text" id="calItemTags" class="field-input" placeholder="Etiketler (virgülle)" />
+                </div>
+
+                <div class="form-row-two">
+                  <select id="calItemPriority" class="field-input" aria-label="Önem derecesi">
+                    <option value="0" selected>Önem Derecesi Yok</option>
+                    <option value="1">★ Düşük</option>
+                    <option value="2">★★ Orta</option>
+                    <option value="3">★★★ Kritik</option>
+                  </select>
+                  <span></span>
+                </div>
+
+                <button type="submit" class="btn-primary btn-full" id="calFormSubmitBtn">
+                  Kaydı Ekle
+                </button>
+              </form>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. NOTLAR -->
+      <section class="view view-wide" id="view-notes" data-view-panel="notes">
+        <div class="view-container">
+          <header class="view-header view-header-row">
+            <div>
+              <h1 class="view-title">Notlar</h1>
+              <p class="view-subtitle">Metindeki tarih ve saatler otomatik algılanıp Takvim ile eşleşir.</p>
+            </div>
+            <button type="button" class="btn-primary" id="notesNewBtn">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+              <span>Yeni Not</span>
+            </button>
+          </header>
+
+          <form class="note-editor-card" id="noteForm">
+            <div class="note-editor-header">
+              <h2 class="note-editor-title" id="noteFormTitle">Yeni Not Oluştur</h2>
+              <div class="note-editor-badges">
+                <span class="detected-pill is-hidden" id="noteAutoDetectedBadge"></span>
+                <button type="button" class="btn-link is-hidden" id="noteCancelEditBtn">Düzenlemeyi İptal Et</button>
+              </div>
+            </div>
+
+            <input type="hidden" id="noteEditId" value="" />
+
+            <input
+              type="text"
+              id="noteTitleInput"
+              class="field-input note-title-field"
+              placeholder="Not başlığı..."
+            />
+
+            <textarea
+              id="noteContentInput"
+              class="field-input field-textarea"
+              rows="3"
+              placeholder="Notunu yaz... Örn: 'Yarın öğlen final hazırlık toplantısı' veya 'Haftaya prş kütüphaneye uğra'"
+            ></textarea>
+
+            <div class="note-editor-meta">
+              <div class="meta-field">
+                <label class="meta-label" for="noteDateInput">Tarih (opsiyonel)</label>
+                <input type="date" id="noteDateInput" class="field-input" />
+              </div>
+              <div class="meta-field">
+                <label class="meta-label" for="noteTimeInput">Saat (opsiyonel)</label>
+                <input type="text" id="noteTimeInput" class="field-input" readonly placeholder="Tüm Gün" data-time-input />
+              </div>
+              <div class="meta-field">
+                <label class="meta-label" for="notePriorityInput">Önem Derecesi</label>
+                <select id="notePriorityInput" class="field-input" aria-label="Önem derecesi">
+                  <option value="0" selected>Önem Derecesi Yok</option>
+                  <option value="1">★ Düşük</option>
+                  <option value="2">★★ Orta</option>
+                  <option value="3">★★★ Kritik</option>
+                </select>
+              </div>
+              <div class="meta-field meta-field-grow">
+                <label class="meta-label" for="noteTagsInput">Etiketler</label>
+                <input type="text" id="noteTagsInput" class="field-input" placeholder="ders, iş, kişisel" />
+              </div>
+              <div class="meta-actions">
+                <button type="submit" class="btn-primary" id="noteSubmitBtn">Notu Kaydet</button>
+              </div>
+            </div>
+          </form>
+
+          <div class="notes-toolbar">
+            <div class="search-box">
+              <svg class="search-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input
+                type="search"
+                id="notesSearchInput"
+                class="search-input"
+                placeholder="Başlık, içerik veya etiket ara..."
+                aria-label="Notlarda ara" aria-keyshortcuts="Control+f Meta+f" title="Notlarda ara (Ctrl veya ⌘ + F)"
+              />
+            </div>
+
+            <div class="filter-pills" id="notesFilterGroup" role="group" aria-label="Not filtresi">
+              <button type="button" class="filter-pill is-active" data-filter="all">Tümü</button>
+              <button type="button" class="filter-pill" data-filter="scheduled">Takvimde</button>
+              <button type="button" class="filter-pill" data-filter="unscheduled">Tarihsiz</button>
+              <button type="button" class="filter-pill" data-filter="event">Etkinlikler</button>
+              <button type="button" class="filter-pill" data-filter="note">Notlar</button>
+              <button type="button" class="filter-pill" id="notesHideCompletedBtn" aria-pressed="false" title="Tamamlananları gizle/göster">Bitenleri Gizle</button>
+            </div>
+
+            <div class="notes-sort-box" id="notes-sort-box">
+              <span class="notes-sort-label">Sıralama</span>
+              <button type="button" id="notes-sort-trigger" class="notes-sort-trigger" aria-expanded="false">
+                <span id="notes-sort-current">En Yeni Eklenen</span>
+                <span class="notes-sort-arrow">▾</span>
+              </button>
+              <div id="notes-sort-dropdown" class="notes-sort-dropdown">
+                <button type="button" class="notes-sort-opt" data-sort="priority">En Önemli</button>
+                <button type="button" class="notes-sort-opt" data-sort="nearest">En Yakın Tarih</button>
+                <button type="button" class="notes-sort-opt" data-sort="farthest">En Uzak Tarih</button>
+                <button type="button" class="notes-sort-opt" data-sort="newest">En Yeni Eklenen</button>
+              </div>
+            </div>
+            <input type="hidden" id="notesSortSelect" name="notesSortSelect" value="newest" />
+          </div>
+
+          <div class="notes-grid" id="notesGrid"></div>
+        </div>
+      </section>
+
+      <!-- 4. TATİL PLANLAYICI -->
+      <section class="view view-wide" id="view-holidays" data-view-panel="holidays">
+        <div class="view-container">
+          <header class="view-header view-header-row">
+            <div>
+              <h1 class="view-title" id="holidaysTitle">Tatil & Mola Fırsatları</h1>
+              <p class="view-subtitle" id="holidaysSubtitle">Resmi tatil dönemlerinde verimli dinlenme ve izin blokları.</p>
+            </div>
+            <div class="filter-pills" id="holidaysFilterGroup" role="group" aria-label="Yıl filtresi">
+              <button type="button" class="filter-pill is-active" data-year-filter="upcoming">Yaklaşan</button>
+              <button type="button" class="filter-pill" data-year-filter="2026">2026</button>
+              <button type="button" class="filter-pill" data-year-filter="2027">2027</button>
+              <button type="button" class="filter-pill" data-year-filter="2028">2028</button>
+              <button type="button" class="filter-pill" data-year-filter="2029">2029</button>
+            </div>
+          </header>
+          <div class="holidays-grid" id="holidaysGrid"></div>
+        </div>
+      </section>
+
+      <!-- 5. GÖRSEL EKLE (AI) -->
+      <section class="view" id="view-vision" data-view-panel="vision">
+        <div class="view-container">
+          <header class="view-header">
+            <h1 class="view-title">Görsel Ekle (AI)</h1>
+            <p class="view-subtitle">Ders programı, uçak/tren bileti, sınav takvimi veya el yazısı notlarını otomatik plana dönüştür.</p>
+          </header>
+
+          <div class="vision-upload-card" id="visionUploadCard">
+            <div class="vision-drop-zone" id="visionDropZone">
+              <svg class="vision-drop-icon" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+                <circle cx="9" cy="9" r="1.5"></circle>
+                <path d="m21 15-4.5-4.5a2 2 0 0 0-2.83 0L6 18"></path>
+              </svg>
+              <p class="vision-drop-text">Görseli buraya sürükleyip bırakın veya tıklayarak seçin</p>
+              <p class="vision-drop-hint">Desteklenen formatlar: JPG, PNG, WebP • Maksimum 10 MB</p>
+              <input type="file" id="vision-page-file-input" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;" />
+              <label for="vision-page-file-input" class="vision-select-btn btn-primary">Dosya Seç</label>
+            </div>
+
+            <div class="vision-hint-wrap">
+              <input type="text" id="visionHintInput" class="field-input" placeholder="Opsiyonel not: (Örn: Sadece gidiş uçuşunu ekle veya sınav saatlerini ayır)" aria-label="Görsel analiz ipucu" />
+            </div>
+
+            <p class="vision-paste-hint" id="visionPasteHint">💡 Ekran görüntüsü aldıktan sonra bu sayfadayken <kbd>Ctrl</kbd>+<kbd>V</kbd> ile yapıştırabilirsiniz.</p>
+          </div>
+
+          <div class="vision-loading-card is-hidden" id="visionLoadingCard">
+            <div class="vision-loading-spinner" aria-hidden="true"></div>
+            <h3 class="vision-loading-title" id="visionLoadingTitle">Görsel Analiz Ediliyor...</h3>
+            <p class="vision-loading-text" id="visionLoadingText">NVIDIA Vision AI görseli işliyor, lütfen bekleyin.</p>
+          </div>
+
+          <div class="vision-confirm-card is-hidden" id="visionConfirmCard">
+            <div class="vision-confirm-header">
+              <div class="card-title-group">
+                <span class="card-dot dot-accent"></span>
+                <h3 class="card-title">Çıkarılan Planlar</h3>
+              </div>
+              <button type="button" class="btn-link" id="visionConfirmCloseBtn">Kapat</button>
+            </div>
+
+            <div class="vision-confirm-summary" id="visionConfirmSummary"></div>
+            <div class="vision-confirm-items" id="visionConfirmItems"></div>
+
+            <div class="vision-confirm-actions">
+              <button type="button" class="btn-soft" id="visionConfirmCancelBtn">İptal</button>
+              <button type="button" class="btn-primary" id="visionConfirmAddBtn">Seçilenleri Takvime Ekle</button>
+            </div>
+          </div>
+
+          <div class="vision-error-card is-hidden" id="visionErrorCard">
+            <div class="vision-error-icon" aria-hidden="true">⚠</div>
+            <h3 class="vision-error-title">Analiz Başarısız</h3>
+            <p class="vision-error-text" id="visionErrorText"></p>
+            <button type="button" class="btn-primary" id="visionErrorRetryBtn">Tekrar Dene</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. AYARLAR -->
+      <section class="view" id="view-settings" data-view-panel="settings">
+        <div class="view-container settings-container">
+          <header class="view-header">
+            <h1 class="view-title">Ayarlar</h1>
+            <p class="view-subtitle">Aurora profilini, rolünü, yapay zeka bağlantını ve yedeklerini yönet.</p>
+          </header>
+
+          <div class="settings-stack">
+            <div class="settings-card">
+              <div class="settings-row-header">
+                <label class="settings-label" for="settingNameInput">Kullanıcı Adı</label>
+                <span class="settings-hint">Ana sayfadaki selamlama metninde görünür.</span>
+              </div>
+              <input
+                type="text"
+                id="settingNameInput"
+                class="text-input"
+                placeholder="Örn: Berk"
+                maxlength="40"
+                autocomplete="given-name"
+              />
+            </div>
+
+            <div class="settings-card">
+              <div class="settings-row-header">
+                <span class="settings-label">Çalışma / Yaşam Rolü</span>
+                <span class="settings-hint">Plan önerileri ve ana sayfa rozeti rolüne göre güncellenir.</span>
+              </div>
+              <div class="segmented-control" role="radiogroup" aria-label="Rol seçimi" id="roleSelector">
+                <button type="button" class="segment-btn" data-role="student" role="radio" aria-checked="true">
+                  Öğrenci
+                </button>
+                <button type="button" class="segment-btn" data-role="employee" role="radio" aria-checked="false">
+                  Çalışan
+                </button>
+                <button type="button" class="segment-btn" data-role="freelancer" role="radio" aria-checked="false">
+                  Serbest
+                </button>
+              </div>
+
+              <div id="roleSubSection" class="role-sub-container"></div>
+            </div>
+
+            <div class="settings-card">
+              <div class="settings-row-header">
+                <span class="settings-label">Görünüm Teması</span>
+                <span class="settings-hint">Göz yormayan pastel açık veya koyu tema arasında geçiş yap.</span>
+              </div>
+              <div class="theme-picker" role="radiogroup" aria-label="Tema seçimi" id="themeSelector">
+                <button type="button" class="theme-option" data-theme-choice="light" role="radio" aria-checked="true">
+                  <span class="theme-swatch swatch-light" aria-hidden="true">
+                    <span></span><span></span>
+                  </span>
+                  <span class="theme-option-text">
+                    <strong>Pastel Açık</strong>
+                    <small>Ferah ve sıcak yüzeyler</small>
+                  </span>
+                </button>
+
+                <button type="button" class="theme-option" data-theme-choice="dark" role="radio" aria-checked="false">
+                  <span class="theme-swatch swatch-dark" aria-hidden="true">
+                    <span></span><span></span>
+                  </span>
+                  <span class="theme-option-text">
+                    <strong>Pastel Koyu</strong>
+                    <small>Düşük ışıklı ortamlar için</small>
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <!-- AI Katmanı (NVIDIA NIM) Ayarları -->
+            <div class="settings-card" id="aiSettingsCard">
+              <div class="settings-row-header">
+                <div class="card-title-group">
+                  <span class="card-dot dot-accent"></span>
+                  <span class="settings-label">AI Katmanı (NVIDIA NIM)</span>
+                </div>
+                <span class="settings-hint">Kişisel günlük AI önerisi, doğal dil ayrıştırma ve Görsel AI bağlantısı.</span>
+              </div>
+              <div class="ai-settings-fields">
+                <div class="meta-field">
+                  <label class="meta-label" for="nvidiaApiKeyInput">NVIDIA API Anahtarı</label>
+                  <div class="password-field-wrap">
+                    <input
+                      type="password"
+                      id="nvidiaApiKeyInput"
+                      class="field-input"
+                      placeholder="nvapi-..."
+                      autocomplete="off"
+                    />
+                    <button type="button" class="btn-ghost password-toggle-btn" id="toggleApiKeyVisibility" aria-label="API Anahtarını Göster/Gizle" title="Göster / Gizle">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                        <circle cx="12" cy="12" r="3"></circle>
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+                <div class="meta-field">
+                  <label class="meta-label" for="nvidiaModelInput">Model ID</label>
+                  <input
+                    type="text"
+                    id="nvidiaModelInput"
+                    class="field-input"
+                    value="nvidia/nemotron-3.5-super-vl-120b-a12b"
+                    placeholder="nvidia/nemotron-3.5-super-vl-120b-a12b"
+                  />
+                </div>
+                <div class="ai-settings-actions">
+                  <button type="button" class="btn-primary" id="saveAiSettingsBtn">AI Ayarlarını Kaydet</button>
+                  <button type="button" class="btn-soft" id="testAiConnectionBtn">Bağlantıyı Test Et</button>
+                </div>
+                <div class="ai-test-result" id="aiTestResult" style="display:none;"></div>
+                <span class="ai-status-note" id="aiStatusNote">API anahtarı girilmediğinde akıllı yerel mod devrededir.</span>
+              </div>
+            </div>
+
+            <!-- Veri Yedekleme & Takvim Aktarımı -->
+            <div class="settings-card" id="backupSettingsCard">
+              <div class="settings-row-header">
+                <div class="card-title-group">
+                  <span class="card-dot dot-secondary"></span>
+                  <span class="settings-label">Veri Yedekleme & Takvim Dışa Aktarım</span>
+                </div>
+                <span class="settings-hint">Tüm notlarını ve ayarlarını JSON olarak yedekle ya da tarihli planlarını Apple / Google Takvim'e (.ics) aktar.</span>
+              </div>
+              <div class="backup-actions-row">
+                <button type="button" class="btn-soft" id="exportJsonBtn">JSON Yedek İndir</button>
+                <label for="importJsonInput" class="btn-soft backup-import-label">Yedekten Geri Yükle</label>
+                <input type="file" id="importJsonInput" accept="application/json,.json" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;" />
+                <button type="button" class="btn-primary" id="exportIcsBtn">.ics Takvim İndir</button>
+              </div>
+            </div>
+
+            <!-- Klavye Kısayolları -->
+            <div class="settings-card" id="shortcutsCard">
+              <div class="settings-row-header">
+                <span class="settings-label">Klavye Kısayolları</span>
+                <span class="settings-hint">Aurora içinde fareye dokunmadan hızlı gezin.</span>
+              </div>
+              <div class="shortcuts-grid">
+                <div class="shortcut-row"><span>Hızlı Arama & Komutlar</span><kbd>Ctrl + K</kbd></div>
+                <div class="shortcut-row"><span>Sekmeler Arası Geçiş</span><kbd>Alt + 1..6</kbd></div>
+                <div class="shortcut-row"><span>Açık / Koyu Tema</span><kbd>Alt + T</kbd></div>
+                <div class="shortcut-row"><span>Görsel Yapıştır (Vision)</span><kbd>Ctrl + V</kbd></div>
+              </div>
+            </div>
+
+            <!-- Yılbaşı Teması Bilgi Notu (Otomatik Tarih Aralığı + İsteğe Bağlı Önizleme) -->
+            <div class="settings-season-info" id="seasonalInfoNote">
+              <span class="season-info-icon" aria-hidden="true">❄️</span>
+              <span class="season-info-text"><strong>Yılbaşı Teması:</strong> 20 Kasım – 5 Ocak tarihleri arasında otomatik olarak aktif olur.</span>
+              <button type="button" class="btn-soft season-preview-btn" id="seasonalPreviewBtn">Önizle</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Komut Paleti & Hızlı Arama Modalı (Ctrl+K) -->
+  <div class="cmd-overlay is-hidden" id="cmdOverlay" role="dialog" aria-modal="true" aria-label="Hızlı Arama ve Komutlar">
+    <div class="cmd-dialog" id="cmdDialog">
+      <div class="cmd-input-wrap">
+        <svg class="cmd-search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="7"></circle>
+          <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
+        </svg>
+        <input type="text" id="cmdInput" class="cmd-input" placeholder="Not, etkinlik veya sayfa ara..." autocomplete="off" />
+        <kbd class="cmd-esc">ESC</kbd>
+      </div>
+      <div class="cmd-list" id="cmdList"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="ui/api/tauri-adapter.js" defer></script>
+  <script src="ui/api/client.js" defer></script>
+  <script src="ui/js/utils.js" defer></script>
+  <script src="ui/js/store.js" defer></script>
+  <script src="ui/js/router.js" defer></script>
+  <script src="ui/js/views/home.js" defer></script>
+  <script src="ui/js/views/notes.js" defer></script>
+  <script src="ui/js/views/calendar.js" defer></script>
+  <script src="ui/js/views/calendar-timeline.js" defer></script>
+  <script src="ui/js/views/settings.js" defer></script>
+  <script src="ui/js/views/vision.js" defer></script>
+  <script src="ui/js/views/ai-hub.js" defer></script>
+  <script src="ui/js/bootstrap.js" defer></script>
+  <script src="ui/js/holidays.js" defer></script>
+  <script src="ui/js/picker.js" defer></script>
+  <script src="ui/js/ai.js" defer></script>
+  <script src="ui/js/seasonal.js" defer></script>
+  <script src="ui/js/chat-widget.js" defer></script>
+  <script src="desktop/core.js" defer></script>
+  <script src="desktop/focus.js" defer></script>
+  <script src="desktop/drawer.js" defer></script>
+  <script src="desktop/shell.js" defer></script>
+</body>
+</html>

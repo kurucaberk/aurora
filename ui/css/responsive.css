@@ -1,0 +1,883 @@
+/* ==========================================================================
+   Doğal Dil Tarih/Saat Onay Seçeneği
+   ========================================================================== */
+.detect-prompt {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.detect-question {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--secondary);
+}
+
+.detect-prompt.is-ignored .detect-question {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.detect-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.detect-chip:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.detect-chip.is-selected {
+  background-color: var(--secondary-soft);
+  border-color: var(--secondary);
+  color: var(--secondary);
+}
+
+/* ==========================================================================
+   Komut Paleti & Hızlı Arama (Ctrl+K)
+   ========================================================================== */
+.cmd-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 500;
+  background-color: rgba(15, 16, 24, 0.55);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 11vh 16px 24px;
+  animation: viewFadeIn 0.14s ease;
+}
+
+.cmd-dialog {
+  width: 100%;
+  max-width: 560px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.36);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.cmd-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.cmd-search-icon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.cmd-input {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.cmd-input::placeholder {
+  color: var(--muted);
+}
+
+.cmd-esc {
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.cmd-list {
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cmd-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  text-align: left;
+  transition: background-color 0.1s ease;
+}
+
+.cmd-item:hover,
+.cmd-item.is-selected {
+  background-color: var(--accent-soft);
+}
+
+.cmd-item-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.cmd-kind-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.cmd-item.is-selected .cmd-kind-pill {
+  border-color: transparent;
+  background-color: var(--surface);
+  color: var(--accent);
+}
+
+.cmd-item-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cmd-item.is-completed .cmd-item-title {
+  opacity: 0.6;
+  font-style: italic;
+}
+
+.cmd-item-meta {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cmd-empty {
+  padding: 26px 14px;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+/* ==========================================================================
+   Spinner, Scrollbar, Focus-Visible & Reduced Motion
+   ========================================================================== */
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.rotating {
+  display: inline-block;
+  animation: spin 1.6s linear infinite;
+}
+
+.inline-spinner {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.75s linear infinite;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--border);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--muted);
+}
+
+button:focus-visible,
+a:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ==========================================================================
+   Mobil & Tablet Uyumluluk
+   ========================================================================== */
+@media (max-width: 1180px) {
+  .calendar-layout {
+    grid-template-columns: minmax(0, 1fr) 310px;
+    gap: 16px;
+  }
+}
+
+@media (max-width: 980px) {
+  .calendar-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .calendar-layout > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 768px) {
+  .sidebar {
+    position: fixed !important;
+    top: auto !important;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-width: 100vw;
+    height: calc(var(--mobile-bar-height) + env(safe-area-inset-bottom, 0px));
+    flex-direction: row;
+    align-items: center;
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
+    border-right: none;
+    border-top: 1px solid var(--border);
+    gap: 4px;
+    z-index: 455;
+    box-shadow: 0 -6px 22px rgba(0, 0, 0, 0.22);
+    backface-visibility: hidden;
+  }
+
+  .sidebar-brand {
+    display: none;
+  }
+
+  .nav-list {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    align-items: center;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+    width: auto;
+  }
+
+  .nav-item {
+    min-width: 0;
+    padding: 6px 1px;
+    gap: 2px;
+  }
+
+  .nav-icon {
+    width: 19px;
+    height: 19px;
+  }
+
+  .nav-label {
+    font-size: 9.5px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sidebar-footer {
+    width: auto;
+    flex-shrink: 0;
+    flex-direction: row;
+    gap: 4px;
+    padding-top: 0;
+    padding-left: 5px;
+    border-top: none;
+    border-left: 1px solid var(--border);
+  }
+
+  .theme-toggle-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  #cmdPaletteBtn {
+    display: none;
+  }
+
+  .main-content {
+    margin-left: 0;
+    width: 100%;
+    max-width: 100vw;
+    padding: 20px 12px calc(var(--mobile-bar-height) + env(safe-area-inset-bottom, 0px) + 32px);
+  }
+
+  .view,
+  .view.view-wide,
+  #view-calendar.view-wide,
+  .view-container {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .home-container {
+    gap: 26px;
+    padding-top: 4px;
+  }
+
+  .search-box {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+
+  .summary-grid,
+  .theme-picker,
+  .shortcuts-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .role-sub-form,
+  .role-sub-form-exam,
+  .role-sub-form-shift,
+  .role-sub-form-leave {
+    grid-template-columns: 1fr;
+  }
+
+  .role-sub-form-shift .role-field-start,
+  .role-sub-form-shift .role-field-submit,
+  .role-sub-form-leave .role-field-course,
+  .role-sub-form-leave .role-field-prio {
+    grid-column: auto;
+  }
+
+  /* Mobil Takvim: Tam Genişliğe Oturan, Yatay Taşmasız Izgara */
+  .calendar-controls {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .calendar-controls .btn-ghost {
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+  }
+
+  .calendar-controls .btn-soft {
+    padding: 7px 11px;
+    font-size: 12px;
+    flex-shrink: 0;
+  }
+
+  .calendar-month-label {
+    flex: 1;
+    min-width: 0;
+    font-size: 15px;
+  }
+
+  .calendar-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .calendar-board {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    padding: 10px 6px;
+    border-radius: 16px;
+    overflow: hidden;
+  }
+
+  .calendar-weekdays {
+    width: 100%;
+    margin-bottom: 6px;
+  }
+
+  .calendar-weekdays span {
+    font-size: 11px;
+    padding: 3px 0;
+    min-width: 0;
+  }
+
+  .calendar-grid {
+    width: 100%;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 3px;
+  }
+
+  .cal-day-cell {
+    min-width: 0;
+    width: 100%;
+    min-height: 50px;
+    padding: 5px 1px 4px;
+    border-radius: 10px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 3px;
+  }
+
+  .cal-day-top {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .cal-day-top .prio-badge,
+  .cal-day-items {
+    display: none;
+  }
+
+  .cal-day-num {
+    width: 26px;
+    height: 26px;
+    font-size: 12.5px;
+  }
+
+  .cal-today-dot {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    width: 5px;
+    height: 5px;
+  }
+
+  .cal-mobile-prio {
+    display: block;
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    z-index: 2;
+  }
+
+  .cal-mobile-prio.prio-1 {
+    background-color: #38bdf8;
+    border: none;
+  }
+
+  .cal-mobile-prio.prio-2 {
+    background-color: #f59e0b;
+    border: none;
+  }
+
+  .cal-mobile-prio.prio-3 {
+    background-color: #f43f5e;
+    box-shadow: 0 0 6px rgba(244, 63, 94, 0.55);
+    border: none;
+  }
+
+  .cal-mobile-dots {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 7px;
+    max-width: 100%;
+  }
+
+  .cal-m-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .cal-m-dot.is-event { background-color: var(--accent); }
+  .cal-m-dot.is-note { background-color: var(--secondary); }
+  .cal-m-dot.is-holiday { background-color: var(--warm); }
+  .cal-m-dot.is-exam { background-color: #a78bfa; box-shadow: 0 0 0 1px rgba(167, 139, 250, 0.45); }
+  .cal-m-dot.is-shift { background-color: var(--secondary); }
+  .cal-m-dot.is-work { background-color: var(--warm); }
+  .cal-m-dot.is-urgent { background-color: #f43f5e; }
+  .cal-m-dot.is-soon { background-color: #f59e0b; }
+  .cal-m-dot.is-done { background-color: var(--muted); opacity: 0.45; }
+
+  .cal-m-more {
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--muted);
+    margin-left: -1px;
+  }
+
+  .calendar-legend {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 14px;
+    margin-top: 10px;
+    padding-top: 10px;
+    font-size: 11px;
+  }
+
+  .day-detail-panel {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    padding: 15px 12px;
+    border-radius: 16px;
+  }
+
+  .day-detail-panel .field-input,
+  .day-detail-panel .pp-input-wrap {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .form-row-two {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .day-items-list {
+    max-height: none;
+  }
+
+  .plan-bubble-actions {
+    flex-direction: column;
+    align-items: flex-end;
+  }
+
+  .vision-drop-zone {
+    padding: 32px 16px;
+  }
+
+  .vision-confirm-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .vision-confirm-item-priority-select {
+    width: 100%;
+    margin-top: 8px;
+  }
+
+  .toast {
+    left: 50%;
+    right: auto;
+    bottom: calc(var(--mobile-bar-height) + 14px);
+    transform: translate(-50%, 10px);
+  }
+
+  .toast.is-visible {
+    transform: translate(-50%, 0);
+  }
+}
+@media (max-width: 480px) {
+  .main-content {
+    padding: 16px 8px calc(var(--mobile-bar-height) + env(safe-area-inset-bottom, 0px) + 32px);
+  }
+
+  .holidays-grid,
+  .notes-grid,
+  .notes-past-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .calendar-board {
+    padding: 8px 4px;
+  }
+
+  .calendar-grid {
+    gap: 2px;
+  }
+
+  .cal-day-cell {
+    min-height: 44px;
+    padding: 4px 0 3px;
+    border-radius: 9px;
+  }
+
+  .cal-day-num {
+    width: 22px;
+    height: 22px;
+    font-size: 11.5px;
+  }
+
+  .form-row-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* ==========================================================================
+   TAKVİME EKLENMİŞ TATİL FIRSATI — BELİRGİN VURGU (ANA SAYFA & TATİL SEKMESİ)
+   ========================================================================== */
+.holiday-card-top-right,
+.upcoming-holiday-title-row {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.holiday-added-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: 700;
+  background-color: rgba(52, 211, 153, 0.18);
+  color: #34d399;
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  line-height: 1.3;
+}
+
+:root:not([data-theme="dark"]) .holiday-added-pill {
+  background-color: rgba(16, 185, 129, 0.13);
+  color: #047857;
+  border-color: rgba(16, 185, 129, 0.4);
+}
+
+.summary-card.is-holiday-added,
+.holiday-card.is-added {
+  border-color: rgba(52, 211, 153, 0.42);
+  box-shadow: inset 3px 0 0 #34d399, var(--shadow-sm);
+}
+
+:root:not([data-theme="dark"]) .summary-card.is-holiday-added,
+:root:not([data-theme="dark"]) .holiday-card.is-added {
+  border-color: rgba(16, 185, 129, 0.38);
+  box-shadow: inset 3px 0 0 #10b981, var(--shadow-sm);
+}
+
+.holiday-action-btn,
+.upcoming-holiday-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.holiday-action-btn.is-added,
+.upcoming-holiday-btn.is-added {
+  background-color: rgba(52, 211, 153, 0.18);
+  color: #34d399;
+  border: 1px solid rgba(52, 211, 153, 0.48);
+}
+
+.holiday-action-btn.is-added:hover,
+.upcoming-holiday-btn.is-added:hover {
+  background-color: rgba(52, 211, 153, 0.28);
+}
+
+:root:not([data-theme="dark"]) .holiday-action-btn.is-added,
+:root:not([data-theme="dark"]) .upcoming-holiday-btn.is-added {
+  background-color: rgba(16, 185, 129, 0.14);
+  color: #047857;
+  border-color: rgba(16, 185, 129, 0.42);
+}
+
+:root:not([data-theme="dark"]) .holiday-action-btn.is-added:hover,
+:root:not([data-theme="dark"]) .upcoming-holiday-btn.is-added:hover {
+  background-color: rgba(16, 185, 129, 0.22);
+}
+/* ==========================================================================
+   MOBİL TAKVİM — YAKLAŞAN ETKİNLİKLER KARTI (Yalnızca <=768px)
+   ========================================================================== */
+.cal-mobile-upcoming {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .cal-mobile-upcoming {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 16px 14px;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .cal-upcoming-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .cal-upcoming-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 10px;
+    border-radius: 11px;
+    background-color: var(--bg);
+    border: 1px solid var(--border);
+    text-align: left;
+    transition: border-color 0.14s ease, background-color 0.14s ease;
+  }
+
+  .cal-upcoming-item:active,
+  .cal-upcoming-item.is-selected-day {
+    border-color: var(--accent);
+    background-color: var(--accent-soft);
+  }
+
+  .cal-upcoming-date {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-width: 50px;
+    padding: 4px 6px;
+    border-radius: 8px;
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    line-height: 1.2;
+    flex-shrink: 0;
+  }
+
+  .cal-upcoming-date strong {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text);
+    white-space: nowrap;
+  }
+
+  .cal-upcoming-date small {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .cal-upcoming-date.is-today {
+    background: rgba(56, 189, 248, 0.15);
+    border-color: rgba(56, 189, 248, 0.45);
+  }
+
+  .cal-upcoming-date.is-today strong {
+    color: #38bdf8;
+  }
+
+  :root:not([data-theme="dark"]) .cal-upcoming-date.is-today strong {
+    color: #0284c7;
+  }
+
+  .cal-upcoming-main {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .cal-upcoming-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .cal-upcoming-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+}
+
+/* ==========================================================================
+   Adaptif Performans Modu (GPU Yok / Yazılım Render / Düşük Güçlü Cihazlar)
+   ========================================================================== */
+html.perf-lite .view {
+  animation: none !important;
+}
+
+html.perf-lite .cal-hover-glow,
+html.perf-lite .cal-day-cell.is-past,
+html.perf-lite .cal-day-cell.is-past:hover {
+  transition: none !important;
+}
+
+html.perf-lite .cal-today-dot {
+  animation: none !important;
+  box-shadow: none !important;
+}
+
+html.perf-lite .cmd-overlay {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background-color: rgba(15, 16, 24, 0.74);
+  animation: none !important;
+}
+
+html.perf-lite .summary-card,
+html.perf-lite .note-card,
+html.perf-lite .holiday-card,
+html.perf-lite .calendar-board,
+html.perf-lite .day-detail-panel,
+html.perf-lite .plan-bubble,
+html.perf-lite .ai-daily-card {
+  box-shadow: none !important;
+}
+
+#save-warning {
+  position: fixed; bottom: 3rem; left: 50%; transform: translateX(-50%);
+  z-index: 99999; width: min(92vw, 32rem); padding: 14px 20px;
+  border: 1px solid #f9be93; border-radius: 14px; background: #672d20;
+  color: white; line-height: 1.5; box-shadow: 0 8px 32px #0003; cursor: pointer;
+}
+:is(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid #8074ed; outline-offset: 3px;
+}
+.search-box:focus-within { box-shadow: 0 0 0 3px #887af044; border-radius: 14px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
+}

@@ -1,53 +1,27 @@
-# ==========================================================================
-# Aurora — Kişisel Veriler, API Anahtarları ve Yerel Kasa (ASLA YÜKLENMEZ)
-# ==========================================================================
-AuroraKasa/
-.aurora/
-secrets.json
-*.secret
-*.key
-.env
-.env.*
+# Rust / Tauri build artifacts
+src-tauri/target/
+src-tauri/gen/
+src-tauri/icons/
+dist-desktop/
+dist/
+_site/
 
-# Eski / kök dizinde kalabilecek yerel veritabanı ve ayar dosyaları
-planner.db
-planner.db-wal
-planner.db-shm
+# Local user vault & databases (never commit personal data)
+AuroraKasa/
 *.db
+*.db-wal
+*.db-shm
 *.sqlite
 *.sqlite3
 desktop_config.json
-.aurora_desktop.port
+secrets.json
 scratchpad.txt
-backups/
-_update/
 
-# ==========================================================================
-# Python & Sanal Ortam
-# ==========================================================================
-__pycache__/
-*.py[cod]
-*$py.class
-.venv/
-venv/
-env/
-.pytest_cache/
-
-# ==========================================================================
-# PyInstaller Derleme Çıktıları (.exe sadece GitHub Releases'a yüklenir)
-# ==========================================================================
-dist/
-build/
-*.spec
-*.exe
-*.zip
-
-# ==========================================================================
-# IDE & İşletim Sistemi Artıkları
-# ==========================================================================
-.vscode/
-.idea/
+# OS & editor junk
 .DS_Store
 Thumbs.db
-desktop.ini
+Desktop.ini
+.vscode/
+.idea/
 *.log
+*.tmp

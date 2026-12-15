@@ -1,165 +1,88 @@
-name: Build & Release Aurora
+name: Release Aurora (Windows + macOS)
 
 on:
   push:
-    branches: ["main"]
+    tags:
+      - "v*"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Yayınlanacak sürüm etiketi (boş bırakılırsa Cargo.toml sürümü kullanılır, örn: v3.0.0)"
+        required: false
+        type: string
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  build-release:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Sürüm ve etiket doğrulama
+        id: meta
+        shell: bash
+        run: |
+          CARGO_VER="$(sed -nE 's/^version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' src-tauri/Cargo.toml | head -n 1)"
+          if [ -z "$CARGO_VER" ]; then
+            echo "HATA: src-tauri/Cargo.toml içinde version bulunamadı."
+            exit 1
+          fi
+
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+            TAG_VER="${TAG#v}"
+            if [ "$TAG_VER" != "$CARGO_VER" ]; then
+              echo "HATA: Git etiketi ($TAG) ile Cargo.toml sürümü (v$CARGO_VER) uyuşmuyor!"
+              exit 1
+            fi
+          else
+            TAG="${{ inputs.tag }}"
+            if [ -z "$TAG" ]; then
+              TAG="v${CARGO_VER}"
+            fi
+          fi
+
+          echo "version=${CARGO_VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Yayınlanacak sürüm: ${TAG} (Cargo.toml: ${CARGO_VER})"
+
+  build-windows:
+    needs: prepare
     runs-on: windows-latest
     steps:
-      - name: Depoyu indir (GitHub API — SHA-256 uyumlu)
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          $headers = @{
-            Authorization = "Bearer $env:GH_TOKEN"
-            Accept        = "application/vnd.github+json"
-            "User-Agent"  = "Aurora-Builder"
-          }
-          $zip = Join-Path $env:RUNNER_TEMP "repo.zip"
-          $ext = Join-Path $env:RUNNER_TEMP "repo_extract"
-          if (Test-Path $ext) { Remove-Item -Path $ext -Recurse -Force }
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-          Invoke-WebRequest `
-            -Uri "https://api.github.com/repos/${{ github.repository }}/zipball/${{ github.sha }}" `
-            -Headers $headers `
-            -OutFile $zip
+      - name: Rust toolchain kur
+        uses: dtolnay/rust-toolchain@stable
 
-          Expand-Archive -Path $zip -DestinationPath $ext -Force
-          $rootDir = (Get-ChildItem -Path $ext -Directory | Select-Object -First 1).FullName
-          Get-ChildItem -Path $rootDir -Force | Copy-Item -Destination "." -Recurse -Force
-          Write-Host "Kaynak dosyalar indirildi."
-
-      - name: APP_VERSION oku ve Release kontrolü yap
-        id: ver
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          $content = Get-Content -Raw -Encoding UTF8 desktop_app.py
-          if ($content -match 'APP_VERSION\s*=\s*"([^"]+)"') {
-            $ver = $Matches[1].Trim()
-          } else {
-            Write-Error "desktop_app.py içinde APP_VERSION bulunamadı."
-            exit 1
-          }
-          $tag = "v$ver"
-          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          "tag=$tag"     | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-
-          $headers = @{
-            Authorization = "Bearer $env:GH_TOKEN"
-            Accept        = "application/vnd.github+json"
-            "User-Agent"  = "Aurora-Builder"
-          }
-          $exists = $false
-          try {
-            Invoke-RestMethod `
-              -Uri "https://api.github.com/repos/${{ github.repository }}/releases/tags/$tag" `
-              -Headers $headers `
-              -Method Get | Out-Null
-            $exists = $true
-          } catch {
-            $exists = $false
-          }
-
-          if ($exists -and "${{ github.event_name }}" -ne "workflow_dispatch") {
-            "should_build=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-            "exists=true"        | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-            Write-Host "Release $tag zaten mevcut, derleme atlanıyor."
-          } else {
-            "should_build=true"  | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-            "exists=$exists"     | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-            Write-Host "Release $tag otomatik derlenecek."
-          }
-
-      - name: Python 3.12 kur
-        if: steps.ver.outputs.should_build == 'true'
-        uses: actions/setup-python@v5
+      - name: Cargo önbelleği
+        uses: swatinem/rust-cache@v2
         with:
-          python-version: "3.12"
+          workspaces: src-tauri
 
-      - name: Bağımlılıkları kur
-        if: steps.ver.outputs.should_build == 'true'
-        shell: pwsh
-        run: |
-          python -m pip install --upgrade pip
-          pip install pyinstaller pywebview pillow pystray
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Aurora.exe derle, imzala (sertifika varsa) ve SHA-256 üret
-        if: steps.ver.outputs.should_build == 'true'
+      - name: Kurulumsuz Aurora.exe derle ve imzala (sertifika varsa)
         shell: pwsh
         env:
           SIGN_CERT_BASE64: ${{ secrets.SIGN_CERT_BASE64 }}
           SIGN_CERT_PASSWORD: ${{ secrets.SIGN_CERT_PASSWORD }}
         run: |
-          $ver = "${{ steps.ver.outputs.version }}"
-          $parts = ($ver -replace '[^0-9.]', '').Split('.')
-          while ($parts.Count -lt 4) { $parts += '0' }
-          $vTuple = "$($parts[0]), $($parts[1]), $($parts[2]), $($parts[3])"
-          $vStr   = "$($parts[0]).$($parts[1]).$($parts[2]).$($parts[3])"
-
-          @"
-          VSVersionInfo(
-            ffi=FixedFileInfo(
-              filevers=($vTuple),
-              prodvers=($vTuple),
-              mask=0x3f,
-              flags=0x0,
-              OS=0x40004,
-              fileType=0x1,
-              subtype=0x0,
-              date=(0, 0)
-            ),
-            kids=[
-              StringFileInfo([
-                StringTable('041f04b0', [
-                  StringStruct('CompanyName', 'Aurora'),
-                  StringStruct('FileDescription', 'Aurora Kişisel Planlama'),
-                  StringStruct('FileVersion', '$vStr'),
-                  StringStruct('InternalName', 'Aurora'),
-                  StringStruct('OriginalFilename', 'Aurora.exe'),
-                  StringStruct('ProductName', 'Aurora'),
-                  StringStruct('ProductVersion', '$ver')
-                ])
-              ]),
-              VarFileInfo([VarStruct('Translation', [1055, 1200])])
-            ]
-          )
-          "@ | Set-Content -Encoding utf8 version_info.txt
-
-          $assets = @(
-            "index.html", "style.css", "app.js", "ai.js", "holidays.js", "picker.js",
-            "seasonal.css", "seasonal.js", "desktop.css", "desktop.js", "web.css",
-            "aurora-logo.png", "aurora-logo.ico"
-          )
-          $argsList = @(
-            "--noconfirm", "--clean", "--onefile", "--windowed",
-            "--name", "Aurora",
-            "--version-file", "version_info.txt",
-            "--collect-all", "webview",
-            "--hidden-import", "pystray._win32"
-          )
-          if (Test-Path "aurora-logo.ico") {
-            $argsList += @("--icon", "aurora-logo.ico")
-          }
-          foreach ($f in $assets) {
-            if (Test-Path $f) {
-              $argsList += @("--add-data", "$f;.")
-            }
-          }
-          $argsList += "desktop_app.py"
-          pyinstaller @argsList
+          cargo build --release --manifest-path src-tauri\Cargo.toml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          # GitHub Secrets içinde kod imzalama sertifikası tanımlıysa Authenticode ile imzala
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item -Force "src-tauri\target\release\Aurora.exe" "dist\Aurora.exe"
+
           if ($env:SIGN_CERT_BASE64 -and $env:SIGN_CERT_PASSWORD) {
             $pfxPath = Join-Path $env:RUNNER_TEMP "aurora_sign.pfx"
             [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:SIGN_CERT_BASE64))
@@ -171,34 +94,128 @@ jobs:
                 Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
                 exit $LASTEXITCODE
               }
-              Write-Host "Aurora.exe Authenticode ile başarıyla imzalandı."
-            } else {
-              Write-Warning "signtool.exe bulunamadı, imzalama atlandı."
             }
             Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
-          } else {
-            Write-Host "SIGN_CERT_BASE64 tanımlı değil — imzasız derleme devam ediyor."
           }
 
           $hash = (Get-FileHash dist\Aurora.exe -Algorithm SHA256).Hash.ToLower()
-          "$hash  Aurora.exe" | Set-Content -Encoding ascii dist\SHA256SUMS.txt
-          Get-Content dist\SHA256SUMS.txt
+          "$hash  Aurora.exe" | Set-Content -Encoding ascii dist\SHA256SUMS-windows.txt
+          Get-Content dist\SHA256SUMS-windows.txt
 
-      - name: GitHub Release yayınla
-        if: steps.ver.outputs.should_build == 'true'
-        shell: pwsh
+      - name: Windows çıktılarını yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurora-windows
+          path: |
+            dist/Aurora.exe
+            dist/SHA256SUMS-windows.txt
+          retention-days: 1
+
+  build-macos:
+    needs: prepare
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Rust toolchain ve Universal hedefleri kur (arm64 + x86_64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cargo önbelleği
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Tauri CLI v2 kur
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - name: macOS ikonu (icon.icns) oluştur ve Universal .dmg derle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p src-tauri/icons
+          if [ -f aurora-logo.png ]; then
+            ICONSET="$(mktemp -d)/Aurora.iconset"
+            mkdir -p "$ICONSET"
+            for sz in 16 32 128 256 512; do
+              sips -z "$sz" "$sz" aurora-logo.png --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
+              sz2=$((sz * 2))
+              sips -z "$sz2" "$sz2" aurora-logo.png --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
+            done
+            iconutil -c icns "$ICONSET" -o src-tauri/icons/icon.icns
+            cp -f aurora-logo.png src-tauri/icons/icon.png
+            rm -rf "$(dirname "$ICONSET")"
+          fi
+
+          cargo tauri build \
+            --target universal-apple-darwin \
+            --config src-tauri/tauri.macos.conf.json \
+            --bundles dmg
+
+          mkdir -p dist
+          DMG_SRC="$(find src-tauri/target/universal-apple-darwin/release/bundle/dmg -maxdepth 1 -name '*.dmg' | head -n 1)"
+          if [ -z "$DMG_SRC" ]; then
+            echo "HATA: Universal .dmg bulunamadı!"
+            exit 1
+          fi
+          cp -f "$DMG_SRC" dist/Aurora-universal.dmg
+          shasum -a 256 dist/Aurora-universal.dmg | awk '{print $1 "  Aurora-universal.dmg"}' > dist/SHA256SUMS-macos.txt
+          cat dist/SHA256SUMS-macos.txt
+
+      - name: macOS çıktılarını yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurora-macos
+          path: |
+            dist/Aurora-universal.dmg
+            dist/SHA256SUMS-macos.txt
+          retention-days: 1
+
+  publish-release:
+    needs: [prepare, build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Windows çıktılarını indir
+        uses: actions/download-artifact@v4
+        with:
+          name: aurora-windows
+          path: release-assets
+
+      - name: macOS çıktılarını indir
+        uses: actions/download-artifact@v4
+        with:
+          name: aurora-macos
+          path: release-assets
+
+      - name: Birleşik SHA256SUMS.txt oluştur ve Release yayınla
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
         run: |
-          $tag    = "${{ steps.ver.outputs.tag }}"
-          $exists = "${{ steps.ver.outputs.exists }}"
-          if ($exists -eq "True" -or $exists -eq "true") {
-            gh release upload $tag dist/Aurora.exe dist/SHA256SUMS.txt -R "${{ github.repository }}" --clobber
-          } else {
-            gh release create $tag dist/Aurora.exe dist/SHA256SUMS.txt `
-              -R "${{ github.repository }}" `
-              --target "${{ github.ref_name }}" `
-              --title "Aurora $tag" `
+          set -euo pipefail
+          cat release-assets/SHA256SUMS-windows.txt release-assets/SHA256SUMS-macos.txt | tr -d '\r' > release-assets/SHA256SUMS.txt
+          rm -f release-assets/SHA256SUMS-windows.txt release-assets/SHA256SUMS-macos.txt
+
+          echo "=== Yayınlanacak Dosyalar ==="
+          ls -lh release-assets/
+          cat release-assets/SHA256SUMS.txt
+
+          # Yalnızca 3 dosya yayınlanır: Aurora.exe (kurulumsuz), Aurora-universal.dmg, SHA256SUMS.txt
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              release-assets/Aurora.exe \
+              release-assets/Aurora-universal.dmg \
+              release-assets/SHA256SUMS.txt \
+              -R "${{ github.repository }}" \
+              --clobber
+          else
+            gh release create "$TAG" \
+              release-assets/Aurora.exe \
+              release-assets/Aurora-universal.dmg \
+              release-assets/SHA256SUMS.txt \
+              -R "${{ github.repository }}" \
+              --title "Aurora $TAG" \
               --generate-notes
-          }
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          fi

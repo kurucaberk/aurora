@@ -676,18 +676,18 @@ pub fn desktop_open_local_path(path: String, app: AppHandle) -> Value {
 }
 
 #[tauri::command]
-pub async fn desktop_backup_now(state: State<'_, AppState>) -> Value {
+pub async fn desktop_backup_now(state: State<'_, AppState>) -> Result<Value, String> {
     let db = state.db.clone();
     let result = tauri::async_runtime::spawn_blocking(move || db.create_backup(7))
         .await.map_err(|e| e.to_string()).and_then(|r| r);
-    match result {
+    Ok(match result {
         Ok(p) => json!({
             "ok": true,
             "filename": p.file_name().and_then(|s| s.to_str()).unwrap_or("backup.db"),
             "path": p.to_string_lossy()
         }),
         Err(e) => json!({ "ok": false, "error": e }),
-    }
+    })
 }
 
 #[tauri::command]

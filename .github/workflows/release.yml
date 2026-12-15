@@ -7,15 +7,15 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Yayınlanacak sürüm etiketi (boş bırakılırsa Cargo.toml sürümü kullanılır, örn: v3.0.0)"
-        required: false
+        description: "Yayınlanacak sürüm etiketi (mevcut etiket, örn. v3.0.0)"
+        required: true
         type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -23,13 +23,20 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
+      sha: ${{ steps.meta.outputs.sha }}
       tag: ${{ steps.meta.outputs.tag }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Sürüm ve etiket doğrulama
         id: meta
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
         shell: bash
         run: |
           CARGO_VER="$(sed -nE 's/^version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' src-tauri/Cargo.toml | head -n 1)"
@@ -38,20 +45,12 @@ jobs:
             exit 1
           fi
 
-          if [ "${{ github.event_name }}" = "push" ]; then
-            TAG="${GITHUB_REF_NAME}"
-            TAG_VER="${TAG#v}"
-            if [ "$TAG_VER" != "$CARGO_VER" ]; then
-              echo "HATA: Git etiketi ($TAG) ile Cargo.toml sürümü (v$CARGO_VER) uyuşmuyor!"
-              exit 1
-            fi
-          else
-            TAG="${{ inputs.tag }}"
-            if [ -z "$TAG" ]; then
-              TAG="v${CARGO_VER}"
-            fi
+          if [[ "$TAG" != "v$CARGO_VER" ]]; then
+            echo "Etiket ve Cargo sürümü uyuşmuyor."
+            exit 1
           fi
-
+          git rev-parse --verify "refs/tags/$TAG^{commit}" | grep -Fx "$(git rev-parse HEAD)"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "version=${CARGO_VER}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "Yayınlanacak sürüm: ${TAG} (Cargo.toml: ${CARGO_VER})"
@@ -61,7 +60,14 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify source revision
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "${{ needs.prepare.outputs.sha }}"
 
       - name: Rust toolchain kur
         uses: dtolnay/rust-toolchain@stable
@@ -116,7 +122,14 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify source revision
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "${{ needs.prepare.outputs.sha }}"
 
       - name: Rust toolchain ve Universal hedefleri kur (arm64 + x86_64)
         uses: dtolnay/rust-toolchain@stable
@@ -211,7 +224,7 @@ jobs:
               -R "${{ github.repository }}" \
               --clobber
           else
-            gh release create "$TAG" \
+            gh release create "$TAG" --verify-tag \
               release-assets/Aurora.exe \
               release-assets/Aurora-universal.dmg \
               release-assets/SHA256SUMS.txt \

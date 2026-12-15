@@ -144,6 +144,16 @@ jobs:
       - name: Tauri CLI v2 kur
         run: cargo install tauri-cli --version "^2" --locked
 
+      - name: Masaüstü arayüzünü Tauri için hazırla
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist-desktop
+          cp -R ui desktop dist-desktop/
+          cp desktop/index.html aurora-logo.png aurora-logo.ico dist-desktop/
+          test -s dist-desktop/index.html
+          test -s dist-desktop/ui/api/tauri-adapter.js
+
       - name: macOS ikonu (icon.icns) oluştur ve Universal .dmg derle
         shell: bash
         run: |

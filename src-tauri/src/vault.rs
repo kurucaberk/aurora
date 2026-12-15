@@ -1,0 +1,328 @@
+use crate::db::Database;
+use crate::models::{normalize_date, normalize_priority, normalize_time, utc_now_iso, Item};
+use crate::paths::{atomic_write_text, AppPaths};
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+fn safe_filename(name: &str, max_len: usize) -> String {
+    let mut out = String::new();
+    let mut prev_space = false;
+    for ch in name.chars() {
+        let invalid = matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || ch.is_control();
+        let c = if invalid || ch.is_whitespace() { ' ' } else { ch };
+        if c == ' ' {
+            if !prev_space && !out.is_empty() {
+                out.push(' ');
+            }
+            prev_space = true;
+        } else {
+            out.push(c);
+            prev_space = false;
+        }
+    }
+    let trimmed = out.trim().trim_matches('.');
+    let truncated: String = trimmed.chars().take(max_len).collect();
+    let final_name = truncated.trim().trim_matches('.');
+    if final_name.is_empty() {
+        "Kayit".to_string()
+    } else {
+        final_name.to_string()
+    }
+}
+
+fn yaml_escape(val: &str) -> String {
+    let s = val
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace(['\r', '\n'], " ");
+    format!("\"{s}\"")
+}
+
+pub fn item_to_markdown(item: &Item) -> String {
+    let tur = if item.item_type == "event" { "etkinlik" } else { "not" };
+    let mut lines = vec![
+        "---".to_string(),
+        format!("id: {}", item.id),
+        format!("tur: {tur}"),
+        format!("baslik: {}", yaml_escape(&item.title)),
+        format!("tarih: {}", item.date),
+        format!("saat: {}", yaml_escape(&item.time)),
+        format!("onem: {}", item.priority),
+        format!("tamamlandi: {}", if item.completed { "true" } else { "false" }),
+    ];
+    if item.tags.is_empty() {
+        lines.push("etiketler: []".to_string());
+    } else {
+        lines.push("etiketler:".to_string());
+        for t in &item.tags {
+            lines.push(format!("  - {}", yaml_escape(t)));
+        }
+    }
+    let updated_at = if item.updated_at.is_empty() {
+        utc_now_iso()
+    } else {
+        item.updated_at.clone()
+    };
+    lines.push(format!("guncellendi: {}", yaml_escape(&updated_at)));
+    lines.push("---".to_string());
+    lines.push(String::new());
+    lines.push(format!("# {}", item.title.trim()));
+    if !item.content.trim().is_empty() && item.content.trim() != item.title.trim() {
+        lines.push(String::new());
+        lines.push(item.content.trim().to_string());
+    }
+    lines.push(String::new());
+    lines.join("\n")
+}
+
+fn find_vault_file_by_id(paths: &AppPaths, item_id: &str) -> Option<PathBuf> {
+    if item_id.is_empty() {
+        return None;
+    }
+    let marker = format!("id: {item_id}");
+    for folder in [&paths.events_dir, &paths.notes_dir] {
+        let Ok(entries) = fs::read_dir(folder) else { continue };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.extension().and_then(|s| s.to_str()) != Some("md") {
+                continue;
+            }
+            if let Ok(text) = fs::read_to_string(&p) {
+                let head: String = text.chars().take(500).collect();
+                if head.contains(&marker) {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn sync_item_to_vault(paths: &AppPaths, item: &Item) -> Option<PathBuf> {
+    let _ = paths.ensure_structure();
+    let old_path = find_vault_file_by_id(paths, &item.id);
+    let target_dir = if item.item_type == "event" {
+        &paths.events_dir
+    } else {
+        &paths.notes_dir
+    };
+    let prefix = if item.date.is_empty() {
+        String::new()
+    } else {
+        format!("{} - ", item.date)
+    };
+    let base_name = safe_filename(&format!("{prefix}{}", item.title), 68);
+    let mut target = target_dir.join(format!("{base_name}.md"));
+
+    if target.exists() && old_path.as_ref() != Some(&target) {
+        if let Ok(text) = fs::read_to_string(&target) {
+            let head: String = text.chars().take(400).collect();
+            if !head.contains(&format!("id: {}", item.id)) {
+                let alnum: String = item.id.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+                let suffix: String = alnum.chars().rev().take(4).collect::<String>().chars().rev().collect();
+                target = target_dir.join(format!("{base_name} ({}).md", if suffix.is_empty() { "2" } else { &suffix }));
+            }
+        }
+    }
+
+    let md = item_to_markdown(item);
+    if atomic_write_text(&target, &md).is_ok() {
+        if let Some(old) = old_path {
+            if old != target && old.exists() {
+                let _ = fs::remove_file(old);
+            }
+        }
+        Some(target)
+    } else {
+        None
+    }
+}
+
+pub fn remove_item_from_vault(paths: &AppPaths, item_id: &str) {
+    if let Some(p) = find_vault_file_by_id(paths, item_id) {
+        let _ = fs::remove_file(p);
+    }
+}
+
+struct ParsedMd {
+    id: String,
+    item_type: String,
+    title: String,
+    content: String,
+    date: String,
+    time: String,
+    tags: Vec<String>,
+    priority: i32,
+    completed: bool,
+    mtime_secs: f64,
+}
+
+fn parse_markdown_file(md_path: &Path, default_type: &str) -> Option<ParsedMd> {
+    let raw = fs::read_to_string(md_path).ok()?;
+    let mtime_secs = fs::metadata(md_path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
+
+    let mut meta: HashMap<String, String> = HashMap::new();
+    let mut tags: Vec<String> = Vec::new();
+    let mut body = raw.as_str();
+
+    if let Some(rest) = raw.strip_prefix("---") {
+        if let Some(end_idx) = rest.find("---") {
+            let fm = &rest[..end_idx];
+            body = rest[end_idx + 3..].trim();
+            let mut in_tags = false;
+            for line in fm.lines() {
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                if in_tags && trimmed.starts_with("- ") {
+                    let t = trimmed[2..].trim().trim_matches('"').trim_matches('\'');
+                    if !t.is_empty() {
+                        tags.push(t.to_string());
+                    }
+                    continue;
+                }
+                if let Some((k, v)) = line.split_once(':') {
+                    let kl = k.trim().to_lowercase();
+                    let vl = v.trim();
+                    in_tags = kl == "etiketler" && vl.is_empty();
+                    if !in_tags && vl != "[]" {
+                        meta.insert(kl, vl.trim_matches('"').trim_matches('\'').to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    let body_lines: Vec<&str> = body.lines().collect();
+    let (heading_title, body_text) = if let Some(first) = body_lines.first() {
+        if let Some(h) = first.strip_prefix("# ") {
+            (h.trim().to_string(), body_lines[1..].join("\n").trim().to_string())
+        } else {
+            (String::new(), body.trim().to_string())
+        }
+    } else {
+        (String::new(), String::new())
+    };
+
+    let stem = md_path.file_stem().and_then(|s| s.to_str()).unwrap_or("Kayit").to_string();
+    let title = meta
+        .get("baslik")
+        .filter(|s| !s.is_empty())
+        .cloned()
+        .or_else(|| if heading_title.is_empty() { None } else { Some(heading_title) })
+        .unwrap_or(stem);
+
+    let tur = meta.get("tur").map(|s| s.to_lowercase()).unwrap_or_default();
+    let item_type = match tur.as_str() {
+        "etkinlik" | "event" => "event".to_string(),
+        "not" | "note" => "note".to_string(),
+        _ => default_type.to_string(),
+    };
+    let done_str = meta.get("tamamlandi").map(|s| s.to_lowercase()).unwrap_or_default();
+    let completed = matches!(done_str.as_str(), "true" | "1" | "evet" | "yes");
+    let priority = normalize_priority(meta.get("onem").and_then(|s| s.parse::<i64>().ok()).unwrap_or(0));
+
+    Some(ParsedMd {
+        id: meta.get("id").cloned().unwrap_or_default(),
+        item_type,
+        title,
+        content: body_text,
+        date: normalize_date(meta.get("tarih").map(|s| s.as_str()).unwrap_or("")),
+        time: normalize_time(meta.get("saat").map(|s| s.as_str()).unwrap_or("")),
+        tags,
+        priority,
+        completed,
+        mtime_secs,
+    })
+}
+
+fn iso_to_epoch(iso: &str) -> f64 {
+    chrono::DateTime::parse_from_rfc3339(iso)
+        .map(|dt| dt.timestamp() as f64)
+        .unwrap_or(0.0)
+}
+
+pub fn sync_vault_with_db(paths: &AppPaths, db: &Database) -> Value {
+    let _ = paths.ensure_structure();
+    let db_items: HashMap<String, Item> = db.list_items().into_iter().map(|i| (i.id.clone(), i)).collect();
+    let mut seen_ids: HashSet<String> = HashSet::new();
+    let mut exported = 0usize;
+    let mut imported = 0usize;
+    let mut updated_from_md = 0usize;
+
+    for (folder, default_type) in [(&paths.events_dir, "event"), (&paths.notes_dir, "note")] {
+        let Ok(entries) = fs::read_dir(folder) else { continue };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.extension().and_then(|s| s.to_str()) != Some("md") {
+                continue;
+            }
+            let Some(parsed) = parse_markdown_file(&p, default_type) else {
+                continue;
+            };
+            if !parsed.id.is_empty() {
+                if let Some(db_it) = db_items.get(&parsed.id) {
+                    seen_ids.insert(parsed.id.clone());
+                    let db_ts = iso_to_epoch(&db_it.updated_at);
+                    if parsed.mtime_secs > db_ts + 3.0 {
+                        let patch = json!({
+                            "type": parsed.item_type,
+                            "title": parsed.title,
+                            "content": parsed.content,
+                            "date": parsed.date,
+                            "time": parsed.time,
+                            "tags": parsed.tags,
+                            "priority": parsed.priority,
+                            "completed": parsed.completed
+                        });
+                        if db.update_item(&parsed.id, &patch).is_ok() {
+                            updated_from_md += 1;
+                        }
+                    }
+                    continue;
+                }
+            }
+            if parsed.id.is_empty() {
+                let raw = json!({
+                    "type": parsed.item_type,
+                    "title": parsed.title,
+                    "content": parsed.content,
+                    "date": parsed.date,
+                    "time": parsed.time,
+                    "tags": parsed.tags,
+                    "priority": parsed.priority,
+                    "completed": parsed.completed,
+                    "source": "vault"
+                });
+                if let Ok(new_it) = db.upsert_item(&raw, None) {
+                    seen_ids.insert(new_it.id.clone());
+                    let _ = atomic_write_text(&p, &item_to_markdown(&new_it));
+                    imported += 1;
+                }
+            }
+        }
+    }
+
+    for (id, item) in &db_items {
+        if !seen_ids.contains(id) && sync_item_to_vault(paths, item).is_some() {
+            exported += 1;
+        }
+    }
+
+    json!({
+        "ok": true,
+        "exported": exported,
+        "imported": imported,
+        "updatedFromVault": updated_from_md,
+        "vaultDir": paths.vault_dir.to_string_lossy()
+    })
+}

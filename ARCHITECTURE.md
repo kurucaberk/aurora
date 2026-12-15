@@ -1,130 +1,141 @@
-# Aurora — Sistem Mimarisi (v2.4.0)
+# Aurora v3.0 — Teknik Mimari Dokümanı
 
-**Aurora**, yerel öncelikli (*local-first*) çalışan, Obsidian uyumlu Markdown kasasına (`AuroraKasa/`) sahip, Windows için yerelleştirilmiş çerçevesiz masaüstü (`.exe`) ve web tabanlı kişisel planlama uygulamasıdır.
-
----
-
-## 1. Genel Mimari ve Çalışma Modları
-
-Aurora tek bir kod tabanıyla iki modda çalışır:
-
-1. **Masaüstü Modu (`desktop_app.py` / `Aurora.exe`):**
-   - Arka planda yerel `ThreadingHTTPServer` sunucusunu boş bir portta (varsayılan `127.0.0.1:8000`) başlatır.
-   - Arayüzü Windows **Edge WebView2** (`pywebview`, `frameless=True`) penceresinde açar.
-   - Oturuma özel rastgele bir `DESKTOP_TOKEN` üretilir; yalnızca bu token/çerez (`aurora_desktop`) ile gelen isteklere `desktop.css` ve `desktop.js` enjekte edilir. Böylece `Aurora.exe` arka planda açıkken tarayıcıdan `http://127.0.0.1:8000` açıldığında saf web arayüzü yüklenir.
-2. **Web Modu (`python server.py`):**
-   - Masaüstü köprüsü olmadan doğrudan tarayıcı üzerinden `http://localhost:8000` adresinde çalışır.
-
-### Katmanlı Yapı
-
-* **Sunum Katmanı (Frontend — Vanilla HTML/CSS/JS):** Harici JS framework veya bundler olmadan hızlı açılış ve düşük bellek kullanımı sağlar (`index.html`, `style.css`, `app.js`, `ai.js`, `holidays.js`, `picker.js`, `seasonal.css`, `seasonal.js`).
-* **Masaüstü Köprü Katmanı (`desktop.js`, `desktop.css` ↔ `window.pywebview.api`):** Özel başlık çubuğu, alt durum çubuğu, Odak Stüdyosu (Pomodoro + WebAudio ortam sesleri + Zen), Akıllı Çekmece, Akıllı Pano şeridi ve GitHub güncelleyici arayüzü.
-* **Yerel Sunucu ve İş Mantığı (`server.py`):** REST API, SQLite veri katmanı, NVIDIA NIM AI vekili (*proxy*), iki yönlü Obsidian Markdown eşitleyici ve Akıllı Çekmece sınıflandırıcısı.
-* **Windows Native Katmanı (`desktop_app.py`):** 64-bit Win32 API (`ctypes`), DWM Windows 11 görsel uyumu, sistem tepsisi (`pystray`), global kısayollar, otomatik bellek yönetimi ve SHA-256 doğrulamalı güncelleyici.
+Aurora v3.0; sıfır frontend framework'ü (**vanilla HTML/CSS/JS**), tak-çıkar bir istemci API katmanı (`AuroraApi`), sunucusuz bir statik web demosu (`site/`) ve yerel **Rust + Tauri 2** masaüstü çekirdeği (`src-tauri/`) üzerine kuruludur.
 
 ---
 
-## 2. Dizin ve Dosya Haritası
+## 1. Dizin Mimarisi
 
 ```text
 aurora/
-├── desktop_app.py      # PyWebView masaüstü kabuğu, Win32 pencere/kısayol/tepsi/güncelleyici
-├── server.py           # Yerel HTTP sunucusu, REST API, SQLite, AI proxy, AuroraKasa motoru
-├── index.html          # Uygulama iskeleti ve görünümler (Ana Sayfa, Takvim, Notlar, Tatil, Görsel AI, Ayarlar)
-├── app.js              # DataStore, Router, ViewScheduler, Türkçe tarih/saat ayrıştırıcı, Vision & Komut Paleti
-├── ai.js               # Günlük AI önerileri ve AI plan oluşturma istemcisi
-├── holidays.js         # Resmi tatil ve köprü izin hesaplama motoru
-├── picker.js           # Özel pastel tarih/saat seçici
-├── desktop.js          # Masaüstü başlık/durum çubuğu, Odak Stüdyosu, Akıllı Çekmece, GitHub güncelleyici UI
-├── desktop.css         # Masaüstü kabuğu, çekmece, Zen ve uyku modu stilleri
-├── seasonal.js         # Kuzey ışıkları, kış/yılbaşı atmosferi ve AI sohbet maskotu
-├── seasonal.css        # Mevsimsel efekt ve maskot stilleri
-├── style.css           # Temel açık/koyu tema tasarım sistemi
-├── aurora-logo.png     # Uygulama içi logo ve web favicon
-├── aurora-logo.ico     # Windows .exe, görev çubuğu, Alt+Tab ve sistem tepsisi simgesi
-├── build_exe.bat       # İzole .venv_build ile tek dosya (PyInstaller --onefile) derleyici
-├── LICENSE             # MIT Lisansı
-└── .gitignore          # Kişisel verileri, gizli anahtarları ve derleme çıktılarını hariç tutar
+├── ui/                             # Ortak arayüz (Web Demo & Desktop paylaşır)
+│   ├── index.html                  # Ortak görünüm iskeleti
+│   ├── api/
+│   │   ├── client.js               # Tek AuroraApi cephesi + iç olay verici (events)
+│   │   └── tauri-adapter.js        # 65 Tauri invoke komutu + 9 backend olayı
+│   ├── css/
+│   │   ├── base.css                # Tema değişkenleri, sıfırlama, kenar çubuğu, ana sayfa
+│   │   ├── views.css               # Aylık takvim, notlar, ayarlar
+│   │   ├── overlays.css            # Tatiller, tarih/saat seçici, AI kartları, Vision
+│   │   ├── responsive.css          # Komut paleti, mobil/tablet düzeni, perf-lite
+│   │   ├── seasonal.css            # Sürekli kuzey ışıkları, kış atmosferi, sohbet maskotu
+│   │   ├── components.css          # Öncelik rozetleri, ambient şerit, sabit model, toggle'lar
+│   │   ├── timeline.css            # 24 saatlik Günlük Akış, çakışma şeridi, çoklu saat seçimi
+│   │   └── ai-hub.css              # Birleşik Aurora AI Hub ve kişiselleştirme çekmecesi
+│   └── js/
+│       ├── utils.js                # DateUtils, TextUtils, DateTimeParser, Toast, VoiceInput
+│       ├── store.js                # Reaktif DataStore (yalnızca AuroraApi ile konuşur)
+│       ├── router.js               # Router, ThemeManager, PerfManager, ViewScheduler, Clock, CmdPalette
+│       ├── ai.js                   # AIEngine (Günlük öneri, AI ile Planla, alışkanlık senkronu)
+│       ├── holidays.js             # 2026–2035 Türkiye resmi/dini tatil & köprü izin motoru
+│       ├── picker.js               # Kütüphanesiz pastel tarih & 24 saat seçici
+│       ├── seasonal.js             # Kuzey ışıkları, kar canvas'ı ve çam çelengi
+│       ├── chat-widget.js          # Yüzen AI sohbet maskotu
+│       ├── bootstrap.js            # DOMContentLoaded başlatıcısı ve DataStore abonelikleri
+│       └── views/
+│           ├── home.js             # HomeView + DailyAiActionEnhancer
+│           ├── notes.js            # NotesView (arama, çoklu filtre, sıralama, tarihi geçmişler)
+│           ├── calendar.js         # Aylık takvim, gün detayı, form ve akıllı kontroller
+│           ├── calendar-timeline.js# 24 saatlik Günlük Akış, sürükle-bırak saatleme, sınav haftası
+│           ├── settings.js         # SettingsView + AiSettingsEnhancer (sabit kopyalanabilir model)
+│           ├── vision.js           # 5 görselli Vision AI yükleme kuyruğu ve düzenleme
+│           └── ai-hub.js           # AuroraAiHub, AiProfileManager, AmbientAiManager
+├── desktop/                        # Yalnızca masaüstüne özel kabuk (Web Demo'ya girmez)
+│   ├── index.html                  # Tauri giriş noktası (build.rs tarafından dist-desktop'a kopyalanır)
+│   ├── shell.css / focus.css / drawer.css
+│   ├── core.js                     # Paylaşılan masaüstü bağlamı (__AURORA_DESKTOP_CTX__), platform tespiti
+│   ├── focus.js                    # Pomodoro, çevrimdışı WebAudio ortam sesleri, Zen Modu
+│   ├── drawer.js                   # Akıllı Çekmece (link/görsel/metin, Karalama Defteri, sabitlenmiş dosyalar)
+│   └── shell.js                    # Başlık çubuğu, alt durum çubuğu, güncelleyici, kısayollar, macOS izin akışı
+├── site/                           # GitHub Pages için sunucusuz tanıtım + demo
+│   ├── index.html / landing.css / landing.js
+│   ├── demo.html                   # ui/ katmanını demo-adapter ile açan statik giriş
+│   ├── demo-data.js                # Bugüne göre dinamik üretilen örnek veri seti
+│   ├── demo-adapter.js             # localStorage + hazır Türkçe AI yanıtlı AuroraApi adaptörü
+│   └── demo-ui.css / demo-ui.js    # Demo üst şeridi ve API anahtarsız Ayarlar bilgisi
+└── src-tauri/                      # Rust + Tauri 2 masaüstü çekirdeği
+    ├── Cargo.toml                  # Bağımlılıklar (tauri 2, rusqlite bundled+backup, reqwest, keyring)
+    ├── build.rs                    # ui/ + desktop/ -> dist-desktop/ aşamalama betiği
+    ├── tauri.conf.json             # Windows taşınabilir yapılandırması (decorations: false, bundle: false)
+    ├── tauri.macos.conf.json       # macOS overlay başlık çubuğu + Universal .dmg paketi
+    ├── capabilities/default.json   # Tauri 2 izin tanımı
+    └── src/
+        ├── main.rs / lib.rs        # Tauri Builder, aurora-vault protokolü, tepsi/menü çubuğu, kısayollar
+        ├── commands.rs             # 65 #[tauri::command] IPC uç noktası
+        ├── models.rs               # Serde camelCase veri modelleri ve Türkçe yardımcılar
+        ├── paths.rs                # AuroraKasa yol çözümleyici (Win: exe yanı, macOS: ~/Documents)
+        ├── db.rs                   # SQLite WAL veritabanı, CRUD, sohbet geçmişi, JSON/ICS, yedekleme
+        ├── vault.rs                # Obsidian uyumlu çift yönlü Markdown YAML eşitleme
+        ├── drawer.rs               # Çekmece deposu, görsel doğrulama ve Markdown indeks ihracı
+        ├── schedule.rs             # Çakışma/tekrar analizi, sınav haftası, 15 dk nefes paylı auto-slot
+        ├── ai.rs                   # Hız sınırlı NVIDIA NIM istemcisi + yerel fallback
+        ├── secrets.rs              # OS keyring + eski Windows DPAPI anahtar göçü
+        ├── updater.rs              # GitHub Releases denetimi, SHA256SUMS.txt doğrulama, atomik değişim
+        └── platform/
+            ├── mod.rs              # Ortak pano/PNG yardımcıları ve platform yönlendirmesi
+            ├── windows.rs          # Win32 DPAPI, DWM koyu mod, şeffaflık, 8 kenar boyutlandırma, Win+V, GDI
+            └── macos.rs            # Native tema, LaunchAgents, CGPreflightScreenCaptureAccess, screencapture
 ```
 
 ---
 
-## 3. Veri Depolama ve Güvenlik (`AuroraKasa/`)
+## 2. `AuroraApi` Adaptör Mimarisi
 
-Tüm kişisel veriler ve gizli anahtarlar kaynak koddan tamamen ayrı olarak, çalışma dizininin (veya `Aurora.exe`'nin) yanındaki **`AuroraKasa/`** klasöründe saklanır. Bu klasör `.gitignore` ile sürüm kontrolünden tamamen dışlanmıştır.
+`ui/js/` ve `desktop/` altındaki hiçbir modül doğrudan `fetch`, `window.__TAURI__` veya `window.__AURORA_PRELOAD__` çağırmaz; tüm veri ve sistem erişimi `ui/api/client.js` üzerinden akar:
 
-```text
-AuroraKasa/
-├── BeniOku.md                 # Kasa kullanım rehberi
-├── Etkinlikler/               # Takvim etkinlikleri (YAML frontmatter + Markdown .md)
-├── Notlar/                    # Not kayıtları (.md)
-├── Cekmece/
-│   ├── Linkler.md             # Tarih gruplu link arşivi
-│   ├── Metinler.md            # Tarih gruplu metin arşivi
-│   ├── Gorseller.md           # Görsel arşivi (![[Gorseller/...]] Obsidian bağlantılı)
-│   └── Gorseller/             # Yapıştırılan/eklenen ham görseller
-├── Karalama.md                # Kalıcı hızlı karalama defteri
-├── Yedekler/                  # Otomatik günlük SQLite yedekleri (son 7 gün)
-└── .aurora/
-    ├── planner.db             # SQLite veritabanı (WAL modu; settings, items, habit_profile, ai_cache)
-    ├── secrets.json           # NVIDIA API anahtarı (SQLite'tan ve dışa aktarımlardan izole)
-    ├── drawer.json            # Akıllı Çekmece üstveri ve arama indeksi
-    ├── desktop_config.json    # Pencere boyutu, opaklık, kısayol tercihleri, odak istatistikleri, GitHub repo
-    └── .aurora_desktop.port   # Tek örnek (single-instance) uyandırma port kilidi
+| Çalışma Ortamı | Aktif Backend Adaptörü | Aktif Masaüstü Köprüsü | Kalıcılık |
+|---|---|---|---|
+| **Tauri 2 Masaüstü (Win/macOS)** | `ui/api/tauri-adapter.js` (`invoke`) | `ui/api/tauri-adapter.js` (`invoke` + `listen`) | SQLite WAL + `AuroraKasa/` + OS `keyring` |
+| **Web Demo (GitHub Pages)** | `site/demo-adapter.js` | No-op (yüklenmez) | Tarayıcı `localStorage` (`auroraDemoState_v3`) |
+
+---
+
+## 3. Veri Sözleşmeleri (v2.x ile Geriye Dönük %100 Uyumlu)
+
+### Klasör Yapısı (`AuroraKasa`)
+* `Etkinlikler/*.md` — Tarihli etkinlikler (YAML frontmatter)
+* `Notlar/*.md` — Not kayıtları (YAML frontmatter)
+* `Cekmece/{Linkler.md, Metinler.md, Gorseller.md, Gorseller/*}` — Akıllı Çekmece arşivi
+* `Karalama.md` — Hızlı karalama defteri
+* `Yedekler/aurora-db-*.db` — Otomatik günlük sıcak SQLite yedekleri (en fazla 7 kopya)
+* `.aurora/{planner.db, drawer.json, desktop_config.json, secrets.json}` — İç yapılandırma ve meta dosyaları
+
+### SQLite Şeması (`planner.db`, WAL Modu)
+1. `settings (key PRIMARY KEY, value)`
+2. `items (id PRIMARY KEY, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, duration_min)`
+3. `chat_sessions (id PRIMARY KEY, title, created_at, updated_at)`
+4. `chat_messages (id PRIMARY KEY, session_id, role, content, actions_json, images_count, created_at)`
+5. `habit_profile (key PRIMARY KEY, value)`
+6. `ai_cache (cache_date PRIMARY KEY, payload)`
+
+### Markdown Frontmatter Biçimi
+```yaml
+---
+id: item_1734220000000
+tur: etkinlik
+baslik: "Proje Sunumu"
+tarih: 2026-12-18
+saat: "14:00"
+onem: 3
+tamamlandi: false
+etiketler:
+  - "proje"
+guncellendi: "2026-12-15T18:00:00.000Z"
+---
 ```
 
-### Güvenlik ve Gizlilik İlkeleri
-* **Gizli Anahtar İzolasyonu:** `nvidiaApiKey` hiçbir zaman SQLite veritabanına veya standart JSON yedeğine (`/api/export`) yazılmaz; yalnızca `AuroraKasa/.aurora/secrets.json` (veya ortam değişkeni `NVIDIA_API_KEY`) üzerinden okunur.
-* **Eski Veri Göçü:** Önceki sürümlerden kök dizinde kalan `planner.db`, `desktop_config.json` veya veritabanı içindeki API anahtarları açılışta otomatik olarak `AuroraKasa/.aurora/` altına taşınır.
-* **İki Yönlü Obsidian Eşitleme (`sync_vault_with_db`):** Uygulama içinde yapılan ekleme/güncelleme işlemleri anlık olarak `.md` dosyalarına yansıtılır. Obsidian veya başka bir editörde yapılan değişiklikler açılışta veya **Kasayı Eşitle** ile güvenli biçimde SQLite'a geri alınır.
-* **Dosya Erişim Koruması:** HTTP sunucusu `.py`, `.db`, `.env` ve nokta ile başlayan gizli yollara doğrudan dış erişimi (`403`) engeller; yerel görsel servisi path-traversal korumalıdır.
+---
+
+## 4. Güvenlik ve Gizlilik Modeli
+
+* **Yerel HTTP Sunucusu Yok:** Tauri 2 masaüstü uygulaması hiçbir TCP portu açmaz; ön yüz ile Rust çekirdeği yalnızca Tauri IPC (`invoke`) ve özel `aurora-vault` URI protokolü üzerinden haberleşir.
+* **API Anahtarı Saklama (`keyring`):** NVIDIA NIM anahtarı Windows Credential Manager / macOS Keychain içinde tutulur; eski v2.x `dpapi:<base64>` anahtarları ilk açılışta otomatik taşınıp `secrets.json` içinden silinir. Web Demo hiçbir API anahtarı almaz.
+* **CSP Politikası:** Harici kaynak olarak yalnızca Google Fonts (`fonts.googleapis.com` / `fonts.gstatic.com`) izinlidir; tüm veriler yerel IPC üzerinden işlenir.
+* **Güncelleme Doğrulaması:** Yalnızca `https://github.com` ve `*.githubusercontent.com` kaynakları kabul edilir; indirilen ikili dosya `SHA256SUMS.txt` ile doğrulanmadan uygulanmaz.
 
 ---
 
-## 4. REST API Uç Noktaları (`server.py`)
+## 5. CI/CD İş Akışları (`.github/workflows/`)
 
-| Metod | Uç Nokta | İşlev |
-| :--- | :--- | :--- |
-| `GET` | `/api/state` | Kullanıcı ayarları, tüm kayıtlar, alışkanlık profili ve günlük AI önbelleği |
-| `POST` | `/api/items` | Yeni etkinlik/not oluşturma + `AuroraKasa/` `.md` aynalama |
-| `PUT` | `/api/items/<id>` | Kayıt güncelleme (tamamlama, tarih, öncelik vb.) |
-| `DELETE` | `/api/items/<id>` | Kayıt silme |
-| `PUT` | `/api/settings` | Profil/tema ayarları (`nvidiaApiKey` yalnızca `secrets.json`'a yazılır) |
-| `PUT` | `/api/habit-profile` | Alışkanlık profili güncelleme |
-| `GET` | `/api/drawer` | Akıllı Çekmece kayıtlarını (`Link`, `Görsel`, `Metin`) listeleme |
-| `POST` | `/api/drawer` | Otomatik sınıflandırmalı çekmece kaydı ekleme (URL platform + başlık çekme, görsel dosya kaydı, anahtar kelime çıkarımı) |
-| `PUT` / `DELETE` | `/api/drawer/<id>` | Çekmece kaydı düzenleme veya silme (ilişkili görsel dosyasıyla birlikte) |
-| `GET` | `/api/vault/image/<dosya>` | `AuroraKasa/Cekmece/Gorseller/` içindeki görselleri sunma |
-| `POST` | `/api/vault/sync` | SQLite ↔ `AuroraKasa/` iki yönlü Markdown eşitleme |
-| `GET` / `POST` | `/api/export`, `/api/import`, `/api/export/ics` | JSON yedek alma/geri yükleme ve RFC 5545 `.ics` takvim dışa aktarımı |
-| `GET` / `POST` | `/api/ai/daily`, `/api/ai/plan`, `/api/ai/chat`, `/api/ai/vision`, `/api/ai/parse-quick`, `/api/ai/test` | NVIDIA NIM (`nvidia/nemotron-3.5-super-vl-120b-a12b`) entegrasyonu; anahtar yoksa yerel yedek (*fallback*) moduna düşer |
-| `GET` / `POST` | `/api/desktop/wakeup` | Tek örnek koruması: ikinci kez açılan `Aurora.exe`'nin mevcut pencereyi öne getirmesi |
-
----
-
-## 5. Masaüstü Native Özellikleri (`desktop_app.py` & `desktop.js`)
-
-* **Win32 Pencere Motoru:** Çerçevesiz pencerede 8 yönlü kenar/köşe boyutlandırma, görev çubuğunu kapatmayan *Work-Area* tam ekran, tam ekrandan aşağı sürükleyerek orantılı küçültme, **Aero Snap** (üst/sol/sağ kenar yapışma) ve pencere şeffaflığı (*Ghost Mode*, `%65–%100`).
-* **Akıllı Çekmece (`Link` / `Görsel` / `Metin`):** `Ctrl+V`, sürükle-bırak veya Win32 `SendInput` ile açılan **Windows Pano Geçmişi (`Win+V`)** üzerinden gelen içerikleri otomatik sınıflandırır, tarihe göre gruplar ve Türkçe karakter duyarsız anahtar kelime araması sunar.
-* **Odak Stüdyosu:** Görev bağlanabilen Pomodoro sayacı, harici ses dosyası gerektirmeyen 4 çevrimdışı WebAudio ortam sesi (*Yağmur, Rüzgar, Kafe, Nabız*) ve tam ekran **Zen Odak Perdesi**.
-* **Global Kısayollar:** `Ctrl+Alt+A` (Göster/Gizle), `Ctrl+Alt+N` (Hızlı Plan), `Ctrl+Alt+D` (Akıllı Çekmece), `Ctrl+Alt+S` (Ekran Tara → Görsel AI).
-* **Temiz Kapanış ve Tek Örnek:** Üstteki `✕` pencereyi sistem tepsisine indirir; `Alt+F4` tüm arka plan iş parçacıklarını, tepsi ikonunu ve HTTP sunucusunu kilitlenmeden kapatıp SQLite `WAL checkpoint` alarak çıkar.
-
----
-
-## 6. Performans ve Kaynak Optimizasyonu
-
-* **Arka Plan Uyku Modu (`html.desktop-sleeping`):** Pencere odak kaybettiğinde, simge durumuna indiğinde veya tepsiye gizlendiğinde CSS animasyonları, kar yağışı `requestAnimationFrame` döngüsü (masaüstünde 24 FPS) ve saat DOM güncellemeleri duraklatılır.
-* **Otomatik Bellek Koruyucu:** Arka plan iş parçacığı bellek kullanımı `180 MB` eşiğine çıktığında, 15 dakikalık periyotlarda veya pencere küçültüldüğünde Win32 `SetProcessWorkingSetSize` + SQLite `PRAGMA wal_checkpoint(PASSIVE)` ile kullanılmayan belleği sessizce işletim sistemine iade eder.
-* **O(1) Akıllı Pano Takibi:** Panoyu sürekli okumak yerine yalnızca Win32 `GetClipboardSequenceNumber` değiştiğinde metni inceler.
-* **Tembel Görünüm Çizimi (`ViewScheduler`):** Yalnızca aktif sekme DOM üzerinde güncellenir; diğer sekmeler kirli (*dirty*) işaretlenip geçildiğinde çizilir.
-
----
-
-## 7. Derleme ve GitHub Otomatik Güncelleme (SHA-256)
-
-* **Paketleme (`build_exe.bat`):** `.venv_build` izole ortamında PyInstaller (`--onefile --noconsole`) ile Python'dan bağımsız tek dosya `dist\Aurora.exe` üretir; tüm statik dosyalar ve `aurora-logo.ico` paket içine gömülür.
-* **Güncelleme Akışı (`check_for_updates` → `apply_update`):**
-  1. GitHub API (`releases/latest`) üzerinden en son sürüm etiketi (`tag_name`) mevcut `APP_VERSION` (`2.4.0`) ile semantik olarak karşılaştırılır.
-  2. İndirilen `.exe` (veya `.zip` içindeki `.exe`) dosyasının `MZ` başlığı ve Release'de `SHA256SUMS.txt` / açıklama özeti varsa **SHA-256 bütünlüğü** doğrulanır; uyuşmazlıkta işlem iptal edilir.
-  3. Geçici bir arka plan `.bat` betiği mevcut sürecin kapanmasını bekler, eski `.exe`'yi yedekleyerek yenisiyle değiştirir ve güncel `Aurora.exe`'yi otomatik başlatır.
+* **`pages.yml`:** `main` dalında `site/**` veya `ui/**` değiştiğinde `_site/` klasörünü (`desktop/` ve `src-tauri/` hariç) derleyip GitHub Pages'e yayınlar.
+* **`release.yml`:** Yalnızca `v*` sürüm etiketlerinde (`git tag v3.0.0 && git push origin v3.0.0`) tetiklenir. Etiket ile `src-tauri/Cargo.toml` sürümünü doğrular; paralel olarak Windows (`Aurora.exe` — kurulumsuz taşınabilir, setup exe yok) ve macOS (`Aurora-universal.dmg` — arm64 + x86_64) derler, tek bir `SHA256SUMS.txt` üretir ve GitHub Release olarak yayınlar.

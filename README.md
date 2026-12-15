@@ -1,43 +1,85 @@
-<p align="center">
-  <img src="aurora-logo.png" alt="Aurora Logo" width="96" />
-</p>
+# Aurora — Kişisel Planlama, Takvim ve Yerel AI (v3.0)
 
-<h1 align="center">Aurora</h1>
+Aurora; **24 saatlik Günlük Akış**, Türkçe doğal dil girişli not/etkinlik yönetimi, Türkiye resmi tatil ve köprü izin motoru, **Obsidian uyumlu `AuroraKasa`** ve isteğe bağlı **NVIDIA NIM** yapay zekâ asistanını tek bir sakin masaüstü uygulamasında birleştirir.
 
-<p align="center">
-  <strong>An AI-powered, local-first, Obsidian-compatible personal planner for Windows and Web.</strong>
-</p>
+v3.0 itibarıyla masaüstü çekirdeği **Rust + Tauri 2** üzerine taşınmış, Web sürümü ise tamamen sunucusuz bir **tanıtım + etkileşimli demo** olarak ayrılmıştır.
 
-<p align="center">
-  <img src="https://img.shields.io/badge/version-v2.4.0-8E84D8?style=flat-square" alt="Version" />
-  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Web-2DD4BF?style=flat-square" alt="Platform" />
-  <img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" />
-</p>
+## Canlı Web Demo & İndirme
 
----
+* **Canlı Demo (Sunucusuz):** [GitHub Pages — Aurora Demo](https://kurucaberk.github.io/aurora/)
+  * Tarayıcı içi `localStorage` ile anında çalışır; harici sunucu ve API anahtarı gerektirmez.
+* **Windows (64-bit):** [GitHub Releases](https://github.com/kurucaberk/aurora/releases/latest) üzerinden **`Aurora.exe`** dosyasını indirip doğrudan çalıştırın (kurulum gerekmez).
+* **macOS (Apple Silicon & Intel Universal):** [GitHub Releases](https://github.com/kurucaberk/aurora/releases/latest) üzerinden **`Aurora-universal.dmg`** dosyasını açıp Aurora'yı Uygulamalar klasörüne sürükleyin.
+* Tüm sürümler **`SHA256SUMS.txt`** doğrulama özetiyle yayınlanır. Windows'ta v2.7.5'ten v3.0'a uygulama içi otomatik güncelleme desteklenir.
 
-## ✨ Key Features
+## Öne Çıkan Özellikler
 
-* **Local & Obsidian-Compatible Vault (`AuroraKasa/`):** Events, notes, drawer archives, and scratchpad notes are stored as plain Markdown (`.md`) files—open the folder directly in Obsidian with two-way sync.
-* **Smart Drawer (`Link` • `Image` • `Text`):** Paste via `Ctrl+V`, drag-and-drop, or Windows Clipboard History (`Win+V`). Content is automatically categorized, grouped by date, and searchable by keywords or `#tags`.
-* **AI & Vision Assistant:** Natural-language date/time parsing, daily suggestions, chat assistant, and Vision AI to turn tickets or schedules into calendar events *(works offline in fallback mode without an API key)*.
-* **Focus Studio:** Task-linked Pomodoro timer, 4 offline procedural WebAudio ambient sounds *(Rain, Wind, Cafe, Pulse)*, and a fullscreen **Zen Focus** overlay.
-* **Native Windows Experience:** Frameless window with 8-way edge resize, drag-down unmaximize, **Aero Snap**, window opacity *(Ghost Mode)*, Mini Mode, system tray, and automatic background sleep/memory optimization.
-* **Secure Auto-Updater:** Checks GitHub Releases for new versions and verifies downloads with **SHA-256** integrity checks before updating.
+* **Takvim & 24 Saatlik Günlük Akış:** Aylık görünüm ile saatlik zaman çizelgesi arasında anında geçiş; blokları sürükleyerek 15 dk adımlarla yeniden saatleme, `Shift+Tıkla`/sürükle ile çoklu saat seçimi, çakışma tespiti, 15 dk nefes paylı **Uygun Saate Yerleştir** ve tek tıkla **Çakışmaları Çöz**.
+* **Türkçe Doğal Dil Planlayıcı:** *"Haftaya perşembe 14:30 proje teslimi"* gibi cümlelerden tarih, saat ve öncelik otomatik ayrıştırılır.
+* **Türkiye Resmi Tatil & Köprü İzin Motoru:** 2026–2035 resmi ve dini bayramlarını hesaplar; öğrencilerin sınav haftalarını, çalışanların sabit/vardiyalı izin günlerini gözetir.
+* **Birleşik Aurora AI & Görsel Analiz:** Kendi ücretsiz [build.nvidia.com](https://build.nvidia.com) API anahtarınızla (yerel OS keyring kasasında saklanır) kalıcı sohbet oturumları, 5 görsele kadar bilet/ders programı tarama, not düzenleme ve kişiselleştirme.
+* **Obsidian Uyumlu `AuroraKasa`:** Tüm kayıtlar hem **SQLite (WAL)** veritabanında hem de YAML frontmatter'lı Markdown (`.md`) dosyaları olarak tutulur; `.ics` (RFC 5545) ve JSON içe/dışa aktarma dahildir.
+* **Masaüstü Verimlilik Araçları:** Pomodoro + çevrimdışı ortam sesleri + Zen Modu, **Akıllı Çekmece** (link/görsel/metin arşivi + Karalama Defteri + sabitlenmiş dosya/klasörler), akıllı pano algılayıcı ve sistem tepsisi / macOS menü çubuğu.
 
----
+## Kısayollar
 
-## 🚀 Installation & Usage
+| İşlev | Windows | macOS |
+|---|---|---|
+| Hızlı Arama & Komut Paleti | `Ctrl + K` | `⌘ + K` |
+| Sekmeler Arası Geçiş | `Alt + 1..6` | `⌥ + 1..6` |
+| Açık / Koyu Tema | `Alt + T` | `⌥ + T` |
+| Aurora Göster / Gizle (Global) | `Ctrl + Alt + A` | `⌘ + ⌥ + A` |
+| Anında Hızlı Plan (Global) | `Ctrl + Alt + N` | `⌘ + ⌥ + N` |
+| Akıllı Çekmeceyi Aç (Global) | `Ctrl + Alt + D` | `⌘ + ⌥ + D` |
+| Ekranı Tara → Görsel AI (Global) | `Ctrl + Alt + S` | `⌘ + ⌥ + S` |
 
-### 1. Standalone Windows `.exe` (Recommended — No Python Required)
-1. Download the latest **`Aurora.exe`** from the **[Releases](https://github.com/kurucaberk/aurora/releases)** page.
-2. Place it inside an empty folder (e.g., `Aurora\`) and double-click to launch.
-3. Your `AuroraKasa/` vault is created automatically on first run.
+## Veri Konumu (`AuroraKasa`)
 
-### 2. Run from Source (Web or Build `.exe`)
+* **Windows:** Taşınabilir — `Aurora.exe` ile aynı klasörde `AuroraKasa/`
+* **macOS:** `~/Documents/AuroraKasa/`
+
+> Windows'ta v2.x sürümlerinden geçişte `AuroraKasa/.aurora/secrets.json` içindeki DPAPI şifreli NVIDIA API anahtarı ilk açılışta otomatik çözülerek Windows Credential Manager (`keyring`) kasasına taşınır ve dosyadan temizlenir.
+
+## Proje Yapısı
+
+```text
+ui/          Ortak vanilla HTML/CSS/JS arayüzü ve AuroraApi adaptör katmanı
+desktop/     Yalnızca masaüstü uygulamasına özel kabuk (JS/CSS + Tauri giriş HTML)
+src-tauri/   Rust + Tauri 2 masaüstü çekirdeği (SQLite, Vault, AI, platform/windows & macos)
+site/        Tek sayfalık tanıtım sitesi ve sunucusuz localStorage demo adaptörü
+```
+
+Mimari ayrıntılar ve veri şemaları için [`ARCHITECTURE.md`](ARCHITECTURE.md) dosyasına bakabilirsiniz.
+
+## Geliştirme & Derleme
+
+### Gereksinimler
+* **Rust** (`rustup` — 1.77+)
+* **Windows:** Visual Studio Build Tools (*C++ ile masaüstü geliştirme*)
+* **macOS:** Xcode Command Line Tools + `tauri-cli` (`cargo install tauri-cli --version "^2" --locked`)
+
+### Yerel Derleme
+* **Windows (kurulumsuz `dist/Aurora.exe`):**
+  ```powershell
+  .\build_tauri.bat
+  ```
+* **macOS (Universal `dist/Aurora-universal.dmg`):**
+  ```bash
+  chmod +x build_macos.sh
+  ./build_macos.sh
+  ```
+* **Web Tanıtım & Demo (yerel önizleme):** Herhangi bir statik sunucu ile proje kökünü servis edin (ör. `npx serve .` veya VS Code Live Server) ve `/site/` adresini açın.
+
+### Yeni Sürüm Yayınlama
+GitHub Actions (`release.yml`) yalnızca `v*` sürüm etiketlerinde tetiklenir ve `src-tauri/Cargo.toml` sürümüyle eşleşmesini doğrular:
+
 ```bash
-# Web mode (opens at http://localhost:8000)
-python server.py
+git tag v3.0.0
+git push origin v3.0.0
+```
 
-# Build standalone Windows .exe (installs dependencies automatically)
-build_exe.bat
+Bu işlem Windows için `Aurora.exe`, macOS için `Aurora-universal.dmg` ve ikisinin özetini içeren `SHA256SUMS.txt` dosyasını otomatik olarak GitHub Releases üzerinde yayınlar.
+
+## Lisans
+
+[MIT](LICENSE)

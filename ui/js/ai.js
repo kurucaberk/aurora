@@ -139,11 +139,7 @@ const AIEngine = {
       const profileStr = JSON.stringify(profile);
       if (this._lastHabitProfileSent === profileStr) return;
       try {
-        await fetch("/api/habit-profile", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: profileStr,
-        });
+        await AuroraApi.habits.update(profile);
         this._lastHabitProfileSent = profileStr;
       } catch (_) {}
     }, 2500);
@@ -152,10 +148,7 @@ const AIEngine = {
   /* --- 2. Günlük AI Öneri Kartı --- */
   async fetchDailySuggestion(force = false) {
     try {
-      const url = force ? "/api/ai/daily?force=1" : "/api/ai/daily";
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return await res.json();
+      return await AuroraApi.ai.getDaily(force);
     } catch (e) {
       return {
         cached: false,
@@ -403,12 +396,7 @@ const AIEngine = {
       };
 
       try {
-        const res = await fetch("/api/ai/plan", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt: text, context }),
-        });
-        const result = await res.json();
+        const result = await AuroraApi.ai.plan({ prompt: text, context });
 
         const summary = result.summary || "Plan hazırlandı.";
         const actions = this._fixPastDates(Array.isArray(result.actions) ? result.actions : []);
@@ -484,7 +472,7 @@ const AIEngine = {
         });
       } catch (e) {
         const msg = e instanceof TypeError && e.message.includes("fetch")
-          ? "Yerel sunucuya (server.py) ulaşılamıyor. Sunucunun çalıştığından emin olun."
+          ? "Aurora arka ucuna ulaşılamadı. Lütfen tekrar dene."
           : "AI servisine ulaşılamadı. Normal planla butonunu kullanabilirsin.";
         planBox.innerHTML = `
           <div class="ai-plan-card">
@@ -554,15 +542,10 @@ const AIEngine = {
       testResult.innerHTML = "";
 
       try {
-        const res = await fetch("/api/ai/test", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            nvidiaApiKey: keyInput.value.trim(),
-            nvidiaModel: (modelInput?.value || "").trim(),
-          }),
+        const data = await AuroraApi.ai.test({
+          nvidiaApiKey: keyInput.value.trim(),
+          nvidiaModel: (modelInput?.value || "").trim(),
         });
-        const data = await res.json();
         testResult.style.display = "block";
         if (data.ok) {
           testResult.innerHTML = `<span style="color:var(--secondary);">✓ Başarılı</span> • Model: ${escapeAiHtml(data.model)} • Gecikme: ${escapeAiHtml(data.latencyMs)}ms • Yanıt: ${escapeAiHtml(data.response)}`;

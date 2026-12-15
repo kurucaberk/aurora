@@ -1,0 +1,1217 @@
+const AiProfileManager = {
+  verified: false,
+  hasKey: false,
+  ambientEnabled: true,
+
+  init() {
+    this.mountSidebarAndPanel();
+    const st = DataStore.getUserSettings();
+    this.hasKey = Boolean(st.hasApiKey || (st.nvidiaApiKey || "").trim());
+    this.verified = Boolean(st.aiKeyVerified && this.hasKey);
+    this.ambientEnabled = st.aiAmbientEnabled !== false;
+    this.syncVisibility();
+    this.renderForm();
+    this.mountNotePolishButton();
+    this.syncStatusFromServer();
+  },
+
+  mountSidebarAndPanel() {
+    // Mount sidebar entry for AI Personalization
+    const navContainer =
+      document.querySelector(".sidebar .nav-list") ||
+      document.querySelector(".sidebar nav") ||
+      document.querySelector(".sidebar");
+    if (navContainer && !$("navAiProfileBtn")) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.id = "navAiProfileBtn";
+      btn.className = "nav-item is-hidden";
+      btn.dataset.view = "ai-profile";
+      btn.setAttribute("role", "tab");
+      btn.setAttribute("aria-selected", "false");
+      btn.title = "AI Kişiselleştirme";
+      btn.innerHTML = `
+        <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"></path>
+          <path d="M5 19l1-2.5L8.5 15.5 6 14.5 5 12l-1 2.5-2.5 1 2.5 1L5 19z"></path>
+        </svg>
+        <span class="nav-label">AI Profil</span>
+      `;
+      const settingsNav = navContainer.querySelector('.nav-item[data-view="settings"]');
+      if (settingsNav) navContainer.insertBefore(btn, settingsNav);
+      else navContainer.appendChild(btn);
+
+      btn.addEventListener("click", () => Router.navigate("ai-profile"));
+    }
+
+    // Mount AI Personalization view container
+    const mainEl = document.querySelector(".main-content");
+    if (mainEl && !$("view-ai-profile")) {
+      const sec = document.createElement("section");
+      sec.className = "view";
+      sec.id = "view-ai-profile";
+      sec.dataset.viewPanel = "ai-profile";
+      sec.setAttribute("aria-label", "AI Kişiselleştirme");
+      sec.innerHTML = `
+        <div class="view-container">
+          <header class="view-header">
+            <div>
+              <h1 class="view-title">AI Kişiselleştirme</h1>
+              <p class="view-subtitle">Aurora yapay zekâsının seninle nasıl konuşacağını ve planlarını nasıl düzenleyeceğini dilediğin gibi ayarla.</p>
+            </div>
+          </header>
+
+          <div class="ai-profile-stack">
+            <div class="settings-card">
+              <div class="settings-row-header">
+                <span class="settings-label">Kişisel Talimatlar</span>
+                <span class="settings-hint">İstediğin kuralları doğal dille yaz; istersen <strong>Talimat Düzenle</strong> ile yapay zekânın en net anlayacağı biçime dönüştür.</span>
+              </div>
+              <textarea
+                id="aiPersonalInstrInput"
+                class="field-input"
+                rows="4"
+                maxlength="500"
+                style="resize:vertical;min-height:98px;line-height:1.52;"
+                placeholder="Örn: Kısa ve net cevap ver. Sınav dönemlerinde öncelikleri sıkı tut. Sabah 09:00-12:00 arası odak blokları öner."
+              ></textarea>
+              <div class="ai-instr-toolbar">
+                <div class="ai-instr-toolbar-left">
+                  <button type="button" class="ai-optimize-btn" id="aiOptimizePromptBtn" title="Yazdığın talimatı Prompt Engineering ilkeleriyle netleştir ve güçlendir">
+                    ${AURORA_ICONS.sparkle}<span>Talimat Düzenle</span>
+                  </button>
+                  <button type="button" class="ai-undo-btn is-hidden" id="aiUndoPromptBtn" title="Önceki talimat metnine geri dön">
+                    ${AURORA_ICONS.undo}<span>Geri Al</span>
+                  </button>
+                </div>
+                <span id="aiInstrCharCount" style="font-size:11.5px;color:var(--muted);">0 / 500</span>
+              </div>
+              <div style="margin-top:8px;font-size:11.5px;color:var(--muted);">Hızlı ekle:</div>
+              <div class="ai-preset-chips" id="aiInstrPresets">
+                <button type="button" class="ai-preset-chip" data-preset="Yanıtları kısa, doğrudan ve özlü tut.">Kısa ve öz yanıt</button>
+                <button type="button" class="ai-preset-chip" data-preset="Sınav ve teslim tarihlerinde önceliği yüksek tut.">Sınav odaklı</button>
+                <button type="button" class="ai-preset-chip" data-preset="Sabah saatlerine yoğun işleri, akşama hafif işleri öner.">Sabah yoğun, akşam hafif</button>
+                <button type="button" class="ai-preset-chip" data-preset="Samimi, destekleyici ve pratik bir dille konuş.">Samimi ton</button>
+                <button type="button" class="ai-preset-chip" data-preset="Gereksiz hatırlatma yapma, sadece kritik çakışmaları söyle.">Sadece kritik uyarı</button>
+              </div>
+            </div>
+
+            <div class="settings-card">
+              <div class="settings-row-header">
+                <span class="settings-label">İletişim Tarzı</span>
+                <span class="settings-hint">Tüm sekmelerdeki AI yorum ve yanıtlarının genel üslubunu seç.</span>
+              </div>
+              <div class="ai-tone-grid" id="aiToneSelector" role="radiogroup" aria-label="İletişim Tarzı">
+                <button type="button" class="ai-tone-card is-selected" data-ai-tone="balanced" role="radio" aria-checked="true">
+                  <span class="ai-tone-card-top">
+                    <span class="ai-tone-card-title">${AURORA_ICONS.scale}<span>Dengeli</span></span>
+                    <span class="ai-tone-card-check">${ICON_CHECK}</span>
+                  </span>
+                  <span class="ai-tone-card-sub">Doğal, akıcı ve dengeli</span>
+                </button>
+                <button type="button" class="ai-tone-card" data-ai-tone="concise" role="radio" aria-checked="false">
+                  <span class="ai-tone-card-top">
+                    <span class="ai-tone-card-title">${AURORA_ICONS.bolt}<span>Kısa & Net</span></span>
+                    <span class="ai-tone-card-check">${ICON_CHECK}</span>
+                  </span>
+                  <span class="ai-tone-card-sub">Doğrudan özlü cümleler</span>
+                </button>
+                <button type="button" class="ai-tone-card" data-ai-tone="motivating" role="radio" aria-checked="false">
+                  <span class="ai-tone-card-top">
+                    <span class="ai-tone-card-title">${AURORA_ICONS.sparkle}<span>Motive Edici</span></span>
+                    <span class="ai-tone-card-check">${ICON_CHECK}</span>
+                  </span>
+                  <span class="ai-tone-card-sub">Sıcak ve harekete geçirici</span>
+                </button>
+                <button type="button" class="ai-tone-card" data-ai-tone="formal" role="radio" aria-checked="false">
+                  <span class="ai-tone-card-top">
+                    <span class="ai-tone-card-title">${AURORA_ICONS.briefcase}<span>Resmi</span></span>
+                    <span class="ai-tone-card-check">${ICON_CHECK}</span>
+                  </span>
+                  <span class="ai-tone-card-sub">Ciddi ve düzenli üslup</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="ai-save-bar">
+              <span class="ai-save-bar-hint">Talimat ve iletişim tarzını kaydettiğinde tüm sekmelere ve sohbete anında uygulanır.</span>
+              <button type="button" class="btn-primary" id="aiProfileSaveBtn" style="padding:9px 22px;white-space:nowrap;">Kaydet</button>
+            </div>
+
+            <div class="settings-card">
+              <div class="settings-row-header">
+                <span class="settings-label">Otomatik AI Özellikleri</span>
+                <span class="settings-hint">Bu anahtarlar açılıp kapatıldığında kendiliğinden kaydedilir.</span>
+              </div>
+              <div class="desktop-toggle-list">
+                <label class="desktop-toggle-row">
+                  <span class="desktop-toggle-info">
+                    <strong>Aktif Sekme İncelemeleri</strong>
+                    <small>Takvim, Notlar ve Tatil sekmelerinde planlarını inceleyip kısa yorumlar sunar.</small>
+                  </span>
+                  <span class="desktop-switch">
+                    <input type="checkbox" id="aiAmbientEnabledToggle" checked />
+                    <span class="desktop-switch-slider"></span>
+                  </span>
+                </label>
+
+                <div class="desktop-toggle-row">
+                  <span class="desktop-toggle-info">
+                    <strong>Otomatik Takvim & Not Etiketleyici</strong>
+                    <small>Yeni kayıtlarda eksik kısa takvim başlığını, etiketi ve önceliği sessizce tamamlar.</small>
+                  </span>
+                  <div class="ai-row-controls">
+                    <button type="button" class="ai-inline-action-btn" id="aiOrganizeNowBtn" title="Mevcut kayıtların eksik etiket ve kısa başlıklarını şimdi tamamla">Eksikleri Tara</button>
+                    <label class="desktop-switch" aria-label="Otomatik Takvim ve Not Etiketleyici">
+                      <input type="checkbox" id="aiAutoOrganizeToggle" checked />
+                      <span class="desktop-switch-slider"></span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+      mainEl.appendChild(sec);
+      this.bindPanelEvents();
+    }
+
+    Router.refreshElements();
+  },
+
+  mountNotePolishButton() {
+    const submitBtn = $("noteSubmitBtn");
+    if (!submitBtn || $("noteAiPolishBtn")) return;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "noteAiPolishBtn";
+    btn.className = "note-ai-polish-btn is-hidden";
+    btn.title = "Notu yapay zekâ ile düzenle, özetle ve tarih/etiket öner";
+    btn.innerHTML = `${AURORA_ICONS.sparkle}<span>AI ile Düzenle</span>`;
+    submitBtn.insertAdjacentElement("beforebegin", btn);
+
+    btn.addEventListener("click", async () => {
+      const titleEl = $("noteTitleInput");
+      const contentEl = $("noteContentInput");
+      const dateEl = $("noteDateInput");
+      const timeEl = $("noteTimeInput");
+      const tagsEl = $("noteTagsInput");
+      const prioEl = $("notePriorityInput");
+      const title = (titleEl?.value || "").trim();
+      const content = (contentEl?.value || "").trim();
+      if (!title && !content) {
+        Toast.show("Önce bir başlık veya not metni yaz");
+        titleEl?.focus();
+        return;
+      }
+      const origHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = `<span class="inline-spinner"></span>Düzenleniyor...`;
+      try {
+        const d = await AuroraApi.ai.polish({ mode: "note", title, content });
+        if (!d || !d.ok || !d.item) {
+          Toast.show((d && d.error) || "Not düzenlenemedi");
+          return;
+        }
+        const it = d.item;
+        if (titleEl && it.title) titleEl.value = it.title;
+        if (contentEl && it.content) contentEl.value = it.content;
+        if (dateEl && it.date && !dateEl.value) dateEl.value = it.date;
+        if (timeEl && it.time && !timeEl.value) timeEl.value = it.time;
+        if (tagsEl && Array.isArray(it.tags) && it.tags.length && !tagsEl.value.trim()) {
+          tagsEl.value = it.tags.join(", ");
+        }
+        if (prioEl && it.priority > 0 && Number(prioEl.value || 0) === 0) {
+          prioEl.value = String(it.priority);
+        }
+        if (typeof NotesView !== "undefined") NotesView.updatePreview();
+        Toast.show("Not AI ile düzenlendi — kontrol edip kaydedebilirsin");
+      } catch (_) {
+        Toast.show("Not düzenlenirken bağlantı hatası");
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+      }
+    });
+  },
+
+  bindPanelEvents() {
+    const ta = $("aiPersonalInstrInput");
+    const counter = $("aiInstrCharCount");
+    const optBtn = $("aiOptimizePromptBtn");
+    const undoBtn = $("aiUndoPromptBtn");
+    const updateCounter = () => {
+      if (counter && ta) counter.textContent = `${ta.value.length} / 500`;
+    };
+    ta?.addEventListener("input", updateCounter);
+
+    optBtn?.addEventListener("click", async () => {
+      if (!ta || optBtn.disabled) return;
+      const rawText = ta.value.trim();
+      if (!rawText) {
+        Toast.show("Önce düzenlenecek kısa bir talimat yaz");
+        ta.focus();
+        return;
+      }
+      const activeToneBtn = document.querySelector("#aiToneSelector .is-selected");
+      const tone = activeToneBtn?.dataset.aiTone || "balanced";
+      const origHtml = optBtn.innerHTML;
+      optBtn.disabled = true;
+      optBtn.innerHTML = `<span class="inline-spinner"></span>Düzenleniyor...`;
+      try {
+        const d = await AuroraApi.ai.optimizePrompt({ instructions: rawText, tone });
+        if (!d || !d.ok || !d.optimized) {
+          Toast.show((d && d.error) || "Talimat düzenlenemedi");
+          return;
+        }
+        this._prevInstrDraft = rawText;
+        ta.value = d.optimized.slice(0, 500);
+        updateCounter();
+        undoBtn?.classList.remove("is-hidden");
+        Toast.show("Talimatın Prompt Engineering ile güçlendirildi — Kaydet ile uygula");
+      } catch (_) {
+        Toast.show("Talimat düzenlenirken bağlantı hatası");
+      } finally {
+        optBtn.disabled = false;
+        optBtn.innerHTML = origHtml;
+      }
+    });
+
+    undoBtn?.addEventListener("click", () => {
+      if (!ta || typeof this._prevInstrDraft !== "string") return;
+      ta.value = this._prevInstrDraft;
+      this._prevInstrDraft = null;
+      updateCounter();
+      undoBtn.classList.add("is-hidden");
+      Toast.show("Önceki talimat metnine geri dönüldü");
+    });
+
+    document.querySelectorAll("#aiInstrPresets .ai-preset-chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        if (!ta) return;
+        const snippet = chip.dataset.preset || "";
+        if (!snippet || ta.value.includes(snippet)) return;
+        const next = ta.value.trim() ? `${ta.value.trim()} ${snippet}` : snippet;
+        ta.value = next.slice(0, 500);
+        updateCounter();
+        ta.focus();
+      });
+    });
+
+    document.querySelectorAll("#aiToneSelector [data-ai-tone]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#aiToneSelector [data-ai-tone]").forEach((b) => {
+          const sel = b === btn;
+          b.classList.toggle("is-selected", sel);
+          b.setAttribute("aria-checked", String(sel));
+        });
+      });
+    });
+
+    $("aiAmbientEnabledToggle")?.addEventListener("change", async (e) => {
+      const enabled = Boolean(e.target.checked);
+      this.ambientEnabled = enabled;
+      await DataStore.updateUserSettings({ aiAmbientEnabled: enabled }, { immediate: true });
+      if (enabled) {
+        AmbientAiManager.refresh(false);
+        Toast.show("Aktif sekme incelemeleri açıldı");
+      } else {
+        AmbientAiManager.clearAll();
+        Toast.show("Aktif sekme incelemeleri kapatıldı");
+      }
+    });
+
+    $("aiAutoOrganizeToggle")?.addEventListener("change", async (e) => {
+      const enabled = Boolean(e.target.checked);
+      await DataStore.updateUserSettings({ aiAutoOrganize: enabled }, { immediate: true });
+      Toast.show(enabled ? "Arka planda sessiz düzenleyici açıldı" : "Arka planda sessiz düzenleyici kapatıldı");
+    });
+
+    $("aiProfileSaveBtn")?.addEventListener("click", async () => {
+      const instr = ($("aiPersonalInstrInput")?.value || "").trim().slice(0, 500);
+      const activeToneBtn = document.querySelector("#aiToneSelector .is-selected");
+      const tone = activeToneBtn?.dataset.aiTone || "balanced";
+      const autoOrg = Boolean($("aiAutoOrganizeToggle")?.checked);
+      const ambEn = Boolean($("aiAmbientEnabledToggle")?.checked);
+      this.ambientEnabled = ambEn;
+
+      await DataStore.updateUserSettings(
+        {
+          aiPersonalInstructions: instr,
+          aiTone: tone,
+          aiAutoOrganize: autoOrg,
+          aiAmbientEnabled: ambEn,
+        },
+        { immediate: true }
+      );
+      $("aiUndoPromptBtn")?.classList.add("is-hidden");
+      this._prevInstrDraft = null;
+      Toast.show("AI kişiselleştirme ayarları kaydedildi");
+      if (ambEn) AmbientAiManager.refresh(true);
+      else AmbientAiManager.clearAll();
+    });
+
+    $("aiOrganizeNowBtn")?.addEventListener("click", async () => {
+      const btn = $("aiOrganizeNowBtn");
+      if (!btn || btn.disabled) return;
+      const origTxt = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Taranıyor...";
+      try {
+        const d = await AuroraApi.ai.organize();
+        await DataStore.syncFromServer();
+        Toast.show(d.updated ? `${d.updated} kaydın eksik etiket/başlığı tamamlandı` : "Tüm kayıtların zaten düzenli görünüyor");
+      } catch (_) {
+        Toast.show("Tarama tamamlanamadı");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = origTxt;
+      }
+    });
+  },
+
+  renderForm() {
+    const st = DataStore.getUserSettings();
+    const ta = $("aiPersonalInstrInput");
+    if (ta && document.activeElement !== ta) {
+      ta.value = st.aiPersonalInstructions || "";
+    }
+    const counter = $("aiInstrCharCount");
+    if (counter && ta) counter.textContent = `${ta.value.length} / 500`;
+
+    const tone = st.aiTone || "balanced";
+    document.querySelectorAll("#aiToneSelector [data-ai-tone]").forEach((b) => {
+      const sel = b.dataset.aiTone === tone;
+      b.classList.toggle("is-selected", sel);
+      b.setAttribute("aria-checked", String(sel));
+    });
+
+    const autoEl = $("aiAutoOrganizeToggle");
+    if (autoEl) autoEl.checked = st.aiAutoOrganize !== false;
+    const ambEl = $("aiAmbientEnabledToggle");
+    if (ambEl) ambEl.checked = st.aiAmbientEnabled !== false;
+
+  },
+
+  syncVisibility() {
+    const navBtn = $("navAiProfileBtn");
+    const shouldShow = Boolean(this.hasKey && this.verified);
+    if (navBtn && navBtn.dataset.mergedIntoHub !== "1") {
+      navBtn.classList.toggle("is-hidden", !shouldShow);
+    }
+    const notePolishBtn = $("noteAiPolishBtn");
+    if (notePolishBtn) {
+      notePolishBtn.classList.toggle("is-hidden", !this.hasKey);
+    }
+    if (!shouldShow && Router.currentView === "ai-profile") {
+      Router.navigate("home");
+    }
+    window.dispatchEvent(new CustomEvent("aurora:aistatus", { detail: { hasKey: this.hasKey, verified: this.verified } }));
+  },
+
+  async syncStatusFromServer() {
+    try {
+      const d = await AuroraApi.ai.getStatus();
+      if (!d || !d.ok) return;
+      const becameReady = (!this.verified && Boolean(d.verified));
+      this.hasKey = Boolean(d.hasKey);
+      this.verified = Boolean(d.verified);
+      this.ambientEnabled = d.aiAmbientEnabled !== false;
+      this.syncVisibility();
+      this.renderForm();
+      if (becameReady && this.ambientEnabled && AmbientAiManager.mode !== "ai") {
+        AmbientAiManager.refresh(false);
+      }
+    } catch (_) {}
+  },
+};
+
+window.AuroraAi = {
+  isActive: () => Boolean(AiProfileManager.hasKey),
+  isVerified: () => Boolean(AiProfileManager.hasKey && AiProfileManager.verified),
+};
+
+
+const AmbientAiManager = {
+  mode: "local",
+  insights: {},
+  _debounceTimer: null,
+  _retryTimer: null,
+  _retryCount: 0,
+  _inFlight: false,
+  _lastPeriod: "",
+
+  _getPeriod(now = new Date()) {
+    const h = now.getHours();
+    if (h < 6) return "gece";
+    if (h < 12) return "sabah";
+    if (h < 14) return "ogle";
+    if (h < 18) return "ogleden_sonra";
+    if (h < 22) return "aksam";
+    return "gece";
+  },
+
+  _stripLeadingClock(text) {
+    let s = String(text || "").trim();
+    if (!s) return "";
+    s = s.replace(
+      /^(?:bugün|bugun|şu\s*an|su\s*an)?\s*(?:saat\s*)?(?:[01]?\d|2[0-3])[:.][0-5]\d(?:'?(?:d[ae]|t[ae]))?\s*[,;:\-–—]?\s*/i,
+      ""
+    ).trim();
+    s = s.replace(/^(?:bugün|bugun)\s*[,;:\-–—]\s*/i, "").trim();
+    if (s.length > 1 && /^[A-ZÇĞİÖŞÜ]/.test(s) && !/^[A-ZÇĞİÖŞÜ]{2}/.test(s) && !s.startsWith("'") && !s.startsWith('"')) {
+      s = s.charAt(0).toLocaleLowerCase("tr-TR") + s.slice(1);
+    }
+    return s;
+  },
+
+  updateLiveClock(now = new Date()) {
+    const hhmm = `${DateUtils.pad(now.getHours())}:${DateUtils.pad(now.getMinutes())}`;
+    const clockSpan = $("calLiveInsightClock");
+    if (clockSpan && clockSpan.textContent !== hhmm) {
+      clockSpan.textContent = hhmm;
+    }
+    const period = this._getPeriod(now);
+    if (this._lastPeriod && this._lastPeriod !== period) {
+      this._lastPeriod = period;
+      if (typeof AiProfileManager === "undefined" || AiProfileManager.ambientEnabled) {
+        this.refresh(false);
+      }
+    } else if (!this._lastPeriod) {
+      this._lastPeriod = period;
+    }
+  },
+
+  init() {
+    this._lastPeriod = this._getPeriod(new Date());
+    this.refresh(false);
+  },
+
+  scheduleRefresh() {
+    if (!AiProfileManager.ambientEnabled) return;
+    clearTimeout(this._debounceTimer);
+    this._debounceTimer = setTimeout(() => this.refresh(false), 18000);
+  },
+
+  clearAll() {
+    clearTimeout(this._retryTimer);
+    this.insights = {};
+    document.querySelectorAll(".aurora-ambient-bar").forEach((el) => el.remove());
+  },
+
+  async refresh(force = false) {
+    if (this._inFlight) return;
+    this._inFlight = true;
+    clearTimeout(this._retryTimer);
+    document.querySelectorAll(".aurora-ambient-bar").forEach((el) => el.classList.add("is-loading"));
+    try {
+      const d = await AuroraApi.ai.getAmbient(force);
+      if (d && d.disabled) {
+        this.mode = "off";
+        this.clearAll();
+        return;
+      }
+      if (d && d.ok && d.insights) {
+        this.mode = d.mode || "local";
+        this.insights = d.insights;
+        this.renderAll();
+        if (this.mode === "ai") {
+          this._retryCount = 0;
+          if (!AiProfileManager.verified) {
+            AiProfileManager.syncStatusFromServer();
+          }
+        } else if (AiProfileManager.hasKey && d.rateLimited && this._retryCount < 2) {
+          this._retryCount += 1;
+          this._retryTimer = setTimeout(() => this.refresh(false), 5000);
+        }
+      }
+    } catch (_) {
+    } finally {
+      this._inFlight = false;
+      document.querySelectorAll(".aurora-ambient-bar").forEach((el) => el.classList.remove("is-loading"));
+    }
+  },
+
+  _mountBar(viewId, tabKey, opts = {}) {
+    const viewEl = $(viewId);
+    if (!viewEl) return;
+    const container = viewEl.querySelector(".view-container") || viewEl;
+    const hasHtml = typeof opts.htmlOverride === "string" && opts.htmlOverride.length > 0;
+    const text = typeof opts.textOverride === "string"
+      ? opts.textOverride
+      : ((this.insights && this.insights[tabKey]) || "");
+    let bar = container.querySelector(`.aurora-ambient-bar[data-ambient-tab="${tabKey}"]`);
+    if (!hasHtml && !text) {
+      if (bar) bar.remove();
+      return;
+    }
+    const isAi = typeof opts.isAiStyle === "boolean" ? opts.isAiStyle : (this.mode === "ai");
+    const pillLabel = opts.pillLabel || (isAi ? "AI İnceleme" : "Akıllı Özet");
+    const bodyHtml = hasHtml ? opts.htmlOverride : escapeHtml(text);
+    const nextSig = `${isAi ? "1" : "0"}|${pillLabel}|${bodyHtml}`;
+
+    let isNew = false;
+    if (!bar) {
+      isNew = true;
+      bar = document.createElement("div");
+      bar.className = "aurora-ambient-bar";
+      bar.dataset.ambientTab = tabKey;
+      bar.innerHTML = `
+        <div class="aurora-ambient-left">
+          <span class="aurora-ambient-pill">${AURORA_ICONS.sparkle}<span class="aurora-ambient-pill-label"></span></span>
+          <span class="aurora-ambient-text"></span>
+        </div>
+        <button type="button" class="aurora-ambient-refresh" title="Yorumu yenile" aria-label="Yorumu yenile">${ICON_REFRESH}</button>
+      `;
+      bar.querySelector(".aurora-ambient-refresh")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        if (tabKey === "calendar" && typeof CalendarView !== "undefined" && CalendarView.viewMode === "timeline") {
+          await Promise.all([this.refresh(true), CalendarView.refreshSmartSchedule(true)]);
+        } else {
+          await this.refresh(true);
+        }
+        btn.disabled = false;
+      });
+      const header = container.querySelector(".view-header");
+      if (header) header.insertAdjacentElement("afterend", bar);
+      else container.prepend(bar);
+    }
+
+    if (bar.dataset.lastRenderSig === nextSig) return;
+    const prevBodyHtml = bar.dataset.lastBodyHtml || "";
+    bar.dataset.lastRenderSig = nextSig;
+    bar.dataset.lastBodyHtml = bodyHtml;
+
+    bar.classList.toggle("is-ai", isAi);
+    const pillLblEl = bar.querySelector(".aurora-ambient-pill-label");
+    if (pillLblEl && pillLblEl.textContent !== pillLabel) {
+      pillLblEl.textContent = pillLabel;
+    }
+
+    const textEl = bar.querySelector(".aurora-ambient-text");
+    if (textEl) {
+      textEl.innerHTML = bodyHtml;
+      if (!isNew && prevBodyHtml && prevBodyHtml !== bodyHtml && !PerfManager.isLite) {
+        textEl.classList.remove("is-swapping");
+        void textEl.offsetWidth;
+        textEl.classList.add("is-swapping");
+      }
+    }
+  },
+
+  renderCalendarBar() {
+    const isAi = this.mode === "ai";
+    const isTimeline = typeof CalendarView !== "undefined" && CalendarView.viewMode === "timeline";
+    if (!isTimeline) {
+      this._mountBar("view-calendar", "calendar", {
+        pillLabel: isAi ? "Aylık İnceleme" : "Aylık Özet",
+        isAiStyle: isAi,
+      });
+      return;
+    }
+    const selDate = CalendarView.selectedDate;
+    const now = new Date();
+    const todayStr = DateUtils.toLocalDateStr(now);
+    const isToday = selDate === todayStr;
+
+    // Guarantee synchronous data for the active date so switching days never flashes another day's insight
+    const schedData = (CalendarView._lastScheduleData && CalendarView._lastScheduleData.date === selDate)
+      ? CalendarView._lastScheduleData
+      : CalendarView.computeLocalDaySchedule(selDate);
+    const schedInsight = schedData?.dayInsight || "";
+    const clientCtx = CalendarView.getClientDayContext(selDate);
+    const hasConflicts = Boolean(schedData && Array.isArray(schedData.conflicts) && schedData.conflicts.length);
+    const hasTimedBlocks = Boolean(schedData && Array.isArray(schedData.blocks) && schedData.blocks.some((b) => !b.completed));
+
+    const aiDayInsight = (this.insights && this.insights.calendarDay) || "";
+    const isCalmHoliday = Boolean(clientCtx.holiday && !clientCtx.exams.length && !hasConflicts && !hasTimedBlocks);
+    const useAiToday = Boolean(isToday && isAi && aiDayInsight && !clientCtx.exams.length && !isCalmHoliday && !hasConflicts);
+    const rawText = useAiToday ? aiDayInsight : schedInsight;
+
+    const pillLabel = useAiToday ? "Günlük İnceleme" : "Günlük Özet";
+    if (isToday && rawText) {
+      const liveClock = `${DateUtils.pad(now.getHours())}:${DateUtils.pad(now.getMinutes())}`;
+      const body = this._stripLeadingClock(rawText);
+      this._mountBar("view-calendar", "calendar", {
+        htmlOverride: `Bugün <span id="calLiveInsightClock">${liveClock}</span>, ${escapeHtml(body)}`,
+        pillLabel,
+        isAiStyle: useAiToday,
+      });
+      return;
+    }
+
+    this._mountBar("view-calendar", "calendar", {
+      textOverride: rawText,
+      pillLabel,
+      isAiStyle: false,
+    });
+  },
+
+  renderAll() {
+    this.renderCalendarBar();
+    this._mountBar("view-notes", "notes");
+    this._mountBar("view-holidays", "holidays");
+  },
+};
+
+// ==========================================================================
+// Unified Aurora AI Hub (Chat, Sessions, Vision & Personalization Drawer)
+// ==========================================================================
+
+const AuroraAiHub = {
+  sessions: [],
+  activeSessionId: "",
+  messages: [],
+  pendingImages: [],
+  historyOpen: true,
+  settingsOpen: false,
+  sending: false,
+  searchQuery: "",
+
+  init() {
+    this.mountSidebarAndView();
+    this.loadSessions();
+  },
+
+  mountSidebarAndView() {
+    const navContainer =
+      document.querySelector(".sidebar .nav-list") ||
+      document.querySelector(".sidebar nav") ||
+      document.querySelector(".sidebar");
+
+    if (navContainer) {
+      // Consolidate Vision and AI Profile tabs into Aurora AI on desktop
+      navContainer.querySelectorAll('.nav-item[data-view="vision"], #navAiProfileBtn').forEach((el) => {
+        el.classList.add("is-hidden");
+        el.dataset.mergedIntoHub = "1";
+      });
+
+      if (!$("navAuroraAiBtn")) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.id = "navAuroraAiBtn";
+        btn.className = "nav-item";
+        btn.dataset.view = "aurora-ai";
+        btn.setAttribute("role", "tab");
+        btn.setAttribute("aria-selected", "false");
+        btn.title = "Aurora AI (Alt+5)";
+        btn.innerHTML = `
+          <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"></path>
+            <path d="M5 19l1-2.5L8.5 15.5 6 14.5 5 12l-1 2.5-2.5 1 2.5 1L5 19z"></path>
+          </svg>
+          <span class="nav-label nav-label-stacked">Aurora<br>AI</span>
+        `;
+        const settingsNav = navContainer.querySelector('.nav-item[data-view="settings"]');
+        if (settingsNav) navContainer.insertBefore(btn, settingsNav);
+        else navContainer.appendChild(btn);
+        btn.addEventListener("click", () => Router.navigate("aurora-ai"));
+      }
+    }
+
+    const mainEl = document.querySelector(".main-content");
+    if (mainEl && !$("view-aurora-ai")) {
+      const sec = document.createElement("section");
+      sec.className = "view";
+      sec.id = "view-aurora-ai";
+      sec.dataset.viewPanel = "aurora-ai";
+      sec.setAttribute("aria-label", "Aurora AI");
+      sec.innerHTML = `
+        <div class="ai-hub-shell">
+          <aside class="ai-hub-sidebar" id="aiHubSidebar" aria-label="Sohbet geçmişi">
+            <div class="ai-hub-sb-top">
+              <button type="button" class="ai-hub-new-btn" id="aiHubNewChatBtn">
+                ${AURORA_ICONS.plus}<span>Yeni Sohbet</span>
+              </button>
+              <div class="ai-hub-search-wrap">
+                <input type="text" id="aiHubSearchInput" class="ai-hub-search-input" placeholder="Sohbetlerde ara..." />
+              </div>
+            </div>
+            <div class="ai-hub-sb-label">Son Sohbetler</div>
+            <div class="ai-hub-session-list" id="aiHubSessionList"></div>
+          </aside>
+
+          <div class="ai-hub-main">
+            <header class="ai-hub-topbar">
+              <div class="ai-hub-topbar-left">
+                <button type="button" class="icon-action-btn" id="aiHubToggleSbBtn" title="Sohbet geçmişini göster / gizle" aria-label="Geçmişi aç/kapat">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="9" y1="3" x2="9" y2="21"></line></svg>
+                </button>
+                <span class="ai-hub-chat-title" id="aiHubChatTitle">Yeni Sohbet</span>
+              </div>
+              <div class="ai-hub-topbar-right">
+                <button type="button" class="ai-hub-prefs-btn" id="aiHubOpenPrefsBtn" title="AI Kişiselleştirme ve Talimatlar">
+                  ${AURORA_ICONS.sliders}<span>Kişiselleştir</span>
+                </button>
+              </div>
+            </header>
+
+            <div class="ai-hub-stage" id="aiHubStage">
+              <div class="ai-hub-welcome" id="aiHubWelcome">
+                <div class="ai-hub-orb" aria-hidden="true">${AURORA_ICONS.sparkleLg}</div>
+                <h2>Bugün aklında ne var?</h2>
+                <p>Plan oluştur, takvimindeki çakışmaları düzenle, bilet veya ders programı ekran görüntüsü yükle.</p>
+                <div class="ai-hub-starters">
+                  <button type="button" class="ai-hub-starter-chip" data-starter="Bugünkü ve bu haftaki planlarımı kısaca özetle, öncelik sırası öner.">Bugünkü planımı özetle</button>
+                  <button type="button" class="ai-hub-starter-chip" data-starter="Yarın öğleden sonra 2 saatlik odak çalışma bloğu planla.">Çalışma bloğu planla</button>
+                  <button type="button" class="ai-hub-starter-chip" data-starter-img="1">${AURORA_ICONS.image}<span>Görsel / Bilet tara</span></button>
+                </div>
+              </div>
+              <div class="ai-hub-messages is-hidden" id="aiHubMessages"></div>
+            </div>
+
+            <div class="ai-hub-composer-wrap" id="aiHubDropArea">
+              <div class="ai-hub-img-strip is-hidden" id="aiHubImgStrip"></div>
+              <form class="ai-hub-composer" id="aiHubForm">
+                <input type="file" id="aiHubFileInput" accept="image/*" multiple class="is-hidden" />
+                <button type="button" class="ai-hub-attach-btn" id="aiHubAttachBtn" title="Görsel ekle (en fazla 5 görsel — bilet, ders programı, not)">${AURORA_ICONS.plus}</button>
+                <textarea id="aiHubInput" class="ai-hub-input" rows="1" placeholder="Aurora'ya bir şey sor, plan yaz veya görsel yapıştır..."></textarea>
+                <button type="submit" class="btn-primary ai-hub-send-btn" id="aiHubSendBtn">Gönder</button>
+              </form>
+              <div class="ai-hub-footnote">Görselleri sürükleyip bırakabilir veya Ctrl+V ile yapıştırabilirsin (en fazla 5 görsel)</div>
+            </div>
+          </div>
+
+          <div class="ai-hub-prefs-backdrop is-hidden" id="aiHubPrefsBackdrop">
+            <div class="ai-hub-prefs-drawer" id="aiHubPrefsDrawer" role="dialog" aria-modal="true" aria-label="AI Kişiselleştirme">
+              <div class="ai-hub-prefs-head">
+                <div>
+                  <h3>AI Kişiselleştirme</h3>
+                  <small>Talimatların tüm sohbetlerde ve sekmelerde geçerli olur.</small>
+                </div>
+                <button type="button" class="icon-action-btn" id="aiHubClosePrefsBtn" aria-label="Kapat">${ICON_CLOSE}</button>
+              </div>
+              <div class="ai-hub-prefs-body" id="aiHubPrefsBody"></div>
+            </div>
+          </div>
+        </div>
+      `;
+      mainEl.appendChild(sec);
+      this.bindEvents();
+      this.mountPersonalizeIntoDrawer();
+    }
+
+    Router.refreshElements();
+  },
+
+  mountPersonalizeIntoDrawer() {
+    const body = $("aiHubPrefsBody");
+    const legacyStack = document.querySelector("#view-ai-profile .ai-profile-stack");
+    if (body && legacyStack && !body.contains(legacyStack)) {
+      body.appendChild(legacyStack);
+    }
+  },
+
+  openSettingsDrawer() {
+    this.mountPersonalizeIntoDrawer();
+    if (typeof AiProfileManager !== "undefined") AiProfileManager.renderForm();
+    this.settingsOpen = true;
+    $("aiHubPrefsBackdrop")?.classList.remove("is-hidden");
+  },
+
+  closeSettingsDrawer() {
+    this.settingsOpen = false;
+    $("aiHubPrefsBackdrop")?.classList.add("is-hidden");
+  },
+
+  bindEvents() {
+    $("aiHubNewChatBtn")?.addEventListener("click", () => this.startNewChat());
+    $("aiHubToggleSbBtn")?.addEventListener("click", () => {
+      this.historyOpen = !this.historyOpen;
+      $("aiHubSidebar")?.classList.toggle("is-collapsed", !this.historyOpen);
+    });
+    $("aiHubOpenPrefsBtn")?.addEventListener("click", () => this.openSettingsDrawer());
+    $("aiHubClosePrefsBtn")?.addEventListener("click", () => this.closeSettingsDrawer());
+    $("aiHubPrefsBackdrop")?.addEventListener("click", (e) => {
+      if (e.target === $("aiHubPrefsBackdrop")) this.closeSettingsDrawer();
+    });
+
+    $("aiHubSearchInput")?.addEventListener("input", (e) => {
+      this.searchQuery = e.target.value.trim().toLocaleLowerCase("tr-TR");
+      this.renderSessionList();
+    });
+
+    document.querySelectorAll("#aiHubWelcome .ai-hub-starter-chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        if (chip.dataset.starterImg) {
+          $("aiHubFileInput")?.click();
+          return;
+        }
+        const prompt = chip.dataset.starter || "";
+        const inp = $("aiHubInput");
+        if (inp && prompt) {
+          inp.value = prompt;
+          this.sendMessage();
+        }
+      });
+    });
+
+    const inp = $("aiHubInput");
+    const autoResize = () => {
+      if (!inp) return;
+      inp.style.height = "auto";
+      inp.style.height = `${Math.min(inp.scrollHeight, 140)}px`;
+    };
+    inp?.addEventListener("input", autoResize);
+    inp?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        this.sendMessage();
+      }
+    });
+
+    $("aiHubForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      this.sendMessage();
+    });
+
+    const hubSendBtn = $("aiHubSendBtn");
+    if (hubSendBtn && VoiceInput.isSupported() && !$("aiHubVoiceBtn")) {
+      const micBtn = document.createElement("button");
+      micBtn.type = "button";
+      micBtn.id = "aiHubVoiceBtn";
+      micBtn.className = "ai-hub-mic-btn";
+      micBtn.title = "Sesli giriş (Türkçe konuş)";
+      micBtn.setAttribute("aria-label", "Sesli giriş");
+      micBtn.setAttribute("aria-pressed", "false");
+      micBtn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>`;
+      hubSendBtn.insertAdjacentElement("beforebegin", micBtn);
+      micBtn.addEventListener("click", () => VoiceInput.toggle(micBtn, inp, autoResize));
+    }
+
+
+    $("aiHubAttachBtn")?.addEventListener("click", () => $("aiHubFileInput")?.click());
+    $("aiHubFileInput")?.addEventListener("change", (e) => {
+      const files = Array.from(e.target.files || []).filter((f) => f && f.type.startsWith("image/"));
+      e.target.value = "";
+      if (files.length) this.addImagesFromFiles(files);
+    });
+
+    const dropArea = $("aiHubDropArea");
+    dropArea?.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropArea.classList.add("is-drag-over");
+    });
+    dropArea?.addEventListener("dragleave", () => dropArea.classList.remove("is-drag-over"));
+    dropArea?.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropArea.classList.remove("is-drag-over");
+      const files = Array.from(e.dataTransfer?.files || []).filter((f) => f && f.type.startsWith("image/"));
+      if (files.length) this.addImagesFromFiles(files);
+    });
+
+    document.addEventListener("paste", (e) => {
+      if (Router.currentView !== "aurora-ai") return;
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const imgs = [];
+      for (const it of items) {
+        if (it.type && it.type.startsWith("image/")) {
+          const f = it.getAsFile();
+          if (f) imgs.push(f);
+        }
+      }
+      if (!imgs.length) return;
+      e.preventDefault();
+      this.addImagesFromFiles(imgs);
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && this.settingsOpen) {
+        this.closeSettingsDrawer();
+      }
+    });
+  },
+
+  async addImagesFromFiles(files) {
+    for (const f of files) {
+      if (this.pendingImages.length >= 5) {
+        Toast.show("En fazla 5 görsel eklenebilir");
+        break;
+      }
+      try {
+        const dataUrl = await VisionView.compressImage(f, 1280, 0.80);
+        this.pendingImages.push({ name: f.name || "Görsel", dataUrl });
+      } catch (_) {}
+    }
+    this.renderPendingImages();
+  },
+
+  receiveScreenshot(dataUrl) {
+    if (!dataUrl) return;
+    Router.navigate("aurora-ai");
+    if (this.pendingImages.length >= 5) {
+      Toast.show("En fazla 5 görsel eklenebilir");
+      return;
+    }
+    this.pendingImages.push({ name: "Ekran Taraması", dataUrl });
+    this.renderPendingImages();
+    if (!this.sending && this.pendingImages.length === 1 && !($("aiHubInput")?.value || "").trim()) {
+      this.sendMessage("Bu ekran görüntüsündeki tarih, saat ve planları çıkar.");
+    } else {
+      Toast.show(`Görsel sohbete eklendi (${this.pendingImages.length}/5)`);
+    }
+  },
+
+  renderPendingImages() {
+    const strip = $("aiHubImgStrip");
+    if (!strip) return;
+    if (!this.pendingImages.length) {
+      strip.classList.add("is-hidden");
+      strip.innerHTML = "";
+      return;
+    }
+    strip.classList.remove("is-hidden");
+    strip.innerHTML = "";
+    this.pendingImages.forEach((im, idx) => {
+      const card = document.createElement("div");
+      card.className = "ai-hub-img-thumb";
+      card.innerHTML = `<img src="${escapeHtml(im.dataUrl)}" alt="${escapeHtml(im.name)}" /><button type="button" aria-label="Kaldır">${ICON_CLOSE}</button>`;
+      card.querySelector("button")?.addEventListener("click", () => {
+        this.pendingImages.splice(idx, 1);
+        this.renderPendingImages();
+      });
+      strip.appendChild(card);
+    });
+  },
+
+  onEnterView() {
+    this.mountPersonalizeIntoDrawer();
+    this.loadSessions();
+  },
+
+  async loadSessions() {
+    try {
+      const d = await AuroraApi.ai.sessions.list();
+      if (d && d.ok && Array.isArray(d.sessions)) {
+        this.sessions = d.sessions;
+        this.renderSessionList();
+      }
+    } catch (_) {}
+  },
+
+  renderSessionList() {
+    const list = $("aiHubSessionList");
+    if (!list) return;
+    const filtered = this.sessions.filter((s) => {
+      if (!this.searchQuery) return true;
+      return `${s.title} ${s.preview}`.toLocaleLowerCase("tr-TR").includes(this.searchQuery);
+    });
+    if (!filtered.length) {
+      list.innerHTML = `<div class="ai-hub-empty-sb">${this.searchQuery ? "Eşleşen sohbet yok" : "Henüz kayıtlı sohbet yok"}</div>`;
+      return;
+    }
+    list.innerHTML = "";
+    filtered.forEach((s) => {
+      const row = document.createElement("div");
+      row.className = "ai-hub-session-row" + (s.id === this.activeSessionId ? " is-active" : "");
+      row.innerHTML = `
+        <button type="button" class="ai-hub-session-btn" title="${escapeHtml(s.title)}">
+          <span class="ai-hub-session-title">${escapeHtml(s.title)}</span>
+        </button>
+        <button type="button" class="ai-hub-session-del" title="Sohbeti Sil" aria-label="Sil">${ICON_CLOSE}</button>
+      `;
+      row.querySelector(".ai-hub-session-btn")?.addEventListener("click", () => this.openSession(s.id));
+      row.querySelector(".ai-hub-session-del")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.deleteSession(s.id);
+      });
+      list.appendChild(row);
+    });
+  },
+
+  startNewChat() {
+    this.activeSessionId = "";
+    this.messages = [];
+    this.pendingImages = [];
+    this.renderPendingImages();
+    if ($("aiHubChatTitle")) $("aiHubChatTitle").textContent = "Yeni Sohbet";
+    this.renderMessages();
+    this.renderSessionList();
+    $("aiHubInput")?.focus();
+  },
+
+  async openSession(sessionId) {
+    try {
+      const d = await AuroraApi.ai.sessions.get(sessionId);
+      if (!d || !d.ok || !d.session) return;
+      this.activeSessionId = d.session.id;
+      this.messages = Array.isArray(d.session.messages) ? d.session.messages : [];
+      if ($("aiHubChatTitle")) $("aiHubChatTitle").textContent = d.session.title || "Sohbet";
+      this.renderMessages();
+      this.renderSessionList();
+    } catch (_) {}
+  },
+
+  async deleteSession(sessionId) {
+    try {
+      const d = await AuroraApi.ai.sessions.delete(sessionId);
+      if (!d || !d.ok) return;
+      this.sessions = this.sessions.filter((s) => s.id !== sessionId);
+      if (this.activeSessionId === sessionId) {
+        this.startNewChat();
+      } else {
+        this.renderSessionList();
+      }
+      Toast.show("Sohbet silindi");
+    } catch (_) {}
+  },
+
+  renderMessages() {
+    const welcome = $("aiHubWelcome");
+    const box = $("aiHubMessages");
+    const stage = $("aiHubStage");
+    if (!box) return;
+
+    if (!this.messages.length) {
+      welcome?.classList.remove("is-hidden");
+      box.classList.add("is-hidden");
+      box.innerHTML = "";
+      return;
+    }
+
+    welcome?.classList.add("is-hidden");
+    box.classList.remove("is-hidden");
+    box.innerHTML = "";
+
+    this.messages.forEach((m) => {
+      const item = document.createElement("div");
+      item.className = `ai-hub-msg is-${m.role === "user" ? "user" : "assistant"}`;
+      const imgTag = m.imagesCount ? `<div class="ai-hub-msg-img-badge">${AURORA_ICONS.image}<span>${m.imagesCount} görsel eklendi</span></div>` : "";
+      item.innerHTML = `
+        <div class="ai-hub-bubble">
+          ${imgTag}
+          <div class="ai-hub-msg-text">${escapeHtml(m.content || "")}</div>
+        </div>
+      `;
+
+      if (m.role !== "user" && Array.isArray(m.actions) && m.actions.length) {
+        const actsWrap = document.createElement("div");
+        actsWrap.className = "ai-hub-actions";
+        m.actions.forEach((act) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          const isDel = act.op === "delete";
+          const isOpen = act.mode === "open" && act.existingItemId;
+          btn.className = `ai-hub-act-btn${isDel ? " is-danger" : ""}`;
+          const when = [act.date ? DateUtils.formatFriendlyTurkish(act.date) : "", act.time || ""].filter(Boolean).join(" ");
+          btn.innerHTML = isDel
+            ? `${AURORA_ICONS.trash}<span>Sil: ${escapeHtml(act.label || act.title)}</span>`
+            : isOpen
+              ? `${AURORA_ICONS.external}<span>Takvimde Aç: ${escapeHtml(act.title)}</span>`
+              : `${AURORA_ICONS.plus}<span>${escapeHtml(act.title)}${when ? " (" + escapeHtml(when) + ")" : ""}</span>`;
+          btn.addEventListener("click", () => {
+            if (isDel && act.itemId) {
+              DataStore.deleteItem(act.itemId);
+              btn.disabled = true;
+              btn.innerHTML = `${ICON_CHECK}<span>Silindi: ${escapeHtml(act.title)}</span>`;
+              Toast.show("Kayıt silindi");
+            } else if (isOpen) {
+              if (act.existingDate) CalendarView.focusDate(act.existingDate);
+              Router.navigate("calendar");
+            } else {
+              DataStore.createItem({
+                type: act.type === "note" ? "note" : "event",
+                title: act.title || act.label || "AI Plan",
+                content: act.content || "",
+                date: act.date || "",
+                time: act.time || "",
+                priority: Number(act.priority) || 0,
+                tags: Array.isArray(act.tags) ? act.tags : [],
+                shortLabel: act.shortLabel || "",
+                source: "ai-hub",
+              });
+              btn.disabled = true;
+              btn.innerHTML = `${ICON_CHECK}<span>Eklendi: ${escapeHtml(act.title)}</span>`;
+              Toast.show("Takvime eklendi");
+            }
+          });
+          actsWrap.appendChild(btn);
+        });
+        item.querySelector(".ai-hub-bubble")?.appendChild(actsWrap);
+      }
+
+      box.appendChild(item);
+    });
+
+    if (stage) {
+      requestAnimationFrame(() => { stage.scrollTop = stage.scrollHeight; });
+    }
+  },
+
+  async sendMessage(overrideText = "") {
+    if (this.sending) return;
+    const inp = $("aiHubInput");
+    const text = (overrideText || inp?.value || "").trim();
+    const imgs = this.pendingImages.map((x) => x.dataUrl);
+    if (!text && !imgs.length) return;
+
+    this.sending = true;
+    const sendBtn = $("aiHubSendBtn");
+    if (sendBtn) sendBtn.disabled = true;
+    if (inp && !overrideText) {
+      inp.value = "";
+      inp.style.height = "auto";
+    }
+    this.pendingImages = [];
+    this.renderPendingImages();
+
+    // Create a persisted session on first message
+    if (!this.activeSessionId) {
+      try {
+        const sd = await AuroraApi.ai.sessions.create((text || "Görsel Analizi").slice(0, 52));
+        if (sd && sd.ok && sd.session) {
+          this.activeSessionId = sd.session.id;
+          if ($("aiHubChatTitle")) $("aiHubChatTitle").textContent = sd.session.title;
+        }
+      } catch (_) {}
+    }
+
+    const targetSessionId = this.activeSessionId;
+    const histSnapshot = this.messages.slice(-10).map((m) => ({ role: m.role, content: m.content }));
+    this.messages.push({ role: "user", content: text || "Görseli incele", imagesCount: imgs.length });
+    this.messages.push({ role: "assistant", content: "Düşünüyor...", actions: [], _pending: true });
+    this.renderMessages();
+
+    try {
+      const d = await AuroraApi.ai.chat({
+        message: text,
+        sessionId: targetSessionId,
+        history: histSnapshot,
+        imageDataUrls: imgs,
+      });
+      if (this.activeSessionId === targetSessionId) {
+        this.messages = this.messages.filter((m) => !m._pending);
+        this.messages.push({
+          role: "assistant",
+          content: (d && d.reply) || "Yanıt alınamadı, tekrar dener misin?",
+          actions: Array.isArray(d?.actions) ? d.actions : [],
+        });
+        if (d?.session?.title && $("aiHubChatTitle")) {
+          $("aiHubChatTitle").textContent = d.session.title;
+        }
+        this.renderMessages();
+      }
+      this.loadSessions();
+    } catch (_) {
+      if (this.activeSessionId === targetSessionId) {
+        this.messages = this.messages.filter((m) => !m._pending);
+        this.messages.push({ role: "assistant", content: "Bağlantı hatası oluştu, lütfen tekrar dene.", actions: [] });
+        this.renderMessages();
+      }
+    } finally {
+      this.sending = false;
+      if (sendBtn) sendBtn.disabled = false;
+      inp?.focus();
+    }
+  },
+};
+
+window.AuroraAiHub = AuroraAiHub;
+
+
+// ==========================================================================
+// Daily AI Quick Action Sync (Priority Accuracy, Green->Purple Morph, Silent Open)
+// ==========================================================================

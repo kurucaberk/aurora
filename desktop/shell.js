@@ -838,10 +838,11 @@
   function observeThemeForDwm() {
     const sync = () => {
       const theme = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
-      desktopBridge()?.setTitlebarTheme(theme);
+      const system = document.documentElement.dataset.themeChoice === "system";
+      desktopBridge()?.setTitlebarTheme(system && /Macintosh/.test(navigator.userAgent) ? "system" : theme);
     };
     const obs = new MutationObserver(sync);
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-theme-choice"] });
     sync();
   }
 

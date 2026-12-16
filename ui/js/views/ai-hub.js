@@ -374,24 +374,28 @@ const AiProfileManager = {
   renderForm() {
     const st = DataStore.getUserSettings();
     const ta = $("aiPersonalInstrInput");
-    if (ta && document.activeElement !== ta) {
-      ta.value = st.aiPersonalInstructions || "";
-    }
-    const counter = $("aiInstrCharCount");
-    if (counter && ta) counter.textContent = `${ta.value.length} / 500`;
-
+    if (!ta) return;
+    // Server status checks and automatic toggles must not discard an unsaved draft.
+    const instructions = st.aiPersonalInstructions || "";
     const tone = st.aiTone || "balanced";
-    document.querySelectorAll("#aiToneSelector [data-ai-tone]").forEach((b) => {
-      const sel = b.dataset.aiTone === tone;
-      b.classList.toggle("is-selected", sel);
-      b.setAttribute("aria-checked", String(sel));
-    });
-
+    if (this._savedInstructions !== instructions && document.activeElement !== ta) {
+      this._savedInstructions = instructions;
+      ta.value = instructions;
+      const counter = $("aiInstrCharCount");
+      if (counter) counter.textContent = `${ta.value.length} / 500`;
+    }
+    if (this._savedTone !== tone) {
+      this._savedTone = tone;
+      document.querySelectorAll("#aiToneSelector [data-ai-tone]").forEach((b) => {
+        const selected = b.dataset.aiTone === tone;
+        b.classList.toggle("is-selected", selected);
+        b.setAttribute("aria-checked", String(selected));
+      });
+    }
     const autoEl = $("aiAutoOrganizeToggle");
     if (autoEl) autoEl.checked = st.aiAutoOrganize !== false;
     const ambEl = $("aiAmbientEnabledToggle");
     if (ambEl) ambEl.checked = st.aiAmbientEnabled !== false;
-
   },
 
   syncVisibility() {
@@ -594,9 +598,7 @@ const AmbientAiManager = {
     if (textEl) {
       textEl.innerHTML = bodyHtml;
       if (!isNew && prevBodyHtml && prevBodyHtml !== bodyHtml && !PerfManager.isLite) {
-        textEl.classList.remove("is-swapping");
-        void textEl.offsetWidth;
-        textEl.classList.add("is-swapping");
+        textEl.animate?.([{opacity:.4,transform:"translateY(3px)"},{opacity:1,transform:"none"}], {duration:140});
       }
     }
   },
@@ -650,9 +652,10 @@ const AmbientAiManager = {
   },
 
   renderAll() {
-    this.renderCalendarBar();
-    this._mountBar("view-notes", "notes");
-    this._mountBar("view-holidays", "holidays");
+    if (this.mode === "off") return;
+    const view = Router.currentView;
+    if (view === "calendar") this.renderCalendarBar();
+    if (view === "notes" || view === "holidays") this._mountBar("view-" + view, view);
   },
 };
 
@@ -672,7 +675,6 @@ const AuroraAiHub = {
 
   init() {
     this.mountSidebarAndView();
-    this.loadSessions();
   },
 
   mountSidebarAndView() {
@@ -702,7 +704,7 @@ const AuroraAiHub = {
             <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"></path>
             <path d="M5 19l1-2.5L8.5 15.5 6 14.5 5 12l-1 2.5-2.5 1 2.5 1L5 19z"></path>
           </svg>
-          <span class="nav-label nav-label-stacked">Aurora<br>AI</span>
+          <span class="nav-label nav-label-stacked">Aurora AI</span>
         `;
         const settingsNav = navContainer.querySelector('.nav-item[data-view="settings"]');
         if (settingsNav) navContainer.insertBefore(btn, settingsNav);
@@ -808,11 +810,13 @@ const AuroraAiHub = {
     this.mountPersonalizeIntoDrawer();
     if (typeof AiProfileManager !== "undefined") AiProfileManager.renderForm();
     this.settingsOpen = true;
+    document.documentElement.classList.add("prefs-open");
     $("aiHubPrefsBackdrop")?.classList.remove("is-hidden");
   },
 
   closeSettingsDrawer() {
     this.settingsOpen = false;
+    document.documentElement.classList.remove("prefs-open");
     $("aiHubPrefsBackdrop")?.classList.add("is-hidden");
   },
 
@@ -994,7 +998,10 @@ const AuroraAiHub = {
 
   renderSessionList() {
     const list = $("aiHubSessionList");
-    if (!list) return;
+    if (!list || Router.currentView !== "aurora-ai") return;
+    const key = JSON.stringify([this.activeSessionId, this.searchQuery, this.sessions.map(s => [s.id, s.title, s.preview])]);
+    if (this._listKey === key) return;
+    this._listKey = key;
     const filtered = this.sessions.filter((s) => {
       if (!this.searchQuery) return true;
       return `${s.title} ${s.preview}`.toLocaleLowerCase("tr-TR").includes(this.searchQuery);
@@ -1003,7 +1010,7 @@ const AuroraAiHub = {
       list.innerHTML = `<div class="ai-hub-empty-sb">${this.searchQuery ? "Eşleşen sohbet yok" : "Henüz kayıtlı sohbet yok"}</div>`;
       return;
     }
-    list.innerHTML = "";
+    const rows = document.createDocumentFragment();
     filtered.forEach((s) => {
       const row = document.createElement("div");
       row.className = "ai-hub-session-row" + (s.id === this.activeSessionId ? " is-active" : "");
@@ -1018,8 +1025,9 @@ const AuroraAiHub = {
         e.stopPropagation();
         this.deleteSession(s.id);
       });
-      list.appendChild(row);
+      rows.appendChild(row);
     });
+    list.replaceChildren(rows);
   },
 
   startNewChat() {

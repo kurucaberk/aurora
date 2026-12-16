@@ -7,13 +7,6 @@
   <link rel="icon" type="image/png" href="aurora-logo.png" />
   <link rel="apple-touch-icon" href="aurora-logo.png" />
 
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
-    rel="stylesheet"
-  />
-
   <script>
     (function () {
       try {
@@ -22,12 +15,15 @@
           var raw = localStorage.getItem("appState");
           if (raw) t = JSON.parse(raw)?.userSettings?.theme;
         }
+        t = t || "system";
+        document.documentElement.dataset.themeChoice = t;
         var dark = (t === "dark") || (t === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
         if (dark) document.documentElement.setAttribute("data-theme", "dark");
       } catch (_) {}
     })();
   </script>
 
+  <link rel="stylesheet" href="ui/css/tokens.css" />
   <link rel="stylesheet" href="ui/css/base.css" />
   <link rel="stylesheet" href="ui/css/views.css" />
   <link rel="stylesheet" href="ui/css/overlays.css" />
@@ -39,6 +35,7 @@
   <link rel="stylesheet" href="desktop/shell.css" />
   <link rel="stylesheet" href="desktop/focus.css" />
   <link rel="stylesheet" href="desktop/drawer.css" />
+  <link rel="stylesheet" href="ui/css/studio.css" />
 </head>
 <body>
   <div class="app-shell">
@@ -166,7 +163,7 @@
                 id="quickPlanInput"
                 class="plan-input"
                 rows="2"
-                placeholder="Şimdi ne planlayalım? (Örn: Yarın öğlen proje toplantısı veya haftaya prş akşam teslim)"
+                placeholder="Bugün ne planlayalım? Örneğin, yarın 14.00’te proje toplantısı"
                 aria-label="Şimdi ne planlayalım?"
               ></textarea>
               <div class="plan-bubble-actions">
@@ -598,7 +595,7 @@
             <div class="settings-card">
               <div class="settings-row-header">
                 <span class="settings-label">Görünüm Teması</span>
-                <span class="settings-hint">Göz yormayan pastel açık veya koyu tema arasında geçiş yap.</span>
+                <span class="settings-hint">Açık, koyu veya cihazınla eşleşen sistem temasını seç.</span>
               </div>
               <div class="theme-picker" role="radiogroup" aria-label="Tema seçimi" id="themeSelector">
                 <button type="button" class="theme-option" data-theme-choice="light" role="radio" aria-checked="true">

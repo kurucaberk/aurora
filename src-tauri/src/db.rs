@@ -103,7 +103,7 @@ impl Database {
         let defaults: [(&str, &str); 10] = [
             ("name", ""),
             ("role", "student"),
-            ("theme", "light"),
+            ("theme", "system"),
             ("roleConfig", "{}"),
             ("nvidiaModel", DEFAULT_MODEL),
             ("aiPersonalInstructions", ""),

@@ -25,3 +25,9 @@ Desktop.ini
 .idea/
 *.log
 *.tmp
+
+# Local signing material
+*.p12
+*.pfx
+*.keychain-db
+*.p8

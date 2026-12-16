@@ -33,6 +33,10 @@ if [ -f aurora-logo.png ]; then
 fi
 
 echo "[4/5] Universal macOS .dmg derleniyor..."
+mkdir -p dist-desktop
+cp -R ui desktop dist-desktop/
+cp desktop/index.html aurora-logo.png aurora-logo.ico dist-desktop/
+test -s dist-desktop/ui/api/tauri-adapter.js
 cargo tauri build \
   --target universal-apple-darwin \
   --config src-tauri/tauri.macos.conf.json \

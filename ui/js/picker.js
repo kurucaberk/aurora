@@ -419,10 +419,14 @@ const PastelPicker = (() => {
       }
     });
 
+    let pending = 0;
     const repositionIfOpen = (e) => {
       if (!popover || popover.classList.contains("is-hidden")) return;
       if (e && e.target && popover.contains(e.target)) return;
-      positionPopover();
+      if (!pending) pending = requestAnimationFrame(() => {
+        pending = 0;
+        if (popover && !popover.classList.contains("is-hidden")) positionPopover();
+      });
     };
 
     window.addEventListener("resize", repositionIfOpen, { passive: true });

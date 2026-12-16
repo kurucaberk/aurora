@@ -377,7 +377,7 @@ const DailyAiActionEnhancer = {
   actions: [],
   _observer: null,
   _rafId: null,
-  _fetchWrapped: false,
+  _titles: new WeakMap(),
 
   _normLabel(str) {
     return DateTimeParser.normalize(String(str || "").replace(/\s+/g, " ").trim());
@@ -403,7 +403,12 @@ const DailyAiActionEnhancer = {
     return items.find((it) => {
       if (it.completed) return false;
       if (act.date && it.date && act.date !== it.date) return false;
-      const itTitle = this._normLabel(it.title || "");
+      let cached = this._titles.get(it);
+      if (!cached || cached.raw !== it.title) {
+        cached = {raw:it.title, normalized:this._normLabel(it.title || "")};
+        this._titles.set(it, cached);
+      }
+      const itTitle = cached.normalized;
       if (!itTitle) return false;
       return (
         (targetTitle && (itTitle === targetTitle || itTitle.includes(targetTitle) || targetTitle.includes(itTitle))) ||
@@ -447,8 +452,8 @@ const DailyAiActionEnhancer = {
   },
 
   _syncDom() {
-    const homeEl = $("view-home");
-    if (!homeEl || !this.actions.length) return;
+    const homeEl = $("homeAiContainer");
+    if (Router.currentView !== "home" || !homeEl || !this.actions.length) return;
 
     const candidates = Array.from(homeEl.querySelectorAll("button")).filter((btn) => {
       if (btn.closest("#quickPlanForm, .suggestion-chips, #todayPlansBody, #homeCmdTriggerBtn, .aurora-ambient-bar")) {
@@ -542,7 +547,7 @@ const DailyAiActionEnhancer = {
   },
 
   scheduleSync() {
-    if (this._rafId) return;
+    if (this._rafId || Router.currentView !== "home") return;
     this._rafId = requestAnimationFrame(() => {
       this._rafId = null;
       this._syncDom();
@@ -553,7 +558,7 @@ const DailyAiActionEnhancer = {
     if (!Array.isArray(list)) return;
     this.actions = list.map((a) => ({ ...a }));
     this.scheduleSync();
-    setTimeout(() => this._syncDom(), 120);
+
   },
 
   init() {
@@ -571,10 +576,12 @@ const DailyAiActionEnhancer = {
       this.setActions(cachedActions);
     }
 
-    const homeEl = $("view-home");
+    const homeEl = $("homeAiContainer");
     if (homeEl && !this._observer) {
       this._observer = new MutationObserver(() => this.scheduleSync());
-      this._observer.observe(homeEl, { childList: true, subtree: true });
+      // Reconcile only when the AI card is replaced. Observing its children
+      // would trigger another frame every time we update a badge or icon.
+      this._observer.observe(homeEl, { childList: true });
     }
   },
 };

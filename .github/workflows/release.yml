@@ -7,12 +7,12 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Yayınlanacak sürüm etiketi (mevcut etiket, örn. v3.0.0)"
+        description: "Yayınlanacak sürüm etiketi (mevcut etiket, örn. v3.0.1)"
         required: true
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ inputs.tag || github.ref_name }}
@@ -57,7 +57,10 @@ jobs:
 
   build-windows:
     needs: prepare
-    runs-on: windows-latest
+    runs-on: windows-2025
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -77,39 +80,87 @@ jobs:
         with:
           workspaces: src-tauri
 
-      - name: Kurulumsuz Aurora.exe derle ve imzala (sertifika varsa)
+      - name: Kurulumsuz Aurora.exe derle
+        shell: pwsh
+        run: |
+          cargo build --release --manifest-path src-tauri\Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item "src-tauri\target\release\Aurora.exe" "dist\Aurora.exe"
+
+      - name: Windows imza ayarlarını doğrula
+        id: signing
+        shell: bash
+        env:
+          REQUIRE_SIGNING: ${{ vars.REQUIRE_SIGNING }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          AZURE_ENDPOINT: ${{ secrets.AZURE_ENDPOINT }}
+          AZURE_ACCOUNT: ${{ secrets.AZURE_ACCOUNT }}
+          AZURE_PROFILE: ${{ secrets.AZURE_PROFILE }}
+          SIGN_CERT_BASE64: ${{ secrets.SIGN_CERT_BASE64 }}
+          SIGN_CERT_PASSWORD: ${{ secrets.SIGN_CERT_PASSWORD }}
+        run: bash .github/scripts/signing-mode.sh windows
+
+      - name: Azure OIDC
+        if: steps.signing.outputs.mode == 'azure'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Microsoft Artifact Signing
+        if: steps.signing.outputs.mode == 'azure'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ secrets.AZURE_ENDPOINT }}
+          signing-account-name: ${{ secrets.AZURE_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_PROFILE }}
+          files-folder: ${{ github.workspace }}\dist
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Mevcut OV sertifikası ile imzala
+        if: steps.signing.outputs.mode == 'pfx'
         shell: pwsh
         env:
           SIGN_CERT_BASE64: ${{ secrets.SIGN_CERT_BASE64 }}
           SIGN_CERT_PASSWORD: ${{ secrets.SIGN_CERT_PASSWORD }}
         run: |
-          cargo build --release --manifest-path src-tauri\Cargo.toml
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item -Force "src-tauri\target\release\Aurora.exe" "dist\Aurora.exe"
-
-          if ($env:SIGN_CERT_BASE64 -and $env:SIGN_CERT_PASSWORD) {
-            $pfxPath = Join-Path $env:RUNNER_TEMP "aurora_sign.pfx"
-            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:SIGN_CERT_BASE64))
-            $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+          $pfx = Join-Path $env:RUNNER_TEMP "aurora_sign.pfx"
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGN_CERT_BASE64))
+            $tool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" |
               Sort-Object FullName -Descending | Select-Object -First 1
-            if ($signtool) {
-              & $signtool.FullName sign /f $pfxPath /p $env:SIGN_CERT_PASSWORD /fd SHA256 /tr "http://timestamp.digicert.com" /td SHA256 "dist\Aurora.exe"
-              if ($LASTEXITCODE -ne 0) {
-                Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
-                exit $LASTEXITCODE
-              }
-            }
-            Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+            if (!$tool) { throw "SignTool bulunamadı." }
+            & $tool.FullName sign /f $pfx /p $env:SIGN_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 dist\Aurora.exe
+            if ($LASTEXITCODE -ne 0) { throw "İmzalama başarısız." }
+          } finally {
+            Remove-Item $pfx -Force -ErrorAction SilentlyContinue
           }
 
+      - name: Authenticode imzasını ve zaman damgasını doğrula
+        if: steps.signing.outputs.mode != 'unsigned'
+        shell: pwsh
+        run: |
+          $signature = Get-AuthenticodeSignature dist\Aurora.exe
+          if ($signature.Status -ne "Valid" -or !$signature.TimeStamperCertificate) {
+            throw "Geçerli, zaman damgalı imza bulunamadı."
+          }
+
+      - name: Windows dosya özeti
+        shell: pwsh
+        run: |
           $hash = (Get-FileHash dist\Aurora.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  Aurora.exe" | Set-Content -Encoding ascii dist\SHA256SUMS-windows.txt
           Get-Content dist\SHA256SUMS-windows.txt
 
       - name: Windows çıktılarını yükle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: aurora-windows
           path: |
@@ -154,7 +205,20 @@ jobs:
           test -s dist-desktop/index.html
           test -s dist-desktop/ui/api/tauri-adapter.js
 
-      - name: macOS ikonu (icon.icns) oluştur ve Universal .dmg derle
+      - name: macOS imza ayarlarını doğrula
+        id: signing
+        shell: bash
+        env:
+          REQUIRE_SIGNING: ${{ vars.REQUIRE_SIGNING }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash .github/scripts/signing-mode.sh macos
+
+      - name: macOS ikonu ve Universal uygulama derle
         shell: bash
         run: |
           set -euo pipefail
@@ -175,20 +239,28 @@ jobs:
           cargo tauri build \
             --target universal-apple-darwin \
             --config src-tauri/tauri.macos.conf.json \
-            --bundles dmg
+            --bundles app
 
-          mkdir -p dist
-          DMG_SRC="$(find src-tauri/target/universal-apple-darwin/release/bundle/dmg -maxdepth 1 -name '*.dmg' | head -n 1)"
-          if [ -z "$DMG_SRC" ]; then
-            echo "HATA: Universal .dmg bulunamadı!"
-            exit 1
-          fi
-          cp -f "$DMG_SRC" dist/Aurora-universal.dmg
+      - name: Universal DMG oluştur, yapılandırılmışsa imzala ve Apple onayını doğrula
+        shell: bash
+        env:
+          SIGN_MODE: ${{ steps.signing.outputs.mode }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash .github/scripts/package-macos.sh
+
+      - name: macOS dosya özeti
+        shell: bash
+        run: |
           shasum -a 256 dist/Aurora-universal.dmg | awk '{print $1 "  Aurora-universal.dmg"}' > dist/SHA256SUMS-macos.txt
           cat dist/SHA256SUMS-macos.txt
 
       - name: macOS çıktılarını yükle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: aurora-macos
           path: |
@@ -197,17 +269,19 @@ jobs:
           retention-days: 1
 
   publish-release:
+    permissions:
+      contents: write
     needs: [prepare, build-windows, build-macos]
     runs-on: ubuntu-latest
     steps:
       - name: Windows çıktılarını indir
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: aurora-windows
           path: release-assets
 
       - name: macOS çıktılarını indir
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: aurora-macos
           path: release-assets
@@ -225,6 +299,7 @@ jobs:
           ls -lh release-assets/
           cat release-assets/SHA256SUMS.txt
 
+          (cd release-assets && sha256sum --check SHA256SUMS.txt)
           # Yalnızca 3 dosya yayınlanır: Aurora.exe (kurulumsuz), Aurora-universal.dmg, SHA256SUMS.txt
           if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "$TAG" \

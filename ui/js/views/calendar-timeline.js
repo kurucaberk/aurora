@@ -385,6 +385,10 @@ Object.assign(CalendarView, {
       if (reqId !== this._scheduleReqId || targetDate !== this.selectedDate) return;
       const data = await AuroraApi.schedule.getDay(targetDate);
       if (!data || !data.ok || reqId !== this._scheduleReqId || targetDate !== this.selectedDate) return;
+      if (Router.currentView !== "calendar") {
+        ViewScheduler.dirty.calendar = true;
+        return;
+      }
       const prevSig = this._scheduleSignature(this._lastScheduleData);
       const nextSig = this._scheduleSignature(data);
       this._lastScheduleData = data;

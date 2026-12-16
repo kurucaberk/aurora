@@ -161,7 +161,7 @@ class DataStoreClass {
       const settingsChanged = prevSettingsJson !== nextSettingsJson;
 
       localStorage.setItem("auraSqliteMigrated", "1");
-      try { localStorage.setItem("auroraThemeCache", remoteSettings.theme || "light"); } catch (_) {}
+      try { localStorage.setItem("auroraThemeCache", remoteSettings.theme || "system"); } catch (_) {}
       if (Array.isArray(remote.drawerItems)) {
         window.__AURORA_DRAWER_ITEMS__ = remote.drawerItems;
       }

@@ -401,6 +401,10 @@ pub fn desktop_set_opacity(pct: i32, app: AppHandle, state: State<'_, AppState>)
 pub fn desktop_set_titlebar_theme(theme: String, app: AppHandle) -> bool {
     let is_dark = theme.trim().eq_ignore_ascii_case("dark");
     if let Some(w) = app.get_webview_window("main") {
+        #[cfg(target_os = "macos")]
+        if theme == "system" {
+            return w.set_theme(None).is_ok();
+        }
         platform::apply_window_theme(&w, is_dark);
     }
     true
@@ -434,8 +438,14 @@ pub fn desktop_notify_app_ready(app: AppHandle, state: State<'_, AppState>) -> b
         }
 
         let s = state.db.get_settings(&state.secrets, false);
-        let is_dark = s.theme.eq_ignore_ascii_case("dark");
-        platform::apply_window_theme(&w, is_dark);
+        if s.theme == "system" {
+            #[cfg(target_os = "macos")]
+            let _ = w.set_theme(None);
+            #[cfg(windows)]
+            platform::apply_window_theme(&w, matches!(w.theme(), Ok(tauri::Theme::Dark)));
+        } else {
+            platform::apply_window_theme(&w, s.theme.eq_ignore_ascii_case("dark"));
+        }
         if op < 100 {
             platform::set_window_opacity(&w, op);
         }

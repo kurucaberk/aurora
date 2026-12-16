@@ -1035,27 +1035,20 @@ const HolidayEngine = {
   },
 
   renderAll() {
-    this.reorderYearFilters();
-    this.renderHolidaysView();
-    this.renderHomeCard();
-    this.renderHomeChips();
+    if (Router.currentView === "holidays") {
+      this.reorderYearFilters();
+      this.renderHolidaysView();
+    } else if (Router.currentView === "home") {
+      this.renderHomeCard();
+      this.renderHomeChips();
+    }
   },
 
   init() {
     this._buildDayMap();
     this.bindFilters();
+    ViewScheduler.dirty.holidays = Router.currentView !== "holidays";
     this.renderAll();
-
-    DataStore.subscribe((_, type, changedKeys) => {
-      if (type === "items") {
-        this.renderAll();
-      } else if (type === "settings") {
-        const keys = Array.isArray(changedKeys) ? changedKeys : null;
-        if (!keys || keys.includes("role") || keys.includes("roleConfig")) {
-          this.renderAll();
-        }
-      }
-    });
   },
 };
 

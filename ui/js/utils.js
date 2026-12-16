@@ -8,7 +8,7 @@ const PRIORITY_OPTIONS_HTML = `
   <option value="3">Kritik</option>
 `;
 const DEFAULT_STATE = {
-  userSettings: { name: "", role: "student", theme: "light" },
+  userSettings: { name: "", role: "student", theme: "system" },
   items: [],
   habitProfile: {},
   dailyAiCache: null,

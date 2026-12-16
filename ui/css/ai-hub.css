@@ -26,7 +26,7 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  transition: width 0.18s ease, opacity 0.16s ease;
+  transition: opacity var(--motion);
 }
 
 .ai-hub-sidebar.is-collapsed {
@@ -606,8 +606,7 @@ html.web-app .ai-hub-prefs-backdrop {
   padding: 16px !important;
   box-sizing: border-box !important;
   background: rgba(10, 12, 18, 0.50);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+
   display: flex;
   justify-content: flex-end;
 }
@@ -714,7 +713,6 @@ html.web-app .notes-past-section {
 }
 
 html.web-app.is-switching-view #view-notes,
-html.web-app.is-switching-view #view-notes *,
 html.web-app.is-switching-view #seasonalAuroraTopGlow,
 html.web-app.is-switching-view #seasonalStarfield {
   animation-play-state: paused !important;

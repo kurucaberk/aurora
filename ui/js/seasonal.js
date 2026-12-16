@@ -86,7 +86,6 @@ const SeasonalAtmosphere = (() => {
     ".calendar-board",
     ".day-detail-panel",
     ".note-editor-card",
-    ".note-card",
     ".holiday-card",
     ".settings-card",
   ].join(", ");
@@ -701,7 +700,7 @@ const SeasonalAtmosphere = (() => {
     if (!_isActive || !root || !root.querySelectorAll) return;
     const targets = root.querySelectorAll(CARD_SELECTORS);
     targets.forEach((card, idx) => {
-      if (card.querySelector(":scope > .seasonal-snow-cap")) return;
+      if (card.closest("#aiHubPrefsBody") || card.querySelector(":scope > .seasonal-snow-cap")) return;
       const key = _resolveCardSnowKey(card, idx);
       const variantIdx = _hashKey(key) % SNOW_DRIFT_VARIANTS.length;
       const cap = document.createElement("span");
@@ -714,7 +713,7 @@ const SeasonalAtmosphere = (() => {
 
   function observeDynamicCards() {
     disconnectCardObservers();
-    const hostIds = ["homeAiContainer", "notesGrid", "holidaysGrid"];
+    const hostIds = ["homeAiContainer", "holidaysGrid"];
     hostIds.forEach((id) => {
       const host = document.getElementById(id);
       if (!host) return;
@@ -938,7 +937,7 @@ const SeasonalAtmosphere = (() => {
     let lastTs = 0;
 
     function _isSleeping() {
-      return document.hidden || document.documentElement.classList.contains("desktop-sleeping");
+      return document.hidden || document.documentElement.classList.contains("desktop-sleeping") || document.documentElement.classList.contains("is-aurora-ai-view");
     }
 
     function loop(ts) {
@@ -964,6 +963,7 @@ const SeasonalAtmosphere = (() => {
     }
 
     const onWakeOrVis = () => {
+      if (_isSleeping()) return;
       const isStaticNow = reducedMotion || _isPerfLite();
       if (isStaticNow) {
         if (_snowLoopId) {
@@ -980,6 +980,7 @@ const SeasonalAtmosphere = (() => {
     };
     document.addEventListener("visibilitychange", onWakeOrVis);
     window.addEventListener("aurora:wake", onWakeOrVis);
+    window.addEventListener("aurora:viewchange", onWakeOrVis);
     window.addEventListener("aurora:perfchange", onWakeOrVis);
 
     if (staticMode) {
@@ -1001,6 +1002,7 @@ const SeasonalAtmosphere = (() => {
       }
       document.removeEventListener("visibilitychange", onWakeOrVis);
       window.removeEventListener("aurora:wake", onWakeOrVis);
+      window.removeEventListener("aurora:viewchange", onWakeOrVis);
       window.removeEventListener("aurora:perfchange", onWakeOrVis);
       canvas.remove();
       stars.remove();
@@ -1027,9 +1029,9 @@ const SeasonalAtmosphere = (() => {
       <svg class="snowglobe-svg" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <defs>
           <radialGradient id="sgSky" cx="42%" cy="28%" r="72%">
-            <stop offset="0%" stop-color="#1E3A5F" />
-            <stop offset="55%" stop-color="#171E38" />
-            <stop offset="100%" stop-color="#0D1124" />
+            <stop offset="0%" style="stop-color:var(--globe-top)" />
+            <stop offset="55%" style="stop-color:var(--globe-mid)" />
+            <stop offset="100%" style="stop-color:var(--globe-edge)" />
           </radialGradient>
           <linearGradient id="sgAurora" x1="12" y1="10" x2="60" y2="28" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stop-color="#2DD4BF" stop-opacity="0.6" />
@@ -1052,7 +1054,7 @@ const SeasonalAtmosphere = (() => {
         </defs>
 
         <g clip-path="url(#sgClip)">
-          <circle cx="36" cy="33" r="27" fill="url(#sgSky)" />
+          <circle cx="36" cy="33" r="27" fill="url(#sgSky)" fill-opacity=".83" />
           <path d="M8 20 Q24 10 38 18 T65 14 L65 26 Q42 30 28 22 T8 28 Z" fill="url(#sgAurora)" />
           <ellipse cx="36" cy="57" rx="30" ry="12" fill="#E6F2FC" />
           <ellipse cx="36" cy="59" rx="28" ry="10" fill="#FFFFFF" />
@@ -1088,7 +1090,7 @@ const SeasonalAtmosphere = (() => {
           <circle class="globe-flake gf-6" cx="42" cy="12" r="1" fill="#FFFFFF" />
         </g>
 
-        <circle cx="36" cy="33" r="26.5" fill="url(#sgGlass)" stroke="rgba(186,230,253,0.58)" stroke-width="1.4" />
+        <circle cx="36" cy="33" r="26.5" fill="url(#sgGlass)" stroke="var(--globe-edge)" stroke-width="1.4" />
         <path d="M18 22 A21 21 0 0 1 32 10.5" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" opacity="0.52" />
         <path d="M21 56.5 Q36 59.5 51 56.5 L54 64.5 Q36 68 18 64.5 Z" fill="url(#sgBase)" stroke="rgba(179,170,238,0.42)" stroke-width="1" />
         <path d="M23.5 58.6 Q36 61 48.5 58.6" stroke="#FDE68A" stroke-width="1.1" stroke-linecap="round" opacity="0.65" />

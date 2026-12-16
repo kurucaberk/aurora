@@ -18,19 +18,48 @@ const NotesView = {
       this.render();
     } else {
       ViewScheduler.dirty.notes = true;
-      // Pre-build the notes DOM during idle time so first tab switch is frame-drop free
-      const prewarm = () => {
-        if (ViewScheduler.dirty.notes && Router.currentView !== "notes") {
-          ViewScheduler.dirty.notes = false;
-          this.render();
-        }
-      };
-      if (typeof requestIdleCallback === "function") {
-        requestIdleCallback(prewarm, { timeout: 650 });
-      } else {
-        setTimeout(prewarm, 260);
-      }
     }
+  },
+
+  // Track the last card instead of reading layout on every scroll.
+  queueBatch(batch, tail) {
+    if (!window.IntersectionObserver || !tail) {
+      this._batches.push(batch);
+      this.resumeBatches();
+      return;
+    }
+    if (!this._nearEnd) {
+      this._nearEnd = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+          const next = this._pendingCards.get(entry.target);
+          if (!next || !entry.isIntersecting) continue;
+          this._nearEnd.unobserve(entry.target);
+          this._pendingCards.delete(entry.target);
+          this._batches.push(next);
+        }
+        this.resumeBatches();
+      }, {rootMargin: "650px 0px"});
+    }
+    this._pendingCards.set(tail, batch);
+    this._nearEnd.observe(tail);
+  },
+
+  resumeBatches() {
+    if (this._batchFrame || !this._batches?.length || Router.currentView !== "notes") return;
+    this._batchFrame = requestAnimationFrame(() => {
+      this._batchFrame = 0;
+      if (Router.currentView !== "notes" || !this._batches.length) return;
+      const batch = this._batches.shift();
+      const start = performance.now();
+      const frag = document.createDocumentFragment();
+      do {
+        frag.appendChild(batch.card(batch.items[batch.i++], batch.past));
+      } while (batch.i < batch.items.length && performance.now() - start < 4 && frag.childElementCount < 9);
+      const tail = frag.lastElementChild;
+      batch.host.insertBefore(frag, batch.before);
+      if (batch.i < batch.items.length) this.queueBatch(batch, tail);
+      this.resumeBatches();
+    });
   },
 
   bindGridDelegation() {
@@ -519,6 +548,9 @@ const NotesView = {
       return;
     }
     this._lastRenderSig = renderSig;
+    this._nearEnd?.disconnect();
+    this._pendingCards = new WeakMap();
+    this._batches = [];
 
     if (!activeItems.length && !pastItems.length) {
       grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><h3 class="empty-title">Gösterilecek kayıt bulunamadı</h3><p class="empty-description">Yukarıdaki alandan yeni bir not ekleyebilir veya arama/filtre kriterini temizleyebilirsin.</p></div>`;
@@ -614,9 +646,9 @@ const NotesView = {
       return card;
     };
 
-    const renderToken = (this._renderToken = (this._renderToken || 0) + 1);
+
     const wasPastOpen = Boolean(grid.querySelector(".notes-past-section")?.open);
-    const INITIAL_BATCH = 16;
+    const INITIAL_BATCH = 9;
     const firstBatch = activeItems.slice(0, INITIAL_BATCH);
     const remainingBatch = activeItems.slice(INITIAL_BATCH);
 
@@ -638,11 +670,10 @@ const NotesView = {
       const pastGrid = pastSection.querySelector("#notesPastGrid");
       let pastHydrated = false;
       const hydratePast = () => {
-        if (pastHydrated || !pastGrid) return;
+        if (pastHydrated || !pastGrid || (!wasPastOpen && !pastGrid.isConnected)) return;
         pastHydrated = true;
-        const pastFrag = document.createDocumentFragment();
-        pastItems.forEach((item) => pastFrag.appendChild(createCard(item, true)));
-        pastGrid.appendChild(pastFrag);
+        this._batches.unshift({items:pastItems, i:0, card:createCard, past:true, host:pastGrid, before:null});
+        this.resumeBatches();
       };
       if (wasPastOpen) {
         hydratePast();
@@ -657,16 +688,8 @@ const NotesView = {
     grid.replaceChildren(activeFrag);
 
     if (remainingBatch.length) {
-      requestAnimationFrame(() => {
-        if (this._renderToken !== renderToken) return;
-        const restFrag = document.createDocumentFragment();
-        remainingBatch.forEach((item) => restFrag.appendChild(createCard(item, false)));
-        if (pastSection && pastSection.parentNode === grid) {
-          grid.insertBefore(restFrag, pastSection);
-        } else {
-          grid.appendChild(restFrag);
-        }
-      });
+      this.queueBatch({items:remainingBatch, i:0, card:createCard, past:false, host:grid, before:pastSection},
+        pastSection ? pastSection.previousElementSibling : grid.lastElementChild);
     }
   },
 };

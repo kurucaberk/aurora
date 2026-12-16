@@ -1,0 +1,177 @@
+/* Shared app surfaces. Layout remains native to the mobile and desktop shells. */
+html { background:var(--bg); accent-color:var(--accent); -webkit-text-size-adjust:100% }
+body {font-family:var(--font-sans); letter-spacing:-.012em}
+body :is(input,textarea,select,button) {color-scheme:inherit; font-family:inherit}
+body :is(input,textarea,select) {caret-color:var(--accent)}
+body :is(input,textarea)::placeholder {color:var(--muted); opacity:1}
+body select option {color:var(--text);background:var(--surface)}
+:where(html,body,body *) {scrollbar-width:thin;scrollbar-color:var(--border) transparent}
+::-webkit-scrollbar {width:8px;height:8px}
+::-webkit-scrollbar-thumb {background:var(--border);border-radius:var(--radius-pill)}
+body :focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+body .main-content {
+  background:radial-gradient(ellipse 70% 260px at 85% 0,var(--lilac),transparent),
+             radial-gradient(ellipse 50% 220px at 0 0,var(--mint),transparent);
+}
+body .sidebar {background:var(--surface);border-color:var(--border)}
+body .nav-item.is-active {background:var(--lilac);color:var(--accent)}
+body .nav-item {transition:transform var(--motion)}
+.sidebar .sidebar-brand {margin:0 0 var(--space-5);padding:0 0 var(--space-4)}
+.sidebar .brand-logo-img {box-shadow:none;width:34px;height:34px}
+.sidebar .brand-name {letter-spacing:-.045em;font-size:18px;font-weight:800}
+@media(min-width:1100px) {
+  :root {--sidebar-width:202px}
+  .sidebar {padding:var(--space-5) var(--space-4)}
+  .sidebar .sidebar-brand,.sidebar .nav-item {flex-direction:row;justify-content:flex-start;gap:var(--space-3);padding-inline:var(--space-3)}
+  .sidebar .nav-item {min-height:46px;border-radius:var(--radius-md)}
+  .sidebar .nav-label {font-size:13px;letter-spacing:-.012em}
+  .sidebar .nav-item.is-active::after {content:"";width:6px;height:6px;border-radius:50%;background:currentColor;margin-left:auto}
+  .sidebar .nav-item:hover {transform:translateX(2px)}
+  .sidebar .nav-list {gap:var(--space-1)}
+  .sidebar #seasonalGarland {opacity:.48;width:16px;overflow:hidden}
+  .hero-brand-lockup {display:none}
+  .hero-brand-bar {position:absolute;right:0;top:0}
+  .hero-header {position:relative}
+  .hero-meta-row {padding-right:162px}
+}
+@media(min-width:769px) {
+  .sidebar {overflow-y:auto;scrollbar-width:none}
+  .nav-list {min-height:max-content}
+  .view:not(.view-wide):not(#view-aurora-ai) {max-width:900px}
+  .home-container {gap:var(--space-5)}
+  .sidebar .nav-item[data-view=settings] {margin-top:auto}
+  .view-header,.hero-header {padding-block:var(--space-2)}
+  .calendar-layout {grid-template-columns:minmax(0,1fr) clamp(280px,27vw,360px);gap:var(--space-4)}
+}
+@media(min-width:769px) and (max-width:1000px) {
+  .main-content {padding-inline:var(--space-4)}
+  .calendar-layout {grid-template-columns:1fr}
+}
+@media(max-width:768px) {
+  body .sidebar {box-shadow:0 -1px 0 var(--border)}
+  body .sidebar .nav-item {border-radius:var(--radius-md)}
+  body .main-content {background-size:100% 210px;background-repeat:no-repeat}
+  .theme-picker {flex-wrap:wrap}
+  #themeSelector {grid-template-columns:1fr}
+}
+body .greeting-title,body .view-title {font-size:var(--heading);line-height:1.16;font-weight:800;letter-spacing:-.05em;text-wrap:balance}
+body .view-title {font-size:clamp(26px,2.5vw,36px)}
+body .view-subtitle {font-size:14px;line-height:1.55;max-width:60ch}
+body .card-title,body .settings-label,body .note-card-title,body .holiday-card-title,body .ai-hub-prefs-head h3 {
+  font-weight:750;letter-spacing:-.028em;font-size:16px;line-height:1.35
+}
+body :is(.settings-card,.holiday-card,.summary-card,.note-card,.note-editor-card,.calendar-board,.day-detail-panel,.ai-hub-shell,.ai-plan-box,.plan-bubble,.aurora-chat-panel,.cmd-dialog,.vision-card,.focus-panel,.drawer-panel) {
+  border:1px solid var(--border);border-radius:var(--radius-lg);box-shadow:var(--shadow-sm);
+}
+body :is(.summary-card,.settings-card,.note-editor-card,.calendar-board,.day-detail-panel,.plan-bubble) {background:var(--surface)}
+body .plan-bubble {padding:clamp(14px,2vw,24px);border-color:color-mix(in srgb,var(--accent) 33%,var(--border));box-shadow:var(--shadow-md)}
+body .plan-bubble:focus-within {box-shadow:var(--shadow-focus);border-color:var(--accent)}
+body .plan-input {letter-spacing:-.02em;font-size:clamp(16px,1.35vw,20px);line-height:1.55}
+body .plan-bubble-actions {padding-top:var(--space-3);border-top:1px solid var(--border)}
+body .summary-card .card-dot {width:10px;height:10px;border-radius:3px;transform:rotate(45deg)}
+body .card-badge,body .role-badge {border-radius:var(--radius-pill);background:var(--lilac);color:var(--accent)}
+body .summary-card:nth-child(even) .card-badge {background:var(--peach);color:var(--warm)}
+body .settings-card {padding:clamp(16px,2vw,26px)}
+body :is(.field-input,.search-box,.ai-tone-card,.theme-option,.ai-hub-input-box) {border-radius:var(--radius-md)}
+body .field-input {border-color:var(--border);background:var(--bg);color:var(--text)}
+body :is(.btn-primary,.btn-soft,.filter-pill,.ai-preset-chip,.ai-hub-prefs-btn,.ai-hub-starter-chip) {border-radius:var(--radius-pill);font-weight:650;transition:transform var(--motion),opacity var(--motion)}
+body .btn-primary {background:var(--accent);color:var(--on-accent);box-shadow:none}
+body .btn-primary:active {transform:scale(.98)}
+body .theme-preview-system {background:linear-gradient(120deg,#faf8f5 50%,#242632 50%)}
+body .ai-hub-sidebar {background:var(--bg);transition:opacity var(--motion)}
+body .ai-hub-session-row.is-active {background:var(--lilac);border-radius:var(--radius-md)}
+body .ai-hub-orb {background:linear-gradient(135deg,var(--mint),var(--lilac));color:var(--accent);box-shadow:none}
+body .ai-hub-prefs-head {padding:var(--space-4) var(--space-5)}
+html body #aiHubPrefsBackdrop {backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(18,17,31,.44)}
+html body #aiHubPrefsDrawer {box-shadow:var(--shadow-md);background:var(--bg);min-height:0}
+#aiHubPrefsBody {min-height:0;overscroll-behavior:contain;contain:layout paint;scroll-behavior:auto}
+#aiHubPrefsBody .settings-card {box-shadow:none;transition:none}
+#aiHubPrefsBody .seasonal-snow-cap {display:none}
+html .aurora-demo-bar {backdrop-filter:none;-webkit-backdrop-filter:none}
+body .calendar-grid,body .calendar-weekdays {grid-template-columns:repeat(7,minmax(0,1fr));column-gap:clamp(3px,.45vw,7px)}
+body .calendar-grid {align-items:start;grid-auto-rows:auto}
+body .calendar-grid .cal-day-cell {
+  width:100%;height:auto;min-width:0;min-height:0;aspect-ratio:1 / 1;align-self:start;
+  overflow:hidden;appearance:none;-webkit-appearance:none;box-sizing:border-box;
+  border-radius:clamp(8px,1vw,15px);padding:clamp(3px,.55vw,9px);
+}
+.calendar-board {min-width:0;container-type:inline-size}
+.calendar-grid .cal-day-cell.is-selected {outline:2px solid var(--accent);outline-offset:-2px}
+.cal-day-items {min-height:0;overflow:hidden}
+@container (max-width:615px) {
+  .calendar-grid .cal-day-cell {padding:3px;gap:1px}
+  .calendar-grid .cal-pill {font-size:9px;line-height:1.2;padding-block:1px}
+}
+html body #auroraMascotBtn {background:transparent;border:0;box-shadow:none;transition:transform var(--motion)}
+#auroraMascotBtn svg {width:100%;height:100%;filter:none}
+#auroraMascotBtn .aurora-star-ring {transform-origin:center}
+body .note-card,body .holiday-card,body .ai-hub-session-row {content-visibility:auto;contain-intrinsic-block-size:auto 165px}
+body .holiday-card {contain-intrinsic-block-size:auto 280px}
+body .ai-hub-session-row {contain-intrinsic-block-size:auto 58px}
+html.web-app .view {animation:none}
+@media(prefers-reduced-motion:no-preference) {
+  #aiHubPrefsBackdrop:not(.is-hidden) #aiHubPrefsDrawer {animation:auroraEnter var(--motion)}
+  @keyframes auroraEnter {from {transform:translateX(16px);opacity:.5} to{transform:none;opacity:1}}
+}
+@media(min-width:769px) {
+  #themeSelector {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+.prefs-open :is(.aurora-mascot-btn,.seasonal-layer,.ai-hub-orb,.ai-hub-starter-chip),
+.prefs-open #auroraMascotBtn * {animation-play-state:paused!important}
+@media(min-width:1100px) {
+  .sidebar #sidebarBrandBtn {display:flex!important;margin:var(--space-2) 0 var(--space-4)}
+  #navAuroraAiBtn .nav-label-stacked {font-size:13px}
+  .seasonal-sidebar-garland {opacity:.38}
+}
+html.web-app #view-aurora-ai {width:100%;max-width:none}
+@media(max-width:768px) {
+  html.demo-app.is-aurora-ai-view .main-content {height:calc(100dvh - var(--mobile-bar-height))!important}
+}
+.calendar-grid .cal-day-cell {contain:layout paint}
+#dayDetailPanel.awaiting-grid {content-visibility:hidden;visibility:hidden;contain-intrinsic-block-size:480px}
+@media(max-width:768px) {
+  .plan-action-buttons {flex-wrap:wrap;max-width:100%;justify-content:flex-end}
+  body .seasonal-sidebar-garland {display:none}
+  html.demo-app .ai-hub-prefs-backdrop {bottom:var(--mobile-bar-height)!important}
+  body .hero-brand-sub,body .hero-brand-sep {display:none}
+  .hero-meta-row {flex-wrap:wrap}
+}
+@container (min-width:480px) and (max-width:780px) {
+  .calendar-grid .cal-day-cell {padding:4px;gap:2px}
+  .calendar-grid .cal-day-num {height:19px;width:19px;font-size:12px}
+  .calendar-grid .cal-day-items {gap:2px}
+  .calendar-grid .cal-pill {font-size:10px;line-height:12px;padding:1px 4px;gap:3px}
+  .calendar-grid .cal-pill-more {font-size:9px;line-height:11px}
+}
+@container (max-width:479px) {
+  .calendar-grid .cal-day-items {display:none}
+  .calendar-grid .cal-mobile-dots {display:flex;gap:3px;justify-content:center}
+}
+@media(max-width:768px) {
+  #view-home .plan-bubble-actions {align-items:stretch}
+  #view-home .plan-action-buttons {gap:5px}
+  #view-home .plan-action-buttons button {padding-inline:9px}
+}
+.summary-grid,.summary-card {min-width:0}
+@media(max-width:768px) {
+  .summary-grid {grid-template-columns:minmax(0,1fr)}
+  .summary-card .card-header {flex-wrap:wrap}
+}
+@media(min-width:769px) {
+  @container (max-width:479px) {
+    .cal-mobile-dots .cal-m-dot {display:block;width:5px;height:5px;background:var(--accent);border-radius:50%}
+    .cal-mobile-dots .is-holiday {background:var(--warm)}
+    .cal-mobile-dots .is-note {background:var(--secondary)}
+  }
+}
+/* Keep animated seasonal layers out of the full-height AI viewport. */
+.is-aurora-ai-view :is(#seasonalAuroraTopGlow,#seasonalStarfield,#seasonalSnowCanvas,#seasonalGarland),
+.prefs-open .seasonal-snow-cap {display:none!important}
+.prefs-open #aiHubPrefsBody {
+  background:var(--bg); will-change:scroll-position;
+  transform:translateZ(0); -webkit-overflow-scrolling:touch;
+}
+.prefs-open #aiHubPrefsBody :is(.settings-card,.ai-tone-card,.field-input) {
+  transition:none;box-shadow:none;filter:none;
+}
+.prefs-open :is(.sidebar,.ai-hub-sidebar,.ai-hub-main) * {animation-play-state:paused!important}

@@ -186,9 +186,11 @@ pub async fn apply_update(download_url: &str, asset_name: &str, checksum_url: &s
         return json!({ "ok": false, "error": "Güvenilir olmayan güncelleme bağlantısı engellendi." });
     }
 
+    #[cfg(not(target_os = "macos"))]
     let Ok(current_exe) = std::env::current_exe() else {
         return json!({ "ok": false, "error": "Mevcut uygulama yolu bulunamadı." });
     };
+    #[cfg(not(target_os = "macos"))]
     let Some(exe_dir) = current_exe.parent() else {
         return json!({ "ok": false, "error": "Uygulama klasörü bulunamadı." });
     };
@@ -213,6 +215,9 @@ pub async fn apply_update(download_url: &str, asset_name: &str, checksum_url: &s
         }
     }
 
+    if expected_sha.len() != 64 || !expected_sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return json!({ "ok": false, "error": "SHA-256 bilgisi doğrulanamadı. Güncelleme iptal edildi." });
+    }
     let resp = match client.get(download_url).send().await {
         Ok(r) if r.status().is_success() => r,
         Ok(r) => return json!({ "ok": false, "error": format!("İndirme hatası: HTTP {}", r.status().as_u16()) }),

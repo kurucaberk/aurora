@@ -191,9 +191,10 @@ const AuroraChatWidget = (() => {
       });
 
       btn.addEventListener("click", () => {
-        btn.classList.remove("is-hopping");
-        void btn.offsetWidth;
-        btn.classList.add("is-hopping");
+        if (!btn.classList.contains("is-hopping")) {
+          btn.classList.add("is-hopping");
+          btn.addEventListener("animationend", () => btn.classList.remove("is-hopping"), {once:true});
+        }
         this.toggle();
       });
 

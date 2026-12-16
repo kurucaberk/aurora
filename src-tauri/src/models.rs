@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-pub const APP_VERSION: &str = "3.0.0";
+pub const APP_VERSION: &str = "3.0.1";
 pub const DEFAULT_MODEL: &str = "nvidia/nemotron-3.5-super-vl-120b-a12b";
 pub const DEFAULT_GITHUB_REPO: &str = "kurucaberk/aurora";
 pub const MAX_VISION_IMAGES: usize = 5;
@@ -72,7 +72,7 @@ pub struct UserSettings {
 }
 
 fn default_role() -> String { "student".to_string() }
-fn default_theme() -> String { "light".to_string() }
+fn default_theme() -> String { "system".to_string() }
 fn default_model() -> String { DEFAULT_MODEL.to_string() }
 fn default_tone() -> String { "balanced".to_string() }
 fn default_true() -> bool { true }

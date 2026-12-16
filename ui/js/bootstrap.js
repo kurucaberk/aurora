@@ -15,8 +15,8 @@ document.addEventListener("DOMContentLoaded", () => {
     ThemeManager.apply(DataStore.getUserSettings().theme);
   });
   safeInit("SidebarCleanup", () => {
-    ["sidebarBrandBtn", "cmdPaletteBtn", "themeToggleBtn"].forEach((id) => $(id)?.remove());
-    document.querySelectorAll(".sidebar-brand, .sidebar-footer").forEach((el) => el.remove());
+    ["cmdPaletteBtn", "themeToggleBtn"].forEach((id) => $(id)?.remove());
+    document.querySelectorAll(".sidebar-footer").forEach((el) => el.remove());
     const lockSeasonBadge = () => {
       const root = $("view-settings");
       if (!root) return;
@@ -53,7 +53,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   DataStore.subscribe((_, type, changedKeys) => {
     if (type === "items") {
-      ViewScheduler.markDirty("home", "notes", "calendar");
+      ViewScheduler.markDirty("home", "notes", "calendar", "holidays");
       DailyAiActionEnhancer.scheduleSync();
       AmbientAiManager.scheduleRefresh();
     } else if (type === "settings") {
@@ -64,8 +64,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const nameChanged = !keys || keys.includes("name");
       if (nameChanged) ClockManager.render(Router.currentView === "home");
       if (roleChanged) {
-        HomeView.renderRoleBadge();
-        ViewScheduler.markDirty("settings", "calendar", "holidays");
+        ViewScheduler.markDirty("home", "settings", "calendar", "holidays");
       }
     }
   });

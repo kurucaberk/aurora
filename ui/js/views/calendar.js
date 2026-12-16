@@ -52,7 +52,7 @@ const CalendarView = {
       if (Router.currentView !== "calendar") return;
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
-        if (window.innerWidth <= 768) this.renderMobileUpcoming();
+        if (Router.currentView === "calendar" && window.innerWidth <= 768) this.renderMobileUpcoming();
       }, 180);
     }, { passive: true });
 
@@ -477,7 +477,7 @@ const CalendarView = {
           shownSpecial += 1;
         });
 
-        const maxTotalPills = 3;
+        const maxTotalPills = 2;
         let usedSlots = shownSpecial;
 
         
@@ -575,8 +575,7 @@ const CalendarView = {
       });
       gridFrag.appendChild(cell);
     }
-    grid.innerHTML = "";
-    grid.appendChild(gridFrag);
+    grid.replaceChildren(gridFrag);
   },
 
   renderDetail() {

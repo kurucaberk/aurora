@@ -1,16 +1,28 @@
-# Aurora — Kişisel Planlama, Takvim ve Yerel AI (v3.0)
+# Aurora · Kişisel planlayıcı
 
-Aurora; **24 saatlik Günlük Akış**, Türkçe doğal dil girişli not/etkinlik yönetimi, Türkiye resmi tatil ve köprü izin motoru, **Obsidian uyumlu `AuroraKasa`** ve isteğe bağlı **NVIDIA NIM** yapay zekâ asistanını tek bir sakin masaüstü uygulamasında birleştirir.
+Türkçe bir cümleden takvim kaydı oluşturun, çakışan saatleri görün ve notlarınızı kendi bilgisayarınızdaki **AuroraKasa** içinde saklayın. Windows ve macOS uygulaması Rust ve Tauri 2 kullanır. İsteğe bağlı AI özellikleri ilgili verileri NVIDIA NIM hizmetine gönderir.
 
-v3.0 itibarıyla masaüstü çekirdeği **Rust + Tauri 2** üzerine taşınmış, Web sürümü ise tamamen sunucusuz bir **tanıtım + etkileşimli demo** olarak ayrılmıştır.
+[Web sitesi](https://kurucaberk.github.io/aurora-web/) · [Canlı demo](https://kurucaberk.github.io/aurora-web/demo/) · [Son kararlı sürüm](https://github.com/kurucaberk/aurora/releases/latest) · [SHA-256](https://github.com/kurucaberk/aurora/releases/latest/download/SHA256SUMS.txt)
 
-## Canlı Web Demo & İndirme
+![Aurora web demosunda aylık takvim ve gün ayrıntıları](https://kurucaberk.github.io/aurora-web/site/calendar-light.jpg)
 
-* **Canlı Demo (Sunucusuz):** [GitHub Pages — Aurora Demo](https://kurucaberk.github.io/aurora/)
-  * Tarayıcı içi `localStorage` ile anında çalışır; harici sunucu ve API anahtarı gerektirmez.
-* **Windows (64-bit):** [GitHub Releases](https://github.com/kurucaberk/aurora/releases/latest) üzerinden **`Aurora.exe`** dosyasını indirip doğrudan çalıştırın (kurulum gerekmez).
-* **macOS (Apple Silicon & Intel Universal):** [GitHub Releases](https://github.com/kurucaberk/aurora/releases/latest) üzerinden **`Aurora-universal.dmg`** dosyasını açıp Aurora'yı Uygulamalar klasörüne sürükleyin.
-* Tüm sürümler **`SHA256SUMS.txt`** doğrulama özetiyle yayınlanır. Windows'ta v2.7.5'ten v3.0'a uygulama içi otomatik güncelleme desteklenir.
+## İndirme ve kurulum
+
+| Sistem | Son sürüm | Kurulum |
+|---|---|---|
+| Windows x64 | [Aurora.exe](https://github.com/kurucaberk/aurora/releases/latest/download/Aurora.exe) | Yazma izniniz olan bir klasöre kaydedip çalıştırın. |
+| macOS Intel ve Apple Silicon | [Aurora-universal.dmg](https://github.com/kurucaberk/aurora/releases/latest/download/Aurora-universal.dmg) | Disk imajını açıp Aurora’yı **Uygulamalar** klasörüne sürükleyin. |
+
+**İmzasız paketler** tarayıcı, Windows SmartScreen ve macOS Gatekeeper uyarılarına yol açabilir. İmzalama bu uyarıları azaltır. Yeni bir yayıncı veya sürüm yine de itibar uyarısı alabilir.
+
+Dosyayı yalnızca resmi sürüm sayfasından indirin. Aynı sürümün `SHA256SUMS.txt` dosyasıyla karşılaştırın. Windows PowerShell'de `Get-FileHash .\Aurora.exe -Algorithm SHA256`, macOS Terminal'de `shasum -a 256 Aurora-universal.dmg` kullanın. Özet bütünlüğü denetler. Yayıncı kimliği için kod imzasını da kontrol edin.
+
+Yalnızca kaynağına güvendiğiniz ve özeti eşleşen bir pakette bilinmeyen yayıncı uyarısı alırsanız şu seçenekler kullanılabilir.
+
+- **Windows** — SmartScreen penceresinde **Ek bilgi → Yine de çalıştır** seçeneği sunulabilir.
+- **macOS** — Eski sürümlerde Finder'da **sağ tık → Aç** kullanılabilir. Güncel sürümlerde ilk açma denemesinden sonra **Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç** seçeneğini kullanın.
+
+Özet farklıysa, dosya bozuksa veya zararlı yazılım uyarısı varsa uygulamayı çalıştırmayın. Sistem korumalarını kapatmayın.
 
 ## Öne Çıkan Özellikler
 
@@ -46,7 +58,6 @@ v3.0 itibarıyla masaüstü çekirdeği **Rust + Tauri 2** üzerine taşınmış
 ui/          Ortak vanilla HTML/CSS/JS arayüzü ve AuroraApi adaptör katmanı
 desktop/     Yalnızca masaüstü uygulamasına özel kabuk (JS/CSS + Tauri giriş HTML)
 src-tauri/   Rust + Tauri 2 masaüstü çekirdeği (SQLite, Vault, AI, platform/windows & macos)
-site/        Tek sayfalık tanıtım sitesi ve sunucusuz localStorage demo adaptörü
 ```
 
 Mimari ayrıntılar ve veri şemaları için [`ARCHITECTURE.md`](ARCHITECTURE.md) dosyasına bakabilirsiniz.
@@ -68,14 +79,17 @@ Mimari ayrıntılar ve veri şemaları için [`ARCHITECTURE.md`](ARCHITECTURE.md
   chmod +x build_macos.sh
   ./build_macos.sh
   ```
-* **Web Tanıtım & Demo (yerel önizleme):** Herhangi bir statik sunucu ile proje kökünü servis edin (ör. `npx serve .` veya VS Code Live Server) ve `/site/` adresini açın.
+* **Web ve demo** ayrı [aurora-web](https://github.com/kurucaberk/aurora-web) deposundadır. Demo örnek yanıtlar kullanır ve kayıtları tarayıcıda saklar. Gerçek kişisel verileri demoya girmeyin.
 
-### Yeni Sürüm Yayınlama
-GitHub Actions (`release.yml`) yalnızca `v*` sürüm etiketlerinde tetiklenir ve `src-tauri/Cargo.toml` sürümüyle eşleşmesini doğrular:
+### Yeni sürüm yayınlama
+
+Önce [imzalama rehberini](SIGNING.md) okuyun. Azure Artifact Signing veya geçerli bir OV sertifikası ve Apple Developer Program üyeliği ücretlidir. İmzasız yayını engellemek için Actions değişkeni `REQUIRE_SIGNING=true` kullanın.
+
+`release.yml` bir `v*` etiketi gönderildiğinde veya mevcut etiket için elle çalıştırıldığında yayın yapar. Yalnızca kontrollerden geçmiş sürüm commit'inde, herkese açık yayına hazır olduğunuzda çalıştırın.
 
 ```bash
-git tag v3.0.0
-git push origin v3.0.0
+git tag v3.0.1
+git push origin v3.0.1
 ```
 
 Bu işlem Windows için `Aurora.exe`, macOS için `Aurora-universal.dmg` ve ikisinin özetini içeren `SHA256SUMS.txt` dosyasını otomatik olarak GitHub Releases üzerinde yayınlar.

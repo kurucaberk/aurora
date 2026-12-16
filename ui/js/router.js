@@ -29,7 +29,7 @@ const ThemeManager = {
         previewEl.innerHTML = "";
       }
       const titleEl = btn.querySelector("strong, .theme-name, .theme-title");
-      const subEl = btn.querySelector("small, .theme-desc, .theme-sub, span:last-child");
+      const subEl = btn.querySelector("small, .theme-desc, .theme-sub");
       if (titleEl) {
         titleEl.textContent = "Sistem";
         if (subEl && subEl !== titleEl) subEl.textContent = "Cihaz temasına otomatik uyar";
@@ -69,6 +69,9 @@ const ThemeManager = {
   apply(theme) {
     const choice = theme === "dark" || theme === "system" ? theme : "light";
     const effective = this.resolve(choice);
+    const root = document.documentElement;
+    root.dataset.themeChoice = choice;
+    root.style.colorScheme = effective;
     if (effective === "dark") document.documentElement.setAttribute("data-theme", "dark");
     else document.documentElement.removeAttribute("data-theme");
     document.querySelectorAll("#themeSelector .theme-option").forEach((btn) => {
@@ -184,23 +187,23 @@ const ViewScheduler = {
   },
 
   flush(view) {
-    if (!view || !this.dirty[view]) return;
+    if (view !== Router.currentView || !this.dirty[view]) return;
     this.dirty[view] = false;
     if (view === "home") {
       HomeView.renderRoleBadge();
       HomeView.renderTodayPlans();
+      HolidayEngine.renderAll();
       ClockManager.render(true);
     } else if (view === "calendar") {
+      // Give the month grid a frame before laying out the detail form on first entry.
+      const details = $("dayDetailPanel");
+      if (details && !$("calendarGrid")?.firstElementChild && CalendarView.viewMode === "month") {
+        details.classList.add("awaiting-grid");
+        requestAnimationFrame(() => requestAnimationFrame(() => details.classList.remove("awaiting-grid")));
+      }
       CalendarView.render();
     } else if (view === "notes") {
-      const nGrid = $("notesGrid");
-      if (nGrid && nGrid.childElementCount > 0) {
-        requestAnimationFrame(() => {
-          if (Router.currentView === "notes") NotesView.render();
-        });
-      } else {
-        NotesView.render();
-      }
+      NotesView.render();
     } else if (view === "settings") {
       SettingsView.syncRole(true);
     } else if (view === "holidays") {
@@ -266,6 +269,7 @@ const Router = {
 
     const initial = this._resolveInitialView();
     this.navigate(initial, { updateHash: false, isInitial: true });
+    if (this.currentView === "aurora-ai") ViewScheduler.flush("aurora-ai");
     if (window.location.hash !== `#${initial}`) {
       history.replaceState(null, "", `#${initial}`);
     }
@@ -287,8 +291,15 @@ const Router = {
       PerfManager.beginViewSwitch(160);
     }
 
+    if (this.currentView === "aurora-ai" && AuroraAiHub.settingsOpen) AuroraAiHub.closeSettingsDrawer();
+    const mainEl = document.querySelector(".main-content");
+    if (!isInitial) {
+      if (mainEl) mainEl.scrollTop = 0;
+      window.scrollTo({top:0,behavior:"instant"});
+    }
     this.currentView = view;
     document.documentElement.classList.toggle("is-aurora-ai-view", view === "aurora-ai");
+    window.dispatchEvent(new Event("aurora:viewchange"));
     panels.forEach((p) => p.classList.toggle("is-active", p === panel));
     navButtons.forEach((b) => {
       const active = b.dataset.view === view;
@@ -306,11 +317,13 @@ const Router = {
 
     // Flush deferred render for target view if marked dirty while hidden
     if (!isInitial) {
+      const refreshClock = view === "home" && !ViewScheduler.dirty.home;
       ViewScheduler.flush(view);
-      if (view === "home") ClockManager.render(true);
-      const mainEl = document.querySelector(".main-content");
-      if (mainEl && mainEl.scrollTop > 0) mainEl.scrollTop = 0;
-      if (window.scrollY > 0) window.scrollTo(0, 0);
+      if (refreshClock) ClockManager.render(true);
+      if (view === "home") DailyAiActionEnhancer.scheduleSync();
+      if (view === "notes") NotesView.resumeBatches();
+      if (view === "aurora-ai") AuroraAiHub.renderSessionList();
+      AmbientAiManager.renderAll();
     }
     if (openPersonalizeAfter && typeof AuroraAiHub !== "undefined") {
       setTimeout(() => AuroraAiHub.openSettingsDrawer(), 40);
@@ -334,6 +347,11 @@ const ClockManager = {
   render(forceDom = false) {
     if (!forceDom && (document.hidden || document.documentElement.classList.contains("desktop-sleeping"))) {
       return;
+    }
+    // Some WebKit versions defer MediaQueryList events while a window is idle.
+    const root = document.documentElement;
+    if (root.dataset.themeChoice === "system" && ThemeManager.resolve("system") !== root.style.colorScheme) {
+      ThemeManager.apply("system");
     }
     const now = new Date();
     const today = DateUtils.toLocalDateStr(now);
@@ -365,7 +383,7 @@ const ClockManager = {
       AmbientAiManager.updateLiveClock(now);
     }
     if (dateChanged) {
-      ViewScheduler.markDirty("home", "calendar", "notes");
+      ViewScheduler.markDirty("home", "calendar", "notes", "holidays");
     } else if (minuteChanged) {
       const hasTimedToday = DataStore.getItemsByDate(today).some((it) => !it.completed && it.time);
       if (hasTimedToday) {

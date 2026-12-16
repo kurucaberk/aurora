@@ -209,7 +209,7 @@ class DataStoreClass {
 
     const buildPayload = () => {
       const copy = { ...this.state.userSettings };
-      if (typeof copy.nvidiaApiKey === "string" && copy.nvidiaApiKey.includes("••••")) {
+      if (IS_DESKTOP_APP() || (typeof copy.nvidiaApiKey === "string" && copy.nvidiaApiKey.includes("••••"))) {
         delete copy.nvidiaApiKey;
       }
       return copy;

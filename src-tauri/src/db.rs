@@ -125,10 +125,10 @@ impl Database {
             .unwrap_or(None);
         if let Some(k) = legacy_sql_key {
             let trimmed = k.trim();
-            if !trimmed.is_empty() && secrets.get_api_key().is_empty() {
-                secrets.set_api_key(trimmed);
+            if trimmed.is_empty() || is_masked_key(trimmed) || !secrets.get_api_key().is_empty()
+                || secrets.set_api_key(trimmed).is_ok() {
+                let _ = conn.execute("DELETE FROM settings WHERE key = 'nvidiaApiKey'", []);
             }
-            let _ = conn.execute("DELETE FROM settings WHERE key = 'nvidiaApiKey'", []);
         }
 
         Ok(Self {
@@ -240,7 +240,7 @@ impl Database {
             if !is_masked_key(&nk) {
                 let prev = secrets.get_api_key();
                 if nk != prev {
-                    secrets.set_api_key(&nk);
+                    secrets.set_api_key(&nk)?;
                     secrets.set_verified_hash("");
                     key_changed = !nk.is_empty();
                 }
@@ -256,7 +256,9 @@ impl Database {
                 )
                 .map_err(|e| e.to_string())?;
             }
-            let _ = conn.execute("DELETE FROM settings WHERE key = 'nvidiaApiKey'", []);
+            if key_changed {
+                let _ = conn.execute("DELETE FROM settings WHERE key = 'nvidiaApiKey'", []);
+            }
             if ai_profile_changed {
                 let today = Local::now().format("%Y-%m-%d").to_string();
                 let _ = conn.execute(

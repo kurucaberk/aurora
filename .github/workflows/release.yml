@@ -15,6 +15,10 @@ on:
         required: false
         type: boolean
         default: false
+      windows_only:
+        description: "Yalnızca Windows için ayrı sürüm yayımla, ortak Latest sürümünü koru"
+        type: boolean
+        default: false
       use_intel_runner:
         description: "macOS ARM kuyruğu doluysa Universal paketi Intel makinede derle"
         required: false
@@ -115,6 +119,10 @@ jobs:
         with:
           workspaces: src-tauri
 
+      - name: Windows birim testleri
+        if: inputs.windows_only
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib --release
+
       - name: Kurulumsuz Aurora.exe derle
         shell: pwsh
         run: |
@@ -204,6 +212,7 @@ jobs:
           retention-days: 1
 
   build-macos:
+    if: ${{ !inputs.windows_only }}
     needs: prepare
     runs-on: ${{ inputs.use_intel_runner && 'macos-15-intel' || 'macos-latest' }}
     steps:
@@ -310,6 +319,31 @@ jobs:
             dist/Aurora-universal.dmg
             dist/SHA256SUMS-macos.txt
           retention-days: 1
+
+  publish-windows:
+    if: inputs.windows_only
+    needs: [prepare, build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: aurora-windows
+          path: release-assets
+      - name: Windows paketini doğrula ve ayrı yayımla
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        working-directory: release-assets
+        run: |
+          set -euo pipefail
+          tr -d '\r' < SHA256SUMS-windows.txt > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false \
+            --title "Aurora $TAG (Windows)" --generate-notes \
+            --notes "Windows için bağımsız güncelleme. macOS için son ortak sürümü kullanın." \
+            Aurora.exe SHA256SUMS.txt
 
   publish-release:
     permissions:

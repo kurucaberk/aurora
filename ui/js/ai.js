@@ -540,10 +540,18 @@ const AIEngine = {
       const model = (modelInput?.value || "").trim() || "nvidia/nemotron-3.5-super-vl-120b-a12b";
       saveBtn.disabled = true;
       try {
-        await DataStore.updateUserSettings(
-          { nvidiaApiKey: apiKey, nvidiaModel: model },
-          { immediate: true }
-        );
+        await DataStore.whenWritesSettled();
+        const saved = await DataStore._enqueueWrite(() => AuroraApi.settings.update({
+          nvidiaApiKey: apiKey, nvidiaModel: model
+        }));
+        if (!saved?.userSettings || Boolean(saved.userSettings.hasApiKey) !== Boolean(apiKey)) {
+          Toast.show("Anahtar kaydedilemedi. Sistem anahtarlığını kontrol et.");
+          return;
+        }
+        const {nvidiaApiKey, hasApiKey, aiKeyVerified, nvidiaModel} = saved.userSettings;
+        Object.assign(DataStore.getUserSettings(), {nvidiaApiKey, hasApiKey, aiKeyVerified, nvidiaModel});
+        keyInput.value = nvidiaApiKey || "";
+        DataStore._notify("settings", ["nvidiaApiKey","hasApiKey","aiKeyVerified"]);
         Toast.show("NVIDIA AI ayarları kaydedildi");
         updateStatus();
         this.renderDailyCard(true);

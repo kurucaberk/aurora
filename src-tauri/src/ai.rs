@@ -53,47 +53,55 @@ impl AiClient {
             tokio::time::sleep(d).await;
         }
 
-        let body = json!({
-            "model": DEFAULT_MODEL,
-            "messages": messages,
-            "temperature": temperature,
-            "top_p": 0.9,
-            "max_tokens": max_tokens,
-            "stream": false
-        });
-
-        let resp = self
-            .http
-            .post(NVIDIA_ENDPOINT)
-            .bearer_auth(key)
-            .timeout(Duration::from_secs(timeout_secs))
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| format!("NVIDIA NIM bağlantı hatası: {e}"))?;
-
-        let status = resp.status();
-        let text = resp.text().await.unwrap_or_default();
-        if !status.is_success() {
-            let msg = match status.as_u16() {
-                401 | 403 => "NVIDIA API anahtarı geçersiz veya yetkisiz (401/403).".to_string(),
-                429 => "NVIDIA API hız sınırına ulaşıldı (429). Kısa süre sonra tekrar dene.".to_string(),
-                code => format!("NVIDIA API hatası (HTTP {code})"),
-            };
-            return Err(msg);
+        let mut limit = max_tokens;
+        let mut compact = true;
+        let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+        for attempt in 0..2 {
+            let mut body = json!({
+                "model": DEFAULT_MODEL, "messages": &messages, "temperature": temperature,
+                "top_p": 0.9, "max_tokens": limit, "stream": false
+            });
+            if compact {
+                body["chat_template_kwargs"] = json!({"enable_thinking": false});
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err("NVIDIA yanıtı zaman aşımına uğradı.".into());
+            }
+            let resp = self.http.post(NVIDIA_ENDPOINT).bearer_auth(key)
+                .timeout(remaining).json(&body).send().await
+                .map_err(|e| format!("NVIDIA NIM bağlantı hatası: {e}"))?;
+            let status = resp.status().as_u16();
+            if attempt == 0 && matches!(status, 400 | 422) {
+                // Some NIM deployments reject optional template parameters.
+                compact = false;
+                limit = limit.max(1024);
+                continue;
+            }
+            if !(200..300).contains(&status) {
+                return Err(match status {
+                    401 => "NVIDIA anahtarı kabul etmedi (401). Anahtarı kontrol et.".into(),
+                    403 => "NVIDIA bu modele erişim izni vermedi (403).".into(),
+                    429 => "NVIDIA hız sınırına ulaşıldı (429). Bir süre sonra tekrar dene.".into(),
+                    code => format!("NVIDIA API hatası (HTTP {code})"),
+                });
+            }
+            let parsed: Value = resp.json().await
+                .map_err(|_| "NVIDIA geçerli bir JSON yanıtı göndermedi.".to_string())?;
+            let choice = &parsed["choices"][0];
+            let answer = visible_answer(choice);
+            if !answer.is_empty() {
+                return Ok(answer);
+            }
+            if choice["finish_reason"] == "content_filter" || !choice["message"]["refusal"].is_null() {
+                return Err("NVIDIA bu isteği yanıtlamadı. İsteği değiştirip tekrar dene.".into());
+            }
+            if !choice["message"].is_object() {
+                return Err("NVIDIA beklenen mesaj biçimini göndermedi.".into());
+            }
+            limit = (limit * 2).max(1024);
         }
-
-        let parsed: Value = serde_json::from_str(&text)
-            .map_err(|_| "NVIDIA API geçersiz JSON döndürdü.".to_string())?;
-        let content = parsed["choices"][0]["message"]["content"]
-            .as_str()
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        if content.is_empty() {
-            return Err("NVIDIA API boş yanıt döndürdü.".to_string());
-        }
-        Ok(strip_think_tags(&content))
+        Err("NVIDIA bağlantısı kuruldu ancak model yanıt metni üretmedi. Bir süre sonra tekrar dene.".into())
     }
 
     pub async fn test_connection(&self, raw_key: &str, secrets: &SecretStore) -> Value {
@@ -111,9 +119,11 @@ impl AiClient {
         }
         let start = Instant::now();
         let msgs = vec![json!({ "role": "user", "content": "Sadece 'OK' yaz." })];
-        match self.call_nvidia(&key, msgs, 16, 0.0, 25).await {
+        match self.call_nvidia(&key, msgs, 256, 0.1, 45).await {
             Ok(reply) => {
-                secrets.set_verified_hash(&key_hash(&key));
+                if secrets.get_api_key() == key {
+                    secrets.set_verified_hash(&key_hash(&key));
+                }
                 json!({
                     "ok": true,
                     "model": DEFAULT_MODEL,
@@ -717,12 +727,38 @@ fn build_local_ambient(today: &str, items: &[Item], settings: &UserSettings) -> 
     })
 }
 
+fn visible_answer(choice: &Value) -> String {
+    let content = &choice["message"]["content"];
+    let text = match content {
+        Value::String(text) => text.clone(),
+        Value::Array(parts) => parts.iter()
+            .filter(|part| part["type"] == "text" || part["type"] == "output_text")
+            .filter_map(|part| part["text"].as_str()).collect::<Vec<_>>().join("\n"),
+        _ => String::new(),
+    };
+    strip_think_tags(&text)
+}
+
+#[cfg(test)]
+mod nvidia_tests {
+    use super::*;
+    #[test]
+    fn only_display_final_text() {
+        for content in [Value::Null, json!(" "), json!("<think>partial"), json!("<think>done</think>")] {
+            assert!(visible_answer(&json!({"message":{"content":content,"reasoning_content":"private"}})).is_empty());
+        }
+        assert_eq!(visible_answer(&json!({"message":{"content":"<think>hidden</think> OK"}})), "OK");
+        assert_eq!(visible_answer(&json!({"message":{"content":[{"type":"reasoning","text":"hidden"},{"type":"text","text":"OK"}]}})), "OK");
+    }
+}
+
 fn strip_think_tags(s: &str) -> String {
     let mut out = s.to_string();
     while let Some(start) = out.find("<think>") {
         if let Some(end) = out[start..].find("</think>") {
             out.replace_range(start..start + end + 8, "");
         } else {
+            out.truncate(start);
             break;
         }
     }

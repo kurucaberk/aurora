@@ -41,11 +41,6 @@
   <div class="app-shell">
     <!-- Sol Navigasyon Çubuğu (Mobilde Alt Bar) -->
     <aside class="sidebar" aria-label="Ana navigasyon">
-      <button type="button" class="sidebar-brand" id="sidebarBrandBtn" title="Aurora — Kişisel Planlama" aria-label="Aurora Ana Sayfa">
-        <img src="aurora-logo.png" alt="Aurora Logo" class="brand-logo-img" />
-        <span class="brand-name">Aurora</span>
-      </button>
-
       <nav class="nav-list" role="tablist" aria-orientation="vertical">
         <button class="nav-item is-active" data-view="home" role="tab" aria-selected="true" title="Ana Sayfa (Alt+1)">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
@@ -652,7 +647,7 @@
                   <label class="meta-label" for="nvidiaModelInput">Model ID</label>
                   <input
                     type="text"
-                    id="nvidiaModelInput"
+                    id="nvidiaModelInput" readonly
                     class="field-input"
                     value="nvidia/nemotron-3.5-super-vl-120b-a12b"
                     placeholder="nvidia/nemotron-3.5-super-vl-120b-a12b"

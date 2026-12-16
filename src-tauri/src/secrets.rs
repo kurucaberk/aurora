@@ -118,21 +118,37 @@ impl SecretStore {
         String::new()
     }
 
-    pub fn set_api_key(&self, api_key: &str) {
+    pub fn set_api_key(&self, api_key: &str) -> Result<(), String> {
         let _guard = self.lock.lock().unwrap();
-        let trimmed = api_key.trim().to_string();
-        if is_masked_key(&trimmed) {
-            return;
+        let trimmed = api_key.trim();
+        if is_masked_key(trimmed) || !trimmed.bytes().all(|c| c.is_ascii_graphic()) {
+            return Err("API anahtarı biçimini kontrol et.".into());
         }
-
-        if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT) {
-            if trimmed.is_empty() {
-                let _ = entry.delete_credential();
-            } else {
-                let _ = entry.set_password(&trimmed);
+        let failure = |_| "Sistem anahtarlığı güncellenemedi.".to_string();
+        let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT).map_err(failure)?;
+        if trimmed.is_empty() {
+            match entry.delete_credential() {
+                Ok(()) | Err(keyring::Error::NoEntry) => (),
+                Err(e) => return Err(failure(e)),
+            }
+        } else {
+            entry.set_password(trimmed).map_err(failure)?;
+        }
+        // Only remove the migration copy after an explicit keyring write succeeded.
+        if let Ok(raw) = fs::read_to_string(&self.paths.secrets_file) {
+            if let Ok(mut old) = serde_json::from_str::<LegacySecretsFile>(&raw) {
+                if !old.nvidia_api_key.is_empty() {
+                    old.nvidia_api_key.clear();
+                    old.migrated_to_keyring = true;
+                    if let Ok(text) = serde_json::to_string_pretty(&old) {
+                        atomic_write_text(&self.paths.secrets_file, &text)
+                            .map_err(|_| "Önceki anahtar kaydı güncellenemedi.".to_string())?;
+                    }
+                }
             }
         }
-        *self.cached_key.lock().unwrap() = Some(trimmed);
+        *self.cached_key.lock().unwrap() = Some(trimmed.to_string());
+        Ok(())
     }
 
     pub fn get_verified_hash(&self) -> String {
@@ -150,9 +166,7 @@ impl SecretStore {
             .ok()
             .and_then(|r| serde_json::from_str::<LegacySecretsFile>(&r).ok())
             .unwrap_or_default();
-        parsed.nvidia_api_key.clear();
         parsed.verified_key_hash = hash.trim().to_string();
-        parsed.migrated_to_keyring = true;
         if let Ok(text) = serde_json::to_string_pretty(&parsed) {
             let _ = atomic_write_text(&self.paths.secrets_file, &text);
         }

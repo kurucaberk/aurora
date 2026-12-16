@@ -175,3 +175,9 @@ html.web-app #view-aurora-ai {width:100%;max-width:none}
   transition:none;box-shadow:none;filter:none;
 }
 .prefs-open :is(.sidebar,.ai-hub-sidebar,.ai-hub-main) * {animation-play-state:paused!important}
+/* Cache the form as a single surface only while the drawer is visible.
+   WebKit can then scroll the already painted cards without rasterizing each border. */
+.prefs-open #aiHubPrefsBody .ai-profile-stack {
+  transform:translateZ(0);
+  background:var(--bg);
+}

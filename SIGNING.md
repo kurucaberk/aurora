@@ -56,3 +56,7 @@ Universal uygulamanın Intel ve Apple Silicon mimarileri denetlenir. Geçici ana
 1. Windows ve macOS kontrollerinin geçtiğini ve `Cargo.toml` ile `tauri.conf.json` sürümlerinin eşleştiğini doğrulayın.
 2. İmzalı dağıtım için `REQUIRE_SIGNING=true` ayarlayın. Etiket gönderimi herkese açık GitHub Release oluşturur. Eski etiketi taşımayın.
 3. Yayımlanan dosyaları temiz cihazlarda indirin. Windows'ta `Get-AuthenticodeSignature .\Aurora.exe` ile yayıncıyı, macOS'ta `xcrun stapler validate Aurora-universal.dmg` ile onayı denetleyin. İmzalar tarayıcı ve SmartScreen itibar uyarılarının tamamen kaybolacağını garanti etmez.
+
+## macOS derleme kuyruğu
+
+GitHub ARM kapasitesi nedeniyle işi iptal ederse Actions → Release Aurora → Run workflow üzerinden aynı etiketi girin. Etiket oluşturmayı kapalı tutun ve Intel makine seçeneğini işaretleyin. Her iki makinede de Intel ve Apple Silicon desteği doğrulanan tek bir Universal DMG üretilir. İmza koşulları değişmez.

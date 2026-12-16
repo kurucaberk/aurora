@@ -15,6 +15,11 @@ on:
         required: false
         type: boolean
         default: false
+      use_intel_runner:
+        description: "macOS ARM kuyruğu doluysa Universal paketi Intel makinede derle"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -200,7 +205,7 @@ jobs:
 
   build-macos:
     needs: prepare
-    runs-on: macos-latest
+    runs-on: ${{ inputs.use_intel_runner && 'macos-15-intel' || 'macos-latest' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6

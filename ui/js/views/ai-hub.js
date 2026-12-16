@@ -374,24 +374,28 @@ const AiProfileManager = {
   renderForm() {
     const st = DataStore.getUserSettings();
     const ta = $("aiPersonalInstrInput");
-    if (ta && document.activeElement !== ta) {
-      ta.value = st.aiPersonalInstructions || "";
-    }
-    const counter = $("aiInstrCharCount");
-    if (counter && ta) counter.textContent = `${ta.value.length} / 500`;
-
+    if (!ta) return;
+    // Server status checks and automatic toggles must not discard an unsaved draft.
+    const instructions = st.aiPersonalInstructions || "";
     const tone = st.aiTone || "balanced";
-    document.querySelectorAll("#aiToneSelector [data-ai-tone]").forEach((b) => {
-      const sel = b.dataset.aiTone === tone;
-      b.classList.toggle("is-selected", sel);
-      b.setAttribute("aria-checked", String(sel));
-    });
-
+    if (this._savedInstructions !== instructions && document.activeElement !== ta) {
+      this._savedInstructions = instructions;
+      ta.value = instructions;
+      const counter = $("aiInstrCharCount");
+      if (counter) counter.textContent = `${ta.value.length} / 500`;
+    }
+    if (this._savedTone !== tone) {
+      this._savedTone = tone;
+      document.querySelectorAll("#aiToneSelector [data-ai-tone]").forEach((b) => {
+        const selected = b.dataset.aiTone === tone;
+        b.classList.toggle("is-selected", selected);
+        b.setAttribute("aria-checked", String(selected));
+      });
+    }
     const autoEl = $("aiAutoOrganizeToggle");
     if (autoEl) autoEl.checked = st.aiAutoOrganize !== false;
     const ambEl = $("aiAmbientEnabledToggle");
     if (ambEl) ambEl.checked = st.aiAmbientEnabled !== false;
-
   },
 
   syncVisibility() {

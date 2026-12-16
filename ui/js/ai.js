@@ -148,7 +148,9 @@ const AIEngine = {
   /* --- 2. Günlük AI Öneri Kartı --- */
   async fetchDailySuggestion(force = false) {
     try {
-      return await AuroraApi.ai.getDaily(force);
+      const result = await AuroraApi.ai.getDaily(force);
+      if (!result?.data) throw new Error("Günlük öneri alınamadı.");
+      return result;
     } catch (e) {
       return {
         cached: false,
@@ -236,7 +238,13 @@ const AIEngine = {
 
   async renderDailyCard(force = false) {
     const container = $("homeAiContainer");
-    if (!container || this.isFetchingDaily) return;
+    if (!container) return;
+    if (Router.currentView !== "home") {
+      this._dailyPending = true;
+      this._dailyForce = this._dailyForce || force;
+      return;
+    }
+    if (this.isFetchingDaily) return;
     this.isFetchingDaily = true;
 
     container.innerHTML = `
@@ -259,6 +267,16 @@ const AIEngine = {
       this.isFetchingDaily = false;
     }
 
+    if (Router.currentView !== "home") {
+      this._dailyResult = res;
+      return;
+    }
+    this.paintDailyCard(res);
+  },
+
+  paintDailyCard(res) {
+    const container = $("homeAiContainer");
+    if (!container) return;
     const data = res?.data || {};
     const quickActions = this._fixPastDates(Array.isArray(data.quickActions) ? data.quickActions : []);
     const matchedItems = quickActions.map((act) => this._findMatchingExistingItem(act));
@@ -568,6 +586,18 @@ const AIEngine = {
   /* --- 5. Başlatıcı --- */
   init() {
     this.initSettingsAI();
+    window.addEventListener("aurora:viewchange", () => {
+      if (Router.currentView !== "home") return;
+      if (this._dailyPending) {
+        const force = Boolean(this._dailyForce);
+        this._dailyPending = this._dailyForce = false;
+        this._dailyResult = null;
+        this.renderDailyCard(force);
+      } else if (this._dailyResult) {
+        this.paintDailyCard(this._dailyResult);
+        this._dailyResult = null;
+      }
+    });
     this.renderDailyCard();
     this.bindQuickPlanAI();
     this.scheduleHabitSync();

@@ -228,7 +228,9 @@ jobs:
           workspaces: src-tauri
 
       - name: Tauri CLI v2 kur
-        run: cargo install tauri-cli --version "^2" --locked
+        run: |
+          npm install --prefix "$RUNNER_TEMP/tauri" --ignore-scripts --no-audit --no-fund @tauri-apps/cli@2.13.1
+          "$RUNNER_TEMP/tauri/node_modules/.bin/tauri" --version
 
       - name: Masaüstü arayüzünü Tauri için hazırla
         shell: bash
@@ -271,10 +273,16 @@ jobs:
             rm -rf "$(dirname "$ICONSET")"
           fi
 
-          cargo tauri build \
+          "$RUNNER_TEMP/tauri/node_modules/.bin/tauri" build \
             --target universal-apple-darwin \
             --config src-tauri/tauri.macos.conf.json \
             --bundles app
+
+      - name: Paketleme betiğini iş akışının sabit revizyonundan al
+        shell: bash
+        run: |
+          git show "${{ github.workflow_sha }}:.github/scripts/package-macos.sh" > "$RUNNER_TEMP/package-macos.sh"
+          bash -n "$RUNNER_TEMP/package-macos.sh"
 
       - name: Universal DMG oluştur, yapılandırılmışsa imzala ve Apple onayını doğrula
         shell: bash
@@ -286,7 +294,7 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: bash .github/scripts/package-macos.sh
+        run: bash "$RUNNER_TEMP/package-macos.sh"
 
       - name: macOS dosya özeti
         shell: bash

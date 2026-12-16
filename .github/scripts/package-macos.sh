@@ -14,7 +14,7 @@ dmg=dist/Aurora-universal.dmg
 ditto src-tauri/target/universal-apple-darwin/release/bundle/macos/Aurora.app "$app"
 ln -s /Applications "$tmp/image/Applications"
 binary="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
-lipo -verify_arch x86_64 arm64 "$app/Contents/MacOS/$binary"
+lipo "$app/Contents/MacOS/$binary" -verify_arch x86_64 arm64
 
 sign() {
   codesign --force --timestamp --keychain "$keychain" --sign "$APPLE_SIGNING_IDENTITY" "$@"

@@ -28,7 +28,6 @@ body .nav-item {transition:transform var(--motion)}
   .sidebar .nav-item.is-active::after {content:"";width:6px;height:6px;border-radius:50%;background:currentColor;margin-left:auto}
   .sidebar .nav-item:hover {transform:translateX(2px)}
   .sidebar .nav-list {gap:var(--space-1)}
-  .sidebar #seasonalGarland {opacity:.48;width:16px;overflow:hidden}
   .hero-brand-lockup {display:none}
   .hero-brand-bar {position:absolute;right:0;top:0}
   .hero-header {position:relative}
@@ -121,7 +120,6 @@ html.web-app .view {animation:none}
 @media(min-width:1100px) {
   .sidebar #sidebarBrandBtn {display:flex!important;margin:var(--space-2) 0 var(--space-4)}
   #navAuroraAiBtn .nav-label-stacked {font-size:13px}
-  .seasonal-sidebar-garland {opacity:.38}
 }
 html.web-app #view-aurora-ai {width:100%;max-width:none}
 @media(max-width:768px) {
@@ -181,3 +179,66 @@ html.web-app #view-aurora-ai {width:100%;max-width:none}
   transform:translateZ(0);
   background:var(--bg);
 }
+
+/* Compact rhythm and independent content heights. */
+body .summary-grid, body .notes-grid, body .holidays-grid {align-items:start}
+body .meta-actions {gap:var(--space-3);flex-wrap:wrap;justify-content:flex-end}
+body .ai-hub-msg {align-items:flex-start;min-width:0}
+body .ai-hub-bubble, body .aurora-chat-msg {
+  flex:none;width:fit-content;height:fit-content;overflow-wrap:anywhere;min-width:0;
+}
+body .ai-hub-bubble {white-space:normal}
+.ai-hub-msg-text {white-space:pre-wrap}
+body .ai-hub-msg.is-user .ai-hub-bubble {color:var(--on-accent)}
+body .ai-hub-messages {align-items:stretch;gap:12px}
+body .ai-hub-msg,body .summary-card {height:auto}
+@media(min-width:769px) {
+  :root {--radius-lg:16px;--radius-md:12px;--heading:clamp(24px,2.2vw,33px)}
+  body .view-title {font-size:clamp(22px,1.8vw,29px);letter-spacing:-.035em}
+  body .view-subtitle {font-size:13px}
+  body .view-container {gap:16px}
+  body .view-header,body .hero-header {padding-block:2px}
+  body .plan-bubble,body .settings-card,body .summary-card,body .note-editor-card {padding:18px}
+  body .plan-input {font-size:16px}
+  body .card-title,body .settings-label,body .note-card-title {font-size:15px}
+  body .sidebar .nav-item {min-height:42px}
+  #view-calendar .view-container {gap:10px}
+  #view-calendar .view-header {align-items:center}
+  #view-calendar .view-subtitle {display:none}
+  #view-calendar .aurora-ambient-bar {margin:0;padding:6px 10px}
+  #view-calendar .calendar-layout {
+    --board:min(100%,calc(7 * (100vh - 292px) / 6 + 50px));
+    grid-template-columns:minmax(0,1fr) clamp(275px,27vw,350px);
+    gap:16px;align-items:start;
+  }
+  #view-calendar .calendar-board {
+    width:min(100%,max(350px,calc(7 * (100vh - 292px) / var(--weeks,6) + 50px)));
+    justify-self:center; padding:12px;
+  }
+  #view-calendar .calendar-grid {gap:4px}
+  #view-calendar .calendar-weekdays {gap:4px;margin-bottom:5px}
+  #view-calendar .calendar-weekdays span {padding:2px 0}
+  #view-calendar .calendar-legend {margin-top:8px;padding-top:6px}
+  #view-calendar .day-detail-panel {padding:15px;gap:12px;max-height:calc(100vh - 205px);overflow-y:auto;scrollbar-gutter:stable}
+  #view-calendar .calendar-layout {max-width:calc(var(--board) + 470px);width:100%;margin-inline:auto}
+  #view-calendar .cal-day-cell {gap:2px;padding:4px}
+  #view-calendar .cal-day-num {width:20px;height:20px;font-size:12px}
+  body .sidebar #seasonalGarland {right:0;width:46px;opacity:1}
+  body.season-newyear .sidebar {padding-right:38px}
+}
+@media(min-width:1100px) {
+  :root {--sidebar-width:182px}
+  body.season-newyear .sidebar {padding-left:10px;padding-right:43px}
+  body .sidebar .nav-item {gap:9px;padding-inline:10px}
+  body .sidebar .nav-label {font-size:12px}
+}
+@media(min-width:769px) and (max-width:1099px) {
+  body.season-newyear .sidebar {padding-right:10px}
+  body .sidebar #seasonalGarland {display:none}
+}
+@media(min-width:769px) and (max-width:960px) {
+  #view-calendar .calendar-layout {grid-template-columns:minmax(0,1fr)}
+  #view-calendar .day-detail-panel {max-height:none}
+}
+#dayDetailPanel > * {flex-shrink:0}
+#dayDetailPanel .day-items-list {max-height:none;overflow:visible}

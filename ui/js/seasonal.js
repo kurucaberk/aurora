@@ -324,9 +324,9 @@ const SeasonalAtmosphere = (() => {
       ctx.fill();
 
       const tailGrad = ctx.createLinearGradient(0, 1, 0, 17);
-      tailGrad.addColorStop(0, "#7F1028");
-      tailGrad.addColorStop(0.55, "#A61835");
-      tailGrad.addColorStop(1, "#5C091B");
+      tailGrad.addColorStop(0, "#AE7225");
+      tailGrad.addColorStop(0.55, "#F2CE79");
+      tailGrad.addColorStop(1, "#784512");
       ctx.fillStyle = tailGrad;
 
       ctx.beginPath();
@@ -348,9 +348,9 @@ const SeasonalAtmosphere = (() => {
       ctx.fill();
 
       const bowGrad = ctx.createLinearGradient(-15, -7, 15, 6);
-      bowGrad.addColorStop(0, "#B91C3B");
-      bowGrad.addColorStop(0.5, "#88132B");
-      bowGrad.addColorStop(1, "#500717");
+      bowGrad.addColorStop(0, "#FFE9A4");
+      bowGrad.addColorStop(0.5, "#D6A249");
+      bowGrad.addColorStop(1, "#865118");
       ctx.fillStyle = bowGrad;
 
       ctx.beginPath();
@@ -367,7 +367,7 @@ const SeasonalAtmosphere = (() => {
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = "rgba(45,4,14,0.42)";
+      ctx.fillStyle = "rgba(84,41,4,0.42)";
       ctx.beginPath();
       ctx.moveTo(-2.2, 0.4);
       ctx.bezierCurveTo(-6.5, -2.2, -10.8, -1.6, -11.4, 0.8);
@@ -383,14 +383,14 @@ const SeasonalAtmosphere = (() => {
       ctx.fill();
 
       const knotGrad = ctx.createLinearGradient(-3, -3, 3, 3);
-      knotGrad.addColorStop(0, "#D12446");
-      knotGrad.addColorStop(1, "#6B0C20");
+      knotGrad.addColorStop(0, "#FFF2BD");
+      knotGrad.addColorStop(1, "#A1651E");
       ctx.fillStyle = knotGrad;
       ctx.beginPath();
       ctx.roundRect ? ctx.roundRect(-3.1, -2.8, 6.2, 5.6, 2.2) : ctx.rect(-3.1, -2.8, 6.2, 5.6);
       ctx.fill();
 
-      ctx.fillStyle = "rgba(253,164,175,0.34)";
+      ctx.fillStyle = "rgba(255,246,198,0.34)";
       ctx.beginPath();
       ctx.ellipse(-0.8, -1, 1.6, 0.9, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -475,7 +475,7 @@ const SeasonalAtmosphere = (() => {
       const isLite = _isPerfLite();
       const reducedMotion = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
       const staticLeds = isLite || reducedMotion;
-      const dpr = isLite ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+      const dpr = Math.min(2, Math.max(1.5, window.devicePixelRatio || 1));
 
       const w = isMobile
         ? Math.max(Math.round(sidebar.clientWidth || window.innerWidth || 390), 280)
@@ -502,7 +502,7 @@ const SeasonalAtmosphere = (() => {
 
       if (isMobile) {
         const centerY = 12.5;
-        const stepPx = 11;
+        const stepPx = 8;
         const steps = Math.max(Math.floor(w / stepPx), 26);
         const spinePts = [];
         const wirePts = [];
@@ -586,7 +586,7 @@ const SeasonalAtmosphere = (() => {
         }
       } else {
         const centerX = 28;
-        const stepPx = 11;
+        const stepPx = 8;
         const steps = Math.max(Math.floor(h / stepPx), 36);
         const spinePts = [];
         const wirePts = [];
@@ -633,9 +633,9 @@ const SeasonalAtmosphere = (() => {
           drawPineSprig(ctx, cx, cy + 1, frontAng, 9 + r3 * 5, "#22654F", "#388C71", i % 8 === 0);
         }
 
-        const baubleGrads = ["orbRuby", "orbGold", "orbRuby", "orbAurora", "orbGold"];
+        const baubleGrads = ["orbRuby", "orbGold", "orbRuby", "orbRuby", "orbGold"];
         let bIdx = 0;
-        for (let y = 52; y < h - 38; y += 108) {
+        for (let y = 52; y < h - 38; y += 86) {
           const spineI = Math.min(Math.floor(y / stepPx), spinePts.length - 1);
           const [cx] = spinePts[spineI];
           const side = bIdx % 2 === 0 ? 1 : -1;
@@ -646,22 +646,22 @@ const SeasonalAtmosphere = (() => {
         }
 
         let bowIdx = 0;
-        for (let y = 112; y < h - 75; y += 305) {
+        for (let y = 112; y < h - 75; y += 258) {
           const spineI = Math.min(Math.floor(y / stepPx), spinePts.length - 1);
           const [cx] = spinePts[spineI];
           const tilt = bowIdx % 2 === 0 ? -9 : 8;
           const bx = cx + (bowIdx % 2 === 0 ? -2.5 : 2.5);
-          drawVelvetBow(ctx, bx, y, tilt, 1);
+          drawVelvetBow(ctx, bx, y, tilt, 1.13);
           bowIdx++;
         }
 
         let lIdx = 0;
-        for (let y = 26; y < h - 18; y += 44) {
+        for (let y = 26; y < h - 18; y += 31) {
           const spineI = Math.min(Math.floor(y / stepPx), spinePts.length - 1);
           const [cx] = spinePts[spineI];
           const lx = cx + (rand(lIdx * 13 + 4) - 0.5) * 20;
           const ly = y + (rand(lIdx * 17 + 9) - 0.5) * 10;
-          const isCool = lIdx % 7 === 6;
+          const isCool = false;
           const haloR = isCool ? 8.5 : 10.5;
           if (staticLeds) {
             drawStaticLed(ctx, lx, ly, haloR, 2.1, isCool);

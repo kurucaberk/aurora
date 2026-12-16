@@ -575,6 +575,7 @@ const CalendarView = {
       });
       gridFrag.appendChild(cell);
     }
+    grid.closest(".calendar-board")?.style.setProperty("--weeks", String(total / 7));
     grid.replaceChildren(gridFrag);
   },
 

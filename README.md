@@ -85,7 +85,7 @@ Mimari ayrıntılar ve veri şemaları için [`ARCHITECTURE.md`](ARCHITECTURE.md
 
 Önce [imzalama rehberini](SIGNING.md) okuyun. Azure Artifact Signing veya geçerli bir OV sertifikası ve Apple Developer Program üyeliği ücretlidir. İmzasız yayını engellemek için Actions değişkeni `REQUIRE_SIGNING=true` kullanın.
 
-`release.yml` bir `v*` etiketi gönderildiğinde veya mevcut etiket için elle çalıştırıldığında yayın yapar. Yalnızca kontrollerden geçmiş sürüm commit'inde, herkese açık yayına hazır olduğunuzda çalıştırın.
+`release.yml` bir `v*` etiketi gönderildiğinde veya mevcut etiket için elle çalıştırıldığında yayın yapar. Etiket henüz yoksa Actions → Release Aurora → Run workflow ekranında `main` dalını seçin, `v3.0.1` yazın ve **Etiket yoksa** kutusunu işaretleyin. Bu seçenek mevcut etiketi taşımaz. Yalnızca kontrollerden geçmiş sürüm commit'inde, herkese açık yayına hazır olduğunuzda çalıştırın.
 
 ```bash
 git tag v3.0.1

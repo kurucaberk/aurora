@@ -10,6 +10,11 @@ on:
         description: "Yayınlanacak sürüm etiketi (mevcut etiket, örn. v3.0.1)"
         required: true
         type: string
+      create_tag:
+        description: "Etiket yoksa doğrulanmış main sürümünden oluştur ve yayımla"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,12 +25,37 @@ concurrency:
 
 jobs:
   prepare:
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
       sha: ${{ steps.meta.outputs.sha }}
       tag: ${{ steps.meta.outputs.tag }}
     steps:
+      - name: Etiketi doğrula veya açık istekle oluştur
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          CREATE_TAG: ${{ inputs.create_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Örnek etiket v3.0.1"; exit 1; }
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent 2>/dev/null; then
+            echo "Mevcut etiket kullanılacak."
+          elif [[ "$CREATE_TAG" == true && "$GITHUB_REF" == refs/heads/main ]]; then
+            sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+            test "$sha" = "$GITHUB_SHA"
+            version="$(gh api "repos/$GITHUB_REPOSITORY/contents/src-tauri/Cargo.toml?ref=$sha" --jq .content | base64 -d | python3 -c 'import sys,tomllib; print(tomllib.loads(sys.stdin.read())["package"]["version"])')"
+            [[ "v$version" == "$TAG" ]] || { echo "::error::Sürüm main ile uyuşmuyor."; exit 1; }
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$sha" --silent
+          else
+            echo "::error::Etiket bulunamadı. main üzerinden çalıştırıp etiket oluşturma seçeneğini işaretleyin."
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@v6
         with:

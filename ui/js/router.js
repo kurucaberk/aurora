@@ -195,12 +195,6 @@ const ViewScheduler = {
       HolidayEngine.renderAll();
       ClockManager.render(true);
     } else if (view === "calendar") {
-      // Give the month grid a frame before laying out the detail form on first entry.
-      const details = $("dayDetailPanel");
-      if (details && !$("calendarGrid")?.firstElementChild && CalendarView.viewMode === "month") {
-        details.classList.add("awaiting-grid");
-        requestAnimationFrame(() => requestAnimationFrame(() => details.classList.remove("awaiting-grid")));
-      }
       CalendarView.render();
     } else if (view === "notes") {
       NotesView.render();
@@ -318,7 +312,22 @@ const Router = {
     // Flush deferred render for target view if marked dirty while hidden
     if (!isInitial) {
       const refreshClock = view === "home" && !ViewScheduler.dirty.home;
-      ViewScheduler.flush(view);
+      // Let the tab selection paint before laying out a cold month and its form.
+      // flush() checks the active view again if the user navigates away meanwhile.
+      if (view === "calendar" && ViewScheduler.dirty.calendar &&
+          CalendarView.viewMode === "month" && !$("calendarGrid")?.firstElementChild) {
+        const details = $("dayDetailPanel");
+        details?.classList.add("awaiting-grid");
+        requestAnimationFrame(() => setTimeout(() => {
+          try {
+            ViewScheduler.flush(view);
+          } finally {
+            requestAnimationFrame(() => requestAnimationFrame(() => details?.classList.remove("awaiting-grid")));
+          }
+        }, 0));
+      } else {
+        ViewScheduler.flush(view);
+      }
       if (refreshClock) ClockManager.render(true);
       if (view === "home") DailyAiActionEnhancer.scheduleSync();
       if (view === "notes") NotesView.resumeBatches();

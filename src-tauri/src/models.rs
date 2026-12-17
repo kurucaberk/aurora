@@ -220,6 +220,8 @@ pub struct DesktopConfig {
     #[serde(default)]
     pub last_installed_version: String,
     #[serde(default)]
+    pub v2_cleanup_reviewed: bool,
+    #[serde(default)]
     pub just_updated: bool,
     #[serde(default)]
     pub pinned_files: Vec<PinnedFile>,
@@ -249,6 +251,7 @@ impl Default for DesktopConfig {
             window_height: 920,
             github_repo: default_repo(),
             last_installed_version: String::new(),
+            v2_cleanup_reviewed: false,
             just_updated: false,
             pinned_files: Vec::new(),
             focus_stats: FocusStats::default(),

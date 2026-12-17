@@ -5,7 +5,7 @@ use std::{fs, io, path::Path};
 
 const LEGACY: &str = include_str!("legacy-updates.txt");
 
-fn ordinary(path: &Path) -> Option<fs::Metadata> {
+pub(crate) fn ordinary(path: &Path) -> Option<fs::Metadata> {
     let meta = path.symlink_metadata().ok()?;
     if meta.is_symlink() { return None; }
     #[cfg(windows)]
@@ -16,7 +16,7 @@ fn ordinary(path: &Path) -> Option<fs::Metadata> {
     Some(meta)
 }
 
-fn directory(path: &Path) -> bool {
+pub(crate) fn directory(path: &Path) -> bool {
     ordinary(path).is_some_and(|m| m.is_dir())
 }
 
@@ -107,7 +107,7 @@ fn clear_installed_image(dir: &Path, installed: &str) {
     }
 }
 
-pub fn after_ready(paths: AppPaths) {
+pub fn after_ready(paths: AppPaths, _app: tauri::AppHandle) {
     static START: std::sync::Once = std::sync::Once::new();
     START.call_once(move || {
         std::thread::spawn(move || {
@@ -118,6 +118,7 @@ pub fn after_ready(paths: AppPaths) {
             #[cfg(windows)]
             if let Some(dir) = exe.parent().filter(|d| directory(d)) {
                 known_downloads(dir, "Aurora.exe", &exe, LEGACY);
+                crate::legacy_project::offer(_app, dir);
                 old_package(&dir.join("Aurora.update.new.exe"), "Aurora.exe", LEGACY);
                 let swap = dir.join("_aurora_swap.bat");
                 if ordinary(&swap).is_some_and(|m| m.is_file() && m.len() < 8192) {

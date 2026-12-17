@@ -10,8 +10,10 @@ Türkçe bir cümleden takvim kaydı oluşturun, çakışan saatleri görün ve 
 
 | Sistem | Son sürüm | Kurulum |
 |---|---|---|
-| Windows x64 | [Aurora.exe](https://github.com/kurucaberk/aurora/releases/latest/download/Aurora.exe) | Yazma izniniz olan bir klasöre kaydedip çalıştırın. |
-| macOS Intel ve Apple Silicon | [Aurora-universal.dmg](https://github.com/kurucaberk/aurora/releases/latest/download/Aurora-universal.dmg) | Disk imajını açıp Aurora’yı **Uygulamalar** klasörüne sürükleyin. |
+| Windows 10/11 · 64 bit (x64) | [Aurora.exe](https://github.com/kurucaberk/aurora/releases/latest/download/Aurora.exe) | Yazma izniniz olan bir klasöre kaydedip çalıştırın. [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) gerekir. |
+| macOS 12 Monterey ve sonrası · Intel ve Apple Silicon | [Aurora-universal.dmg](https://github.com/kurucaberk/aurora/releases/latest/download/Aurora-universal.dmg) | Disk imajını açıp Aurora’yı **Uygulamalar** klasörüne sürükleyin. |
+
+**Okul ve iş bilgisayarları** · Mac’te  → Bu Mac Hakkında bölümünden sürümü kontrol edin. macOS 11 ve daha eski sürümler desteklenmez. Kurum politikası uygulamayı engelliyorsa BT biriminden onaylı dağıtım isteyin. Kurulum gerektirmeyen [web demosu](https://kurucaberk.github.io/aurora-web/demo/) örnek veriler kullanır. Ortak bilgisayarlarda kişisel bilgi girmeyin.
 
 ## Güncelleme ve kaldırma
 
@@ -99,7 +101,7 @@ Mimari ayrıntılar ve veri şemaları için [`ARCHITECTURE.md`](ARCHITECTURE.md
 
 ## Code signing policy
 
-Yeni sürümlerde Windows için geçerli, zaman damgalı Authenticode imzası gerekir. macOS için Developer ID imzası ve Apple noter onayı gerekir. Önceki imzasız sürümler bu güvencelere sahip değildir. Proje sahibi [kurucaberk](https://github.com/kurucaberk) kod incelemesinden ve sürüm onayından sorumludur. Windows için [SignPath Foundation](https://signpath.org/apply) açık kaynak desteği henüz onaylanmadı.
+v3.0.3 ve öncesinde doğrulanmış yayıncı imzası veya Apple noter onayı yoktur. Sonraki sürümlerin standart yayın akışında Windows için geçerli, zaman damgalı Authenticode imzası gerekir. macOS için Developer ID imzası ve Apple noter onayı gerekir. Proje sahibi [kurucaberk](https://github.com/kurucaberk) kod incelemesinden ve sürüm onayından sorumludur. Windows için [SignPath Foundation](https://signpath.org/apply) açık kaynak desteği henüz onaylanmadı.
 
 **Gizlilik** · Planlar ve notlar yerel kasada saklanır. Sürüm sorguları ve indirmeler [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) üzerinden yapılır. İsteğe bağlı yapay zekâ işlemleri, ilgili içerikleri ve kimlik doğrulama bilgisini [NVIDIA](https://www.nvidia.com/en-us/about-nvidia/privacy-policy/) hizmetine iletir.
 

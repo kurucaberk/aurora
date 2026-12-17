@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Yayınlanacak sürüm etiketi (mevcut etiket, örn. v3.1.0)"
+        description: "Yayınlanacak sürüm etiketi (mevcut etiket, örn. v3.0.3)"
         required: true
         type: string
       create_tag:
@@ -71,7 +71,7 @@ jobs:
           CREATE_TAG: ${{ inputs.create_tag }}
         run: |
           set -euo pipefail
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Örnek etiket v3.1.0"; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Örnek etiket v3.0.3"; exit 1; }
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent 2>/dev/null; then
             echo "Mevcut etiket kullanılacak."
           elif [[ "$CREATE_TAG" == true && ( "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == "refs/heads/release/${TAG#v}" ) ]]; then

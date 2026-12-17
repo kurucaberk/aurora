@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-pub const APP_VERSION: &str = "3.1.0";
+pub const APP_VERSION: &str = "3.0.3";
 pub const DEFAULT_MODEL: &str = "nvidia/nemotron-3.5-super-vl-120b-a12b";
 pub const DEFAULT_GITHUB_REPO: &str = "kurucaberk/aurora";
 pub const MAX_VISION_IMAGES: usize = 5;

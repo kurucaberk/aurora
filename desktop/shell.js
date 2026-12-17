@@ -46,7 +46,7 @@
           <img src="aurora-logo.png" alt="Aurora" class="tb-logo" draggable="false" />
           <div class="tb-brand-text" data-win-drag="1">
             <span class="tb-app-name">Aurora</span>
-            <span class="tb-app-ver" id="tbAppVersion">v2.7.3</span>
+            <span class="tb-app-ver" id="tbAppVersion">v3.0.3</span>
           </div>
         </div>
         <div class="tb-nav-history">

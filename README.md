@@ -13,7 +13,7 @@ Türkçe bir cümleden takvim kaydı oluşturun, çakışan saatleri görün ve 
 | Windows x64 | [Aurora.exe](https://github.com/kurucaberk/aurora/releases/latest/download/Aurora.exe) | Yazma izniniz olan bir klasöre kaydedip çalıştırın. |
 | macOS Intel ve Apple Silicon | [Aurora-universal.dmg](https://github.com/kurucaberk/aurora/releases/latest/download/Aurora-universal.dmg) | Disk imajını açıp Aurora’yı **Uygulamalar** klasörüne sürükleyin. |
 
-## 3.1.0 ile kaldırma
+## 3.0.3 ile kaldırma
 
 Önce Aurora’yı sistem tepsisinden veya menü çubuğundan kapatın. Windows’ta aynı sürüm sayfasındaki `Uninstall-Windows.exe` dosyasını `Aurora.exe` ile aynı klasöre kaydedip çalıştırın. macOS’ta DMG içindeki **Uninstall Aurora** uygulamasını açın.
 
@@ -99,14 +99,14 @@ Mimari ayrıntılar ve veri şemaları için [`ARCHITECTURE.md`](ARCHITECTURE.md
 
 Önce [imzalama rehberini](SIGNING.md) okuyun. Azure Artifact Signing veya geçerli bir OV sertifikası ve Apple Developer Program üyeliği ücretlidir. İki platform için de doğrulanmış yayıncı imzası zorunludur.
 
-`release.yml` bir `v*` etiketi gönderildiğinde veya mevcut etiket için elle çalıştırıldığında yayın yapar. Etiket henüz yoksa Actions → Release Aurora → Run workflow ekranında `main` dalını seçin, `v3.1.0` yazın ve **Etiket yoksa** kutusunu işaretleyin. Bu seçenek mevcut etiketi taşımaz. Yalnızca kontrollerden geçmiş sürüm commit'inde, herkese açık yayına hazır olduğunuzda çalıştırın.
+`release.yml` bir `v*` etiketi gönderildiğinde veya mevcut etiket için elle çalıştırıldığında yayın yapar. Etiket henüz yoksa Actions → Release Aurora → Run workflow ekranında `release/3.0.3` dalını seçin, `v3.0.3` yazın ve **Etiket yoksa** kutusunu işaretleyin. Bu seçenek mevcut etiketi taşımaz. Yalnızca kontrollerden geçmiş sürüm commit'inde, herkese açık yayına hazır olduğunuzda çalıştırın.
 
 ```bash
-git tag v3.1.0
-git push origin v3.1.0
+git tag v3.0.3
+git push origin v3.0.3
 ```
 
-Bu işlem Windows için `Aurora.exe`, macOS için `Aurora-universal.dmg` ve ikisinin özetini içeren `SHA256SUMS.txt` dosyasını otomatik olarak GitHub Releases üzerinde yayınlar.
+Bu işlem Windows için `Aurora.exe` ve `Uninstall-Windows.exe`, macOS için `Aurora-universal.dmg` ve ikisinin özetini içeren `SHA256SUMS.txt` dosyasını otomatik olarak GitHub Releases üzerinde yayınlar.
 
 ## Lisans
 

@@ -41,15 +41,53 @@ pub fn is_newer_version(latest: &str, current: &str) -> bool {
     a > b
 }
 
+fn stable_tag(tag: &str) -> bool {
+    let Some(version) = tag.strip_prefix('v') else { return false };
+    version.split('.').count() == 3 && version.split('.').all(|n|
+        n.bytes().all(|c| c.is_ascii_digit()) && n.parse::<u32>().is_ok())
+}
+
+#[cfg(any(windows,test))]
+fn newest_windows(releases: &Value) -> Option<&Value> {
+    let mut best = None;
+    let mut latest = "0.0.0";
+    for release in releases.as_array()? {
+        let tag = release["tag_name"].as_str().unwrap_or("");
+        if !stable_tag(tag) || !is_newer_version(tag,latest)
+            || release["draft"] != false || release["prerelease"] != false { continue; }
+        let Some(assets) = release["assets"].as_array() else { continue };
+        if ["Aurora.exe","SHA256SUMS.txt"].iter().all(|name| assets.iter().any(|a| a["name"] == *name)) {
+            best = Some(release);
+            latest = tag;
+        }
+    }
+    best
+}
+
+#[test]
+fn separate_windows_channel_ignores_drafts_previews_and_incomplete_releases() {
+    let assets = json!([{"name":"Aurora.exe"},{"name":"SHA256SUMS.txt"}]);
+    let releases = json!([
+        {"tag_name":"v3.2.1","draft":true,"prerelease":false,"assets":assets},
+        {"tag_name":"v3.2.2","draft":false,"prerelease":true,"assets":assets},
+        {"tag_name":"v3.2.0","draft":false,"prerelease":false,"assets":[]},
+        {"tag_name":"v3.0.10","draft":false,"prerelease":false,"assets":assets},
+        {"tag_name":"v3.0.9","draft":false,"prerelease":false,"assets":assets}
+    ]);
+    assert_eq!(newest_windows(&releases).unwrap()["tag_name"],"v3.0.10");
+}
+
 fn matches_release(download: &str, asset: &str, checksum: &str) -> bool {
     let Some(base) = checksum.strip_suffix("/SHA256SUMS.txt") else { return false };
     let Some(path) = base.strip_prefix("https://github.com/") else { return false };
+    if !path.starts_with(&format!("{DEFAULT_GITHUB_REPO}/releases/download/")) { return false; }
     let parts: Vec<_> = path.split('/').collect();
     if parts.len() != 5 || parts[2] != "releases" || parts[3] != "download"
         || parts.iter().any(|s| s.is_empty() || matches!(*s, "." | "..")
             || !s.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))) {
         return false;
     }
+    if !stable_tag(parts[4]) { return false; }
     let expected = if cfg!(target_os = "macos") { "Aurora-universal.dmg" } else { "Aurora.exe" };
     asset == expected && download == format!("{base}/{expected}")
 }
@@ -78,6 +116,9 @@ fn require_exact_package_and_version() {
     assert!(matches_release(&format!("{base}/{asset}"), asset, &sum));
     assert!(!matches_release(&format!("{base}/{asset}"), asset, &sum.replace("3.1", "3.0")));
     assert!(!matches_release(&format!("{base}/Uninstall-Windows.exe"), "Uninstall-Windows.exe", &sum));
+    let other = base.replace("kurucaberk","other");
+    assert!(!matches_release(&format!("{other}/{asset}"), asset, &format!("{other}/SHA256SUMS.txt")));
+    assert!(!stable_tag("v3.2.0-beta"));
     let hash = "ab".repeat(32);
     let entry = format!("{hash} *Aurora.exe");
     assert_eq!(extract_sha256_for_asset(&entry, "Aurora.exe"), hash);
@@ -86,11 +127,38 @@ fn require_exact_package_and_version() {
     }
 }
 
-fn compute_sha256(path: &Path) -> Result<String, String> {
+pub(crate) fn compute_sha256(path: &Path) -> Result<String, String> {
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
     let mut h = Sha256::new();
     h.update(&bytes);
     Ok(hex::encode(h.finalize()))
+}
+
+// Never overwrite another file at the staging path. Reuse a verified interrupted download.
+fn stage_package(path: &Path, bytes: &[u8], expected: &str) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind, Write};
+    if path.try_exists()? {
+        if crate::cleanup::ordinary(path).is_some_and(|m| m.is_file() && m.len() == bytes.len() as u64)
+            && compute_sha256(path).as_deref() == Ok(expected) { return Ok(()); }
+        return Err(Error::new(ErrorKind::AlreadyExists, "Geçici konumda başka bir dosya var. Dosya korundu."));
+    }
+    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or(ErrorKind::InvalidInput)?)?;
+    tmp.write_all(bytes)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist_noclobber(path).map_err(|e| e.error)?;
+    Ok(())
+}
+
+#[test]
+fn staging_preserves_unrecognized_files_and_reuses_matching_packages() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("Aurora.update.new.exe");
+    let hash = hex::encode(Sha256::digest(b"next"));
+    stage_package(&path,b"next",&hash).unwrap();
+    stage_package(&path,b"next",&hash).unwrap();
+    fs::write(&path,b"mine").unwrap();
+    assert!(stage_package(&path,b"next",&hash).is_err());
+    assert_eq!(fs::read(&path).unwrap(),b"mine");
 }
 
 pub async fn check_for_updates(repo_override: &str, configured_repo: &str) -> Value {
@@ -119,6 +187,9 @@ pub async fn check_for_updates(repo_override: &str, configured_repo: &str) -> Va
         Err(e) => return json!({ "ok": false, "currentVersion": APP_VERSION, "error": e.to_string() }),
     };
 
+    #[cfg(windows)]
+    let url = format!("https://api.github.com/repos/{repo}/releases?per_page=10");
+    #[cfg(not(windows))]
     let url = format!("https://api.github.com/repos/{repo}/releases/latest");
     let resp = match client.get(&url).header("Accept", "application/vnd.github+json").send().await {
         Ok(r) => r,
@@ -146,6 +217,10 @@ pub async fn check_for_updates(repo_override: &str, configured_repo: &str) -> Va
         Err(e) => return json!({ "ok": false, "currentVersion": APP_VERSION, "error": e.to_string() }),
     };
 
+    #[cfg(windows)]
+    let Some(data) = newest_windows(&data) else {
+        return json!({"ok":false, "error":"Doğrulanabilir Windows sürümü bulunamadı."});
+    };
     let tag = data["tag_name"].as_str().unwrap_or("").trim().to_string();
     let latest_ver = tag.trim_start_matches(['v', 'V']).to_string();
     let has_update = is_newer_version(&latest_ver, APP_VERSION);
@@ -195,6 +270,10 @@ pub async fn check_for_updates(repo_override: &str, configured_repo: &str) -> Va
 }
 
 pub async fn apply_update(download_url: &str, asset_name: &str, checksum_url: &str) -> Value {
+    let tag = checksum_url.split('/').rev().nth(1).unwrap_or_default();
+    if !is_newer_version(tag, APP_VERSION) {
+        return json!({"ok":false, "error":"Yalnızca daha yeni bir sürüm yüklenebilir."});
+    }
     if !matches_release(download_url, asset_name, checksum_url) {
         return json!({ "ok": false, "error": "Güvenilir olmayan güncelleme bağlantısı engellendi." });
     }
@@ -254,7 +333,7 @@ pub async fn apply_update(download_url: &str, asset_name: &str, checksum_url: &s
     #[cfg(not(target_os = "macos"))]
     let staged = exe_dir.join("Aurora.update.new.exe");
 
-    if let Err(e) = crate::paths::atomic_write_bytes(&staged, &bytes) {
+    if let Err(e) = stage_package(&staged, &bytes, &expected_sha) {
         return json!({ "ok": false, "error": format!("Dosya yazılamadı: {e}") });
     }
 
@@ -274,29 +353,13 @@ pub async fn apply_update(download_url: &str, asset_name: &str, checksum_url: &s
 
     #[cfg(windows)]
     {
-        let pid = std::process::id();
-        let bat = exe_dir.join("_aurora_swap.bat");
-        let cur_str = current_exe.to_string_lossy();
-        let stg_str = staged.to_string_lossy();
-        let script = format!(
-            "@echo off\r\n\
-             :wait\r\n\
-             tasklist /FI \"PID eq {pid}\" 2>NUL | find /I \"{pid}\" >NUL\r\n\
-             if not errorlevel 1 ( timeout /t 1 /nobreak >NUL & goto wait )\r\n\
-             move /Y \"{stg_str}\" \"{cur_str}\" >NUL\r\n\
-             start \"\" \"{cur_str}\"\r\n\
-             del /F /Q \"%~f0\" >NUL 2>&1\r\n"
-        );
-        if fs::write(&bat, script).is_ok() {
-            let _ = std::process::Command::new("cmd")
-                .args(["/C", "start", "", "/MIN", &bat.to_string_lossy()])
-                .spawn();
-            return json!({
-                "ok": true,
-                "restarting": true,
-                "message": "Güncelleme doğrulandı, Aurora yeniden başlatılıyor..."
-            });
+        if let Err(reason) = crate::maintenance::windows_job(&current_exe, Some(&expected_sha)) {
+            if compute_sha256(&staged).ok().as_ref() == Some(&expected_sha) {
+                let _ = fs::remove_file(&staged);
+            }
+            return json!({"ok":false,"error":reason});
         }
+        return json!({"ok":true,"restarting":true,"message":"İmza ve dosya doğrulandı. Aurora yeniden başlatılıyor."});
     }
 
     #[cfg(target_os = "macos")]
@@ -304,6 +367,12 @@ pub async fn apply_update(download_url: &str, asset_name: &str, checksum_url: &s
         let Some(version) = checksum_url.split('/').rev().nth(1) else {
             return json!({"ok":false,"error":"Sürüm bulunamadı."});
         };
+        if !std::process::Command::new("/usr/sbin/spctl")
+            .args(["--assess","--type","open","--context","context:primary-signature"])
+            .arg(&staged).status().is_ok_and(|s| s.success()) {
+            let _ = fs::remove_file(&staged);
+            return json!({"ok":false,"error":"macOS paket imzasını doğrulayamadı."});
+        }
         let receipt = staged.with_file_name("pending.sha256");
         if let Err(e) = crate::paths::atomic_write_text(&receipt, &format!("{version} {expected_sha}")) {
             return json!({"ok":false,"error":e.to_string()});
@@ -314,11 +383,11 @@ pub async fn apply_update(download_url: &str, asset_name: &str, checksum_url: &s
         return json!({
             "ok": true,
             "restarting": false,
-            "message": format!("Doğrulanan .dmg açıldı ({}). Aurora'yı Uygulamalar klasörüne sürükleyin.", staged.to_string_lossy())
+            "message": format!("Doğrulanan .dmg açıldı ({}). Aurora’yı Uygulamalar klasörüne sürükleyin ve Değiştir’i seçin.", staged.to_string_lossy())
         });
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     json!({
         "ok": true,
         "restarting": false,

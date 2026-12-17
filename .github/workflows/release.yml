@@ -45,6 +45,7 @@ jobs:
       - name: Etiket ve derlemeden önce yayıncı hesaplarını denetle
         shell: bash
         env:
+          SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' && vars.SIGNPATH_ORGANIZATION_ID != '' && vars.SIGNPATH_PROJECT_SLUG != '' && vars.SIGNPATH_SIGNING_POLICY_SLUG != '' }}
           AZURE: ${{ secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_TENANT_ID != '' && secrets.AZURE_SUBSCRIPTION_ID != '' && secrets.AZURE_ENDPOINT != '' && secrets.AZURE_ACCOUNT != '' && secrets.AZURE_PROFILE != '' }}
           PFX: ${{ secrets.SIGN_CERT_BASE64 != '' && secrets.SIGN_CERT_PASSWORD != '' }}
           APPLE: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_SIGNING_IDENTITY != '' && secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
@@ -52,12 +53,16 @@ jobs:
         run: |
           set -eu
           failed=0
-          if [[ "$AZURE" == "$PFX" ]]; then
-            echo "::error::Windows için Azure Public Trust veya tek bir geçerli OV sertifikası yapılandırın. SIGNING.md dosyasına bakın."
+          count=0
+          for provider in "$SIGNPATH" "$AZURE" "$PFX"; do
+            if [[ "$provider" == true ]]; then count=$((count+1)); fi
+          done
+          if [[ "$count" -ne 1 ]]; then
+            echo "::error::Windows için SignPath, Azure Public Trust veya OV yöntemlerinden birini yapılandırın. README içindeki Code signing policy bölümüne bakın."
             failed=1
           fi
           if [[ "$WINDOWS_ONLY" != true && "$APPLE" != true ]]; then
-            echo "::error::Apple Developer ID ve noter onayı bilgileri eksik. SIGNING.md dosyasına bakın."
+            echo "::error::Apple Developer ID ve noter onayı bilgileri eksik. README içindeki Code signing policy bölümüne bakın."
             failed=1
           fi
           exit "$failed"
@@ -121,6 +126,7 @@ jobs:
     runs-on: windows-2025
     permissions:
       contents: read
+      actions: read
       id-token: write
     steps:
       - name: Checkout repository
@@ -153,18 +159,12 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item "src-tauri\target\release\Aurora.exe" "dist\Aurora.exe"
 
-      - name: Windows kaldırma aracını derle ve hedefi silmeden doğrula
-        shell: pwsh
-        run: |
-          ./uninstall/build-windows.ps1
-          $check = Start-Process -FilePath .\dist\Uninstall-Windows.exe -ArgumentList '--check' -Wait -PassThru
-          if ($check.ExitCode -ne 0) { throw "Aurora.exe doğrulanamadı" }
-
       - name: Windows imza ayarlarını doğrula
         id: signing
         shell: bash
         env:
           REQUIRE_SIGNING: "true"
+          SIGNPATH_ENABLED: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
@@ -174,6 +174,44 @@ jobs:
           SIGN_CERT_BASE64: ${{ secrets.SIGN_CERT_BASE64 }}
           SIGN_CERT_PASSWORD: ${{ secrets.SIGN_CERT_PASSWORD }}
         run: bash .github/scripts/signing-mode.sh windows
+
+      - name: SignPath için tek EXE hazırla
+        if: steps.signing.outputs.mode == 'signpath'
+        id: unsigned
+        uses: actions/upload-artifact@v7
+        with:
+          name: signpath-input-${{ github.run_attempt }}
+          path: dist/Aurora.exe
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: SignPath Foundation imzası ve proje sahibi onayı
+        if: steps.signing.outputs.mode == 'signpath'
+        uses: SignPath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: ${{ runner.temp }}/signed
+
+      - name: SignPath yayıncısını ve ürün kimliğini doğrula
+        if: steps.signing.outputs.mode == 'signpath'
+        shell: pwsh
+        run: |
+          $signed = Get-Item -LiteralPath "$env:RUNNER_TEMP/signed/Aurora.exe" -ErrorAction Stop
+          $signature = Get-AuthenticodeSignature -LiteralPath $signed.FullName
+          if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or
+              $signature.SignerCertificate.Subject -notmatch '(?:^|, )O=SignPath Foundation(?:,|$)' -or
+              $signed.VersionInfo.ProductName -ne 'Aurora' -or
+              $signed.VersionInfo.ProductVersion -ne (Get-Item dist/Aurora.exe).VersionInfo.ProductVersion) {
+            throw "SignPath yayıncısı, zaman damgası veya Aurora sürümü doğrulanamadı."
+          }
+          Copy-Item -LiteralPath $signed.FullName -Destination dist/Aurora.exe -Force
 
       - name: Azure OIDC
         if: steps.signing.outputs.mode == 'azure'
@@ -209,7 +247,7 @@ jobs:
             $tool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" |
               Sort-Object FullName -Descending | Select-Object -First 1
             if (!$tool) { throw "SignTool bulunamadı." }
-            & $tool.FullName sign /f $pfx /p $env:SIGN_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 dist\Aurora.exe dist\Uninstall-Windows.exe
+            & $tool.FullName sign /f $pfx /p $env:SIGN_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 dist\Aurora.exe
             if ($LASTEXITCODE -ne 0) { throw "İmzalama başarısız." }
           } finally {
             Remove-Item $pfx -Force -ErrorAction SilentlyContinue
@@ -231,8 +269,6 @@ jobs:
         run: |
           $hash = (Get-FileHash dist\Aurora.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  Aurora.exe" | Set-Content -Encoding ascii dist\SHA256SUMS-windows.txt
-          $toolHash = (Get-FileHash dist\Uninstall-Windows.exe -Algorithm SHA256).Hash.ToLower()
-          "$toolHash  Uninstall-Windows.exe" | Add-Content -Encoding ascii dist\SHA256SUMS-windows.txt
           Get-Content dist\SHA256SUMS-windows.txt
 
       - name: Windows çıktılarını yükle
@@ -241,7 +277,6 @@ jobs:
           name: aurora-windows
           path: |
             dist/Aurora.exe
-            dist/Uninstall-Windows.exe
             dist/SHA256SUMS-windows.txt
           retention-days: 7
 
@@ -377,14 +412,14 @@ jobs:
           set -euo pipefail
           tr -d '\r' < SHA256SUMS-windows.txt > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
-          if [[ ( "$WIN_MODE" != "azure" && "$WIN_MODE" != "pfx" ) ]]; then
+          if [[ ( "$WIN_MODE" != "azure" && "$WIN_MODE" != "pfx" && "$WIN_MODE" != "signpath" ) ]]; then
             echo "::error::Yayıncı imzası eksik. Yayın durduruldu."
             exit 1
           fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false \
             --title "Aurora $TAG (Windows)" --generate-notes \
-            --notes "Windows için bağımsız güncelleme. macOS için son ortak sürümü kullanın." \
-            Aurora.exe Uninstall-Windows.exe SHA256SUMS.txt
+            --notes "Windows için bağımsız güncelleme. macOS için son ortak sürümü kullanın. [Code signing policy](https://github.com/kurucaberk/aurora#code-signing-policy)" \
+            Aurora.exe SHA256SUMS.txt
 
   publish-release:
     permissions:
@@ -420,14 +455,13 @@ jobs:
           cat release-assets/SHA256SUMS.txt
 
           (cd release-assets && sha256sum --check SHA256SUMS.txt)
-          if [[ ( ( "$WIN_MODE" != "azure" && "$WIN_MODE" != "pfx" ) || "$MAC_MODE" != "apple" ) ]]; then
+          if [[ ( ( "$WIN_MODE" != "azure" && "$WIN_MODE" != "pfx" && "$WIN_MODE" != "signpath" ) || "$MAC_MODE" != "apple" ) ]]; then
             echo "::error::Yayıncı imzası eksik. Yayın durduruldu."
             exit 1
           fi
           if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "$TAG" \
               release-assets/Aurora.exe \
-              release-assets/Uninstall-Windows.exe \
               release-assets/Aurora-universal.dmg \
               release-assets/SHA256SUMS.txt \
               -R "${{ github.repository }}" \
@@ -435,10 +469,9 @@ jobs:
           else
             gh release create "$TAG" --verify-tag \
               release-assets/Aurora.exe \
-              release-assets/Uninstall-Windows.exe \
               release-assets/Aurora-universal.dmg \
               release-assets/SHA256SUMS.txt \
               -R "${{ github.repository }}" \
               --title "Aurora $TAG" \
-              --generate-notes
+              --generate-notes --notes "[Code signing policy](https://github.com/kurucaberk/aurora#code-signing-policy)"
           fi

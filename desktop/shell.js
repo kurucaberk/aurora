@@ -715,6 +715,13 @@
 
       <div class="desktop-danger-row">
         <div class="desktop-toggle-info">
+          <strong class="desktop-danger-title">Aurora’yı kaldır</strong>
+          <small>Yalnızca bu uygulama kopyası kaldırılır. Kasan ve yedeklerin korunur.</small>
+        </div>
+        <button type="button" class="btn-soft" id="desktopUninstallBtn">Kaldır…</button>
+      </div>
+      <div class="desktop-danger-row">
+        <div class="desktop-toggle-info">
           <strong class="desktop-danger-title">Uygulamadan Çık</strong>
           <small>Arka planda da çalışmaz, tamamen kapatılır.</small>
         </div>
@@ -781,6 +788,19 @@
       desktopBridge()?.sendNotification("Aurora Bildirim Testi", "Masaüstü bildirimleri sorunsuz çalışıyor.");
     });
 
+    document.getElementById("desktopUninstallBtn")?.addEventListener("click", async (e) => {
+      if (ctx.isUpdating) return showToast("Önce güncellemenin tamamlanmasını bekle.");
+      const button = e.currentTarget;
+      button.disabled = true;
+      try {
+        await DataStore.whenWritesSettled();
+        await desktopBridge().uninstallApp();
+      } catch (err) {
+        showToast(String(err?.message || err || "Kaldırma başlatılamadı."));
+      } finally {
+        button.disabled = false;
+      }
+    });
     document.getElementById("desktopQuitAppBtn")?.addEventListener("click", () => {
       desktopBridge()?.quitApp();
     });

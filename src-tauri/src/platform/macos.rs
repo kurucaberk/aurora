@@ -55,6 +55,14 @@ fn xml_escape(s: &str) -> String {
         .replace('\'', "&apos;")
 }
 
+pub fn clear_own_login_item(exe: &std::path::Path) {
+    let Some(plist) = launch_agent_path() else { return };
+    let expected = format!("<string>{}</string>", xml_escape(&exe.to_string_lossy()));
+    if fs::read_to_string(&plist).is_ok_and(|s| s.contains(&expected)) {
+        let _ = fs::remove_file(plist);
+    }
+}
+
 pub fn get_autostart_enabled() -> bool {
     launch_agent_path().map(|p| p.exists()).unwrap_or(false)
 }

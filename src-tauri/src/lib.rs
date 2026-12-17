@@ -1,3 +1,4 @@
+mod maintenance;
 mod cleanup;
 #[cfg(any(windows, test))]
 mod legacy_project;
@@ -367,6 +368,7 @@ pub fn run() {
             commands::desktop_send_notification,
             commands::desktop_check_updates,
             commands::desktop_apply_update,
+            maintenance::desktop_uninstall,
         ])
         .build(tauri::generate_context!())
         .expect("Aurora Tauri uygulaması başlatılamadı")

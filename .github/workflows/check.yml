@@ -11,6 +11,31 @@ permissions:
   contents: read
 
 jobs:
+  source-provenance:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Kaynak arşivini oluştur
+        run: git archive --format=tar --prefix=Aurora/ HEAD > "$RUNNER_TEMP/Aurora-source.tar"
+      - name: Kaynak arşivinin kökenini imzala
+        id: provenance
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: ${{ runner.temp }}/Aurora-source.tar
+      - name: İmzayı ve kaynak depoyu doğrula
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: gh attestation verify "$RUNNER_TEMP/Aurora-source.tar" --bundle "$BUNDLE" --repo "$GITHUB_REPOSITORY"
+
   native:
     strategy:
       fail-fast: false
@@ -25,14 +50,18 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Kaldırma aracını doğrula (Windows)
+      - name: Windows bakım komutunu doğrula
         if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./uninstall/build-windows.ps1
-
-      - name: Kaldırma aracını doğrula (macOS)
-        if: runner.os == 'macOS'
-        run: bash uninstall/build-macos.sh "$RUNNER_TEMP/Uninstall Aurora.app"
+        shell: powershell
+        run: |
+          $source = Get-Content -LiteralPath src-tauri/src/platform/maintenance.ps1 -Raw
+          $null = [ScriptBlock]::Create($source)
+          $before = Join-Path $env:RUNNER_TEMP "Aurora previous.exe"
+          $next = Join-Path $env:RUNNER_TEMP "Aurora staged.exe"
+          [IO.File]::WriteAllText($before, 'previous')
+          [IO.File]::WriteAllText($next, 'next')
+          [IO.File]::Replace($next, $before, [System.Management.Automation.Language.NullString]::Value)
+          if ([IO.File]::ReadAllText($before) -ne 'next' -or [IO.File]::Exists($next)) { throw "Swap failed" }
 
       - name: Rust
         uses: dtolnay/rust-toolchain@stable

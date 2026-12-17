@@ -19,6 +19,12 @@ Türkçe bir cümleden takvim kaydı oluşturun, çakışan saatleri görün ve 
 
 Kaldırma aracı seçtiğiniz kopyayı onayınızdan sonra çöp kutusuna taşır ve o kopyanın başlangıç kaydını temizler. AuroraKasa, planlar, notlar, yedekler ve kayıtlı API anahtarları bilgisayarda kalır. Cihazı devredecekseniz önce uygulama ayarlarından anahtarlarınızı kaldırın.
 
+## Güncellemeden sonra otomatik temizlik
+
+Ana pencere hazır olduktan sonra Aurora yalnızca tanıdığı güncelleme kalıntılarını temizler. Kayıtlı paket boyutu ve SHA-256 değeri denetlenir. Windows’ta uygulama klasöründeki eski Aurora kurulum kopyaları ve `AuroraKasa/.aurora/_update` içindeki eski güncelleyici dosyaları kapsanır. macOS’ta eski `Aurora-universal.dmg` indirmeleri kontrol edilir. Yeni güncellemeler özel önbelleğe alınır. Kurulum tamamlanmadan veya imaj bağlıyken silinmez. Bağlı imajı çıkardıktan sonra bir sonraki açılışta yeniden denenir.
+
+Klasörler topluca silinmez. Kişisel kayıtlar, eski veritabanları, yedekler, anahtarlar ve tanınmayan dosyalar korunur.
+
 ## Paket doğrulama
 
 **İmzasız paketler** tarayıcı, Windows SmartScreen ve macOS Gatekeeper uyarılarına yol açabilir. İmzalama bu uyarıları azaltır. Yeni bir yayıncı veya sürüm yine de itibar uyarısı alabilir.
@@ -91,7 +97,7 @@ Mimari ayrıntılar ve veri şemaları için [`ARCHITECTURE.md`](ARCHITECTURE.md
 
 ### Yeni sürüm yayınlama
 
-Önce [imzalama rehberini](SIGNING.md) okuyun. Azure Artifact Signing veya geçerli bir OV sertifikası ve Apple Developer Program üyeliği ücretlidir. İmzasız yayını engellemek için Actions değişkeni `REQUIRE_SIGNING=true` kullanın.
+Önce [imzalama rehberini](SIGNING.md) okuyun. Azure Artifact Signing veya geçerli bir OV sertifikası ve Apple Developer Program üyeliği ücretlidir. İki platform için de doğrulanmış yayıncı imzası zorunludur.
 
 `release.yml` bir `v*` etiketi gönderildiğinde veya mevcut etiket için elle çalıştırıldığında yayın yapar. Etiket henüz yoksa Actions → Release Aurora → Run workflow ekranında `main` dalını seçin, `v3.1.0` yazın ve **Etiket yoksa** kutusunu işaretleyin. Bu seçenek mevcut etiketi taşımaz. Yalnızca kontrollerden geçmiş sürüm commit'inde, herkese açık yayına hazır olduğunuzda çalıştırın.
 

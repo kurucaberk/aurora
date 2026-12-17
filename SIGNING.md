@@ -4,11 +4,9 @@
 
 ## Yayın politikası
 
-- Etiket gönderimlerinde ve varsayılan elle başlatmalarda (`signed_only=true`) yalnızca doğrulanmış imzalı paketler yayımlanır. Windows kaldırma aracı da zaman damgalı Authenticode denetiminden geçer. macOS uygulaması, kaldırma aracı ve DMG ayrı ayrı imzalanır ve Apple onayından geçer.
-- Eksik kimlik bilgileriyle oluşturulan deneme paketleri Actions altında 7 gün tutulur. İmzalı yayın koşulu karşılanmazsa yayın adımı durur ve önceki kararlı sürüm korunur. Sertifikaları ekledikten sonra aynı etiketi yeniden derleyin.
-
-- **Variables** bölümünde `REQUIRE_SIGNING=true` iki platformda da imzayı zorunlu kılar. Üretim için bu ayarı öneriyoruz.
-- Bu değişken boş veya `false` ise kimlik bilgisi bulunmayan platform için iş akışı uyarı verir ve imzasız paket üretir. Kısmi yapılandırma, çakışan yöntemler, imza hatası veya Apple reddi yayını durdurur.
+- Yayıncı imzası tüm sürümlerde zorunludur. `release.yml` ilk adımda GitHub Secrets alanlarının varlığını denetler. Eksik hesaplarla etiket ve yayın oluşturulmaz. İmza, zaman damgası veya Apple onayı geçersizse yayın durur.
+- [GitHub Actions sırları](https://github.com/kurucaberk/aurora/settings/secrets/actions) bölümünde bir Windows yöntemini ve Apple ayarlarını yapılandırın. Ardından **Release Aurora → Run workflow** altında sürüm dalını seçin. 3.0.3 için dal `release/3.0.3`, etiket `v3.0.3` olmalı. Etiket henüz yoksa oluşturma seçeneğini işaretleyin. Önceden var olan etiket taşınmaz.
+- Geçerli imza, tarayıcı veya SmartScreen itibar uyarılarını tamamen önlemeyi garanti etmez. İmza yeni indirilen dosyanın yayıncısını doğrular.
 - Yalnızca güvenilir kodun etiketlenmesine izin verin. GitHub Rulesets ile `v*` etiketlerinin oluşturulmasını, değiştirilmesini ve silinmesini sınırlandırın. Elle çalıştırırken incelenmiş iş akışını ve güvenilir bir sürüm etiketini seçin.
 - İmza, zaman damgası ve Apple onayından sonra SHA-256 hesaplanır. Yayından önce tüm dosyaların özeti yeniden denetlenir.
 
@@ -21,7 +19,7 @@ Yalnızca bir yöntem seçin. Her değeri **Secrets → New repository secret** 
 Ücretli Azure aboneliği, desteklenen bir bölgede kimlik doğrulaması ve **Public Trust** sertifika profili gerekir. [Güncel koşulları ve uygunluğu inceleyin](https://learn.microsoft.com/azure/artifact-signing/). Türkiye'de hesap açmadan önce ülke ve başvuru türünüzün desteklendiğini doğrulayın.
 
 1. Azure'da imzalama hesabı ve sertifika profili oluşturun. Microsoft Entra uygulamasına profilde **Artifact Signing Certificate Profile Signer** rolünü verin.
-2. [GitHub OIDC bağlantısı](https://github.com/Azure/artifact-signing-action/blob/main/docs/OIDC.md) için issuer olarak `https://token.actions.githubusercontent.com`, audience olarak `api://AzureADTokenExchange` seçin. Örnek subject `repo:kurucaberk/aurora:ref:refs/tags/v3.0.1`. Standart federasyon kaydında her yeni etiket için eşleşmeyi güncelleyin. Elle başlatma sırasında subject, çalıştırılan GitHub ref'ine bağlıdır.
+2. [GitHub OIDC bağlantısı](https://github.com/Azure/artifact-signing-action/blob/main/docs/OIDC.md) için issuer olarak `https://token.actions.githubusercontent.com`, audience olarak `api://AzureADTokenExchange` seçin. Örnek subject `repo:kurucaberk/aurora:ref:refs/heads/release/3.0.3`. Standart federasyon kaydında her yeni etiket için eşleşmeyi güncelleyin. Elle başlatma sırasında subject, çalıştırılan GitHub ref'ine bağlıdır.
 3. Şu altı secret'ı girin.
 
 | GitHub secret | Değer |
@@ -57,7 +55,7 @@ Universal uygulamanın Intel ve Apple Silicon mimarileri denetlenir. Geçici ana
 ## İlk sürümü doğrulama
 
 1. Windows ve macOS kontrollerinin geçtiğini ve `Cargo.toml` ile `tauri.conf.json` sürümlerinin eşleştiğini doğrulayın.
-2. İmzalı dağıtım için `REQUIRE_SIGNING=true` ayarlayın. Etiket gönderimi herkese açık GitHub Release oluşturur. Eski etiketi taşımayın.
+2. Yayıncı hesaplarını denetleyin. Etiket gönderimi herkese açık GitHub Release oluşturur. Eski etiketi taşımayın.
 3. Yayımlanan dosyaları temiz cihazlarda indirin. Windows'ta `Get-AuthenticodeSignature .\Aurora.exe` ile yayıncıyı, macOS'ta `xcrun stapler validate Aurora-universal.dmg` ile onayı denetleyin. İmzalar tarayıcı ve SmartScreen itibar uyarılarının tamamen kaybolacağını garanti etmez.
 
 ## macOS derleme kuyruğu

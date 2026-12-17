@@ -1,3 +1,4 @@
+mod cleanup;
 mod ai;
 mod commands;
 mod db;

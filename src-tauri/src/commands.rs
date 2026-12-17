@@ -449,7 +449,7 @@ pub fn desktop_notify_app_ready(app: AppHandle, state: State<'_, AppState>) -> b
         if op < 100 {
             platform::set_window_opacity(&w, op);
         }
-        let _ = w.show();
+        if w.show().is_ok() { crate::cleanup::after_ready(state.paths.clone()); }
         let _ = w.set_focus();
     }
     true

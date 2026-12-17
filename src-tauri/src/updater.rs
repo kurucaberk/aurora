@@ -246,16 +246,10 @@ pub async fn apply_update(download_url: &str, asset_name: &str, checksum_url: &s
     }
     #[cfg(target_os = "macos")]
     let staged = {
-        let downloads = std::env::var("HOME")
-            .map(|h| std::path::PathBuf::from(h).join("Downloads"))
-            .unwrap_or_else(|_| std::env::temp_dir());
-        let _ = fs::create_dir_all(&downloads);
-        let safe_name = Path::new(asset_name)
-            .file_name()
-            .and_then(|s| s.to_str())
-            .filter(|s| s.ends_with(".dmg"))
-            .unwrap_or("Aurora-universal.dmg");
-        downloads.join(safe_name)
+        let Some(dir) = crate::cleanup::cache_dir() else {
+            return json!({"ok":false, "error":"Güncelleme önbelleği açılamadı."});
+        };
+        dir.join("Aurora-universal.dmg")
     };
     #[cfg(not(target_os = "macos"))]
     let staged = exe_dir.join("Aurora.update.new.exe");
@@ -307,7 +301,16 @@ pub async fn apply_update(download_url: &str, asset_name: &str, checksum_url: &s
 
     #[cfg(target_os = "macos")]
     {
-        let _ = std::process::Command::new("open").arg(&staged).spawn();
+        let Some(version) = checksum_url.split('/').rev().nth(1) else {
+            return json!({"ok":false,"error":"Sürüm bulunamadı."});
+        };
+        let receipt = staged.with_file_name("pending.sha256");
+        if let Err(e) = crate::paths::atomic_write_text(&receipt, &format!("{version} {expected_sha}")) {
+            return json!({"ok":false,"error":e.to_string()});
+        }
+        if !std::process::Command::new("/usr/bin/open").arg(&staged).status().is_ok_and(|s| s.success()) {
+            return json!({"ok":false,"error":"DMG açılamadı."});
+        }
         return json!({
             "ok": true,
             "restarting": false,

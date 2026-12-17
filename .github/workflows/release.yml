@@ -11,14 +11,10 @@ on:
         required: true
         type: string
       create_tag:
-        description: "Etiket yoksa doğrulanmış main sürümünden oluştur ve yayımla"
+        description: "Etiket yoksa doğrulanmış sürüm dalından oluştur ve yayımla"
         required: false
         type: boolean
         default: false
-      signed_only:
-        description: "Yayın için doğrulanmış yayıncı imzası gerektir"
-        type: boolean
-        default: true
       windows_only:
         description: "Yalnızca Windows için ayrı sürüm yayımla, ortak Latest sürümünü koru"
         type: boolean
@@ -46,6 +42,26 @@ jobs:
       sha: ${{ steps.meta.outputs.sha }}
       tag: ${{ steps.meta.outputs.tag }}
     steps:
+      - name: Etiket ve derlemeden önce yayıncı hesaplarını denetle
+        shell: bash
+        env:
+          AZURE: ${{ secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_TENANT_ID != '' && secrets.AZURE_SUBSCRIPTION_ID != '' && secrets.AZURE_ENDPOINT != '' && secrets.AZURE_ACCOUNT != '' && secrets.AZURE_PROFILE != '' }}
+          PFX: ${{ secrets.SIGN_CERT_BASE64 != '' && secrets.SIGN_CERT_PASSWORD != '' }}
+          APPLE: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_SIGNING_IDENTITY != '' && secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+          WINDOWS_ONLY: ${{ inputs.windows_only }}
+        run: |
+          set -eu
+          failed=0
+          if [[ "$AZURE" == "$PFX" ]]; then
+            echo "::error::Windows için Azure Public Trust veya tek bir geçerli OV sertifikası yapılandırın. SIGNING.md dosyasına bakın."
+            failed=1
+          fi
+          if [[ "$WINDOWS_ONLY" != true && "$APPLE" != true ]]; then
+            echo "::error::Apple Developer ID ve noter onayı bilgileri eksik. SIGNING.md dosyasına bakın."
+            failed=1
+          fi
+          exit "$failed"
+
       - name: Etiketi doğrula veya açık istekle oluştur
         if: github.event_name == 'workflow_dispatch'
         shell: bash
@@ -58,14 +74,14 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Örnek etiket v3.1.0"; exit 1; }
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent 2>/dev/null; then
             echo "Mevcut etiket kullanılacak."
-          elif [[ "$CREATE_TAG" == true && "$GITHUB_REF" == refs/heads/main ]]; then
-            sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          elif [[ "$CREATE_TAG" == true && ( "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == "refs/heads/release/${TAG#v}" ) ]]; then
+            sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)"
             test "$sha" = "$GITHUB_SHA"
             version="$(gh api "repos/$GITHUB_REPOSITORY/contents/src-tauri/Cargo.toml?ref=$sha" --jq .content | base64 -d | python3 -c 'import sys,tomllib; print(tomllib.loads(sys.stdin.read())["package"]["version"])')"
-            [[ "v$version" == "$TAG" ]] || { echo "::error::Sürüm main ile uyuşmuyor."; exit 1; }
+            [[ "v$version" == "$TAG" ]] || { echo "::error::Sürüm dal ile uyuşmuyor."; exit 1; }
             gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$sha" --silent
           else
-            echo "::error::Etiket bulunamadı. main üzerinden çalıştırıp etiket oluşturma seçeneğini işaretleyin."
+            echo "::error::Etiket bulunamadı. main veya eşleşen sürüm dalı üzerinden çalıştırıp etiket oluşturma seçeneğini işaretleyin."
             exit 1
           fi
 
@@ -148,7 +164,7 @@ jobs:
         id: signing
         shell: bash
         env:
-          REQUIRE_SIGNING: ${{ vars.REQUIRE_SIGNING }}
+          REQUIRE_SIGNING: "true"
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
@@ -275,7 +291,7 @@ jobs:
         id: signing
         shell: bash
         env:
-          REQUIRE_SIGNING: ${{ vars.REQUIRE_SIGNING }}
+          REQUIRE_SIGNING: "true"
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -354,7 +370,6 @@ jobs:
       - name: Windows paketini doğrula ve ayrı yayımla
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SIGNED_ONLY: ${{ github.event_name == 'push' || inputs.signed_only }}
           WIN_MODE: ${{ needs.build-windows.outputs.signing }}
           TAG: ${{ needs.prepare.outputs.tag }}
         working-directory: release-assets
@@ -362,9 +377,9 @@ jobs:
           set -euo pipefail
           tr -d '\r' < SHA256SUMS-windows.txt > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
-          if [[ "$SIGNED_ONLY" == "true" && ( "$WIN_MODE" != "azure" && "$WIN_MODE" != "pfx" ) ]]; then
-            echo "::warning::Windows için imza eksik. Test paketi Actions altında hazır."
-            exit 0
+          if [[ ( "$WIN_MODE" != "azure" && "$WIN_MODE" != "pfx" ) ]]; then
+            echo "::error::Yayıncı imzası eksik. Yayın durduruldu."
+            exit 1
           fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false \
             --title "Aurora $TAG (Windows)" --generate-notes \
@@ -393,7 +408,6 @@ jobs:
         env:
           MAC_MODE: ${{ needs.build-macos.outputs.signing }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SIGNED_ONLY: ${{ github.event_name == 'push' || inputs.signed_only }}
           WIN_MODE: ${{ needs.build-windows.outputs.signing }}
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
@@ -406,9 +420,9 @@ jobs:
           cat release-assets/SHA256SUMS.txt
 
           (cd release-assets && sha256sum --check SHA256SUMS.txt)
-          if [[ "$SIGNED_ONLY" == "true" && ( ( "$WIN_MODE" != "azure" && "$WIN_MODE" != "pfx" ) || "$MAC_MODE" != "apple" ) ]]; then
-            echo "::warning::Yayıncı sertifikası eksik. Test paketleri Actions altında hazır. Herkese açık sürüm oluşturulmadı."
-            exit 0
+          if [[ ( ( "$WIN_MODE" != "azure" && "$WIN_MODE" != "pfx" ) || "$MAC_MODE" != "apple" ) ]]; then
+            echo "::error::Yayıncı imzası eksik. Yayın durduruldu."
+            exit 1
           fi
           if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "$TAG" \

@@ -13,11 +13,11 @@ Türkçe bir cümleden takvim kaydı oluşturun, çakışan saatleri görün ve 
 | Windows x64 | [Aurora.exe](https://github.com/kurucaberk/aurora/releases/latest/download/Aurora.exe) | Yazma izniniz olan bir klasöre kaydedip çalıştırın. |
 | macOS Intel ve Apple Silicon | [Aurora-universal.dmg](https://github.com/kurucaberk/aurora/releases/latest/download/Aurora-universal.dmg) | Disk imajını açıp Aurora’yı **Uygulamalar** klasörüne sürükleyin. |
 
-## 3.1.0 ile kaldırma
+## Güncelleme ve kaldırma
 
-Önce Aurora’yı sistem tepsisinden veya menü çubuğundan kapatın. Windows’ta aynı sürüm sayfasındaki `Uninstall-Windows.exe` dosyasını `Aurora.exe` ile aynı klasöre kaydedip çalıştırın. macOS’ta DMG içindeki **Uninstall Aurora** uygulamasını açın.
+Uygulama içinden güncellemeyi başlattığınızda Windows, imzayı ve SHA-256 özetini kontrol edip çalışan Aurora kapandıktan sonra aynı konumdaki EXE’yi tek işlemle değiştirir. macOS’ta doğrulanmış disk imajını açınca Aurora’yı Uygulamalar’a sürükleyip **Değiştir** seçin. Arayüz ve program kodu birlikte yenilenir. İlk geçişi eski sürümün güncelleyicisi yönetir. Elle indiriyorsanız Windows’ta Aurora’yı tamamen kapatın ve yeni Aurora.exe dosyasını eskisinin üzerine kaydedin. Kasa aynı klasörde kalmalıdır. Uygulama yalnızca resmî kurucaberk/aurora sürümlerini yükler.
 
-Kaldırma aracı seçtiğiniz kopyayı onayınızdan sonra çöp kutusuna taşır ve o kopyanın başlangıç kaydını temizler. AuroraKasa, planlar, notlar, yedekler ve kayıtlı API anahtarları bilgisayarda kalır. Cihazı devredecekseniz önce uygulama ayarlarından anahtarlarınızı kaldırın.
+**Ayarlar → Aurora’yı kaldır → Kaldır…** ile geçerli uygulama kopyasını onayınızdan sonra çöp kutusuna taşıyabilirsiniz. Ayrı bir kaldırıcı indirmeniz gerekmez. Otomatik başlatma kaydı yalnızca bu kopyaya aitse kaldırılır. AuroraKasa, planlar, notlar, yedekler ve kayıtlı API anahtarları bilgisayarda kalır.
 
 ## Güncellemeden sonra otomatik temizlik
 
@@ -97,18 +97,23 @@ Mimari ayrıntılar ve veri şemaları için [`ARCHITECTURE.md`](ARCHITECTURE.md
   ```
 * **Web ve demo** ayrı [aurora-web](https://github.com/kurucaberk/aurora-web) deposundadır. Demo örnek yanıtlar kullanır ve kayıtları tarayıcıda saklar. Gerçek kişisel verileri demoya girmeyin.
 
-### Yeni sürüm yayınlama
+## Code signing policy
 
-Önce [imzalama rehberini](SIGNING.md) okuyun. Azure Artifact Signing veya geçerli bir OV sertifikası ve Apple Developer Program üyeliği ücretlidir. İki platform için de doğrulanmış yayıncı imzası zorunludur.
+Yeni sürümlerde Windows için geçerli, zaman damgalı Authenticode imzası gerekir. macOS için Developer ID imzası ve Apple noter onayı gerekir. Önceki imzasız sürümler bu güvencelere sahip değildir. Proje sahibi [kurucaberk](https://github.com/kurucaberk) kod incelemesinden ve sürüm onayından sorumludur. Windows için [SignPath Foundation](https://signpath.org/apply) açık kaynak desteği henüz onaylanmadı.
 
-`release.yml` bir `v*` etiketi gönderildiğinde veya mevcut etiket için elle çalıştırıldığında yayın yapar. Etiket henüz yoksa Actions → Release Aurora → Run workflow ekranında `main` dalını seçin, `v3.1.0` yazın ve **Etiket yoksa** kutusunu işaretleyin. Bu seçenek mevcut etiketi taşımaz. Yalnızca kontrollerden geçmiş sürüm commit'inde, herkese açık yayına hazır olduğunuzda çalıştırın.
+**Gizlilik** · Planlar ve notlar yerel kasada saklanır. Sürüm sorguları ve indirmeler [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) üzerinden yapılır. İsteğe bağlı yapay zekâ işlemleri, ilgili içerikleri ve kimlik doğrulama bilgisini [NVIDIA](https://www.nvidia.com/en-us/about-nvidia/privacy-policy/) hizmetine iletir.
 
-```bash
-git tag v3.1.0
-git push origin v3.1.0
-```
+<details>
+<summary>Geliştiriciler için yayın ayarları</summary>
 
-Bu işlem Windows için `Aurora.exe`, macOS için `Aurora-universal.dmg` ve ikisinin özetini içeren `SHA256SUMS.txt` dosyasını otomatik olarak GitHub Releases üzerinde yayınlar.
+GitHub Actions altında yalnızca bir Windows yöntemi tanımlayın. Özel anahtarları depoya eklemeyin.
+
+- Ücretsiz SignPath seçeneği için kabulden sonra GitHub bağlayıcısını yalnızca bu depoya kurun. Çok faktörlü doğrulamayı ve elle onayı etkinleştirin. İmzalama kuralında ZIP içinde yalnızca Aurora ürününe ait `Aurora.exe` dosyasına ve gözden geçirilmiş sürüm kaynaklarına izin verin. API anahtarını `SIGNPATH_API_TOKEN` sırrına, kimlikleri `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG`, `SIGNPATH_SIGNING_POLICY_SLUG` değişkenlerine girin. Gerekirse `SIGNPATH_ARTIFACT_CONFIGURATION_SLUG` ekleyin. İlk imzadan önce [vakfın gerektirdiği](https://signpath.org/terms) atfı ve ekip rollerini doğrulayın.
+- Ücretli alternatifler Azure Public Trust ve Authenticode sertifikasıdır. [İmza denetimi](.github/scripts/signing-mode.sh) gereken alanları listeler.
+- Ortak yayın için Apple Developer ID Application sertifikası ve noter hesabı gerekir. [Üyelik muafiyeti](https://developer.apple.com/help/account/membership/fee-waivers/) belirli kuruluşlara açıktır.
+- Actions → Release Aurora ekranında doğrulanmış sürüm dalını ve eşleşen etiketi kullanın. Windows tek başına yayımlanırsa ortak son sürüm bağlantısı değişmez. SHA256SUMS.txt yalnızca sürüm sayfasında doğrulama için sunulur.
+
+</details>
 
 ## Lisans
 

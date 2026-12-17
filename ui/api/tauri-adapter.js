@@ -139,6 +139,7 @@
     startResize: (edge) => invokeSafe("desktop_start_resize", { edge }),
     closeWindow: () => invokeSafe("desktop_close_window"),
     quitApp: () => invokeSafe("desktop_quit_app"),
+    uninstallApp: () => invoke("desktop_uninstall"),
     toggleOnTop: () => invokeSafe("desktop_toggle_on_top"),
     toggleMiniMode: () => invokeSafe("desktop_toggle_mini_mode"),
     setOpacity: (pct) => invokeSafe("desktop_set_opacity", { pct: Number(pct) || 100 }),

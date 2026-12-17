@@ -19,6 +19,7 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+trash = "=5.2.2"
 tempfile = "3"
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-dialog = "2"
@@ -44,7 +45,6 @@ url = "2"
 raw-window-handle = "0.6"
 
 [target.'cfg(windows)'.dependencies]
-trash = "=5.2.2"
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
   "Win32_Graphics_Dwm",

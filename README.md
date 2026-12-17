@@ -23,6 +23,8 @@ Kaldırma aracı seçtiğiniz kopyayı onayınızdan sonra çöp kutusuna taşı
 
 Ana pencere hazır olduktan sonra Aurora yalnızca tanıdığı güncelleme kalıntılarını temizler. Kayıtlı paket boyutu ve SHA-256 değeri denetlenir. Windows’ta uygulama klasöründeki eski Aurora kurulum kopyaları ve `AuroraKasa/.aurora/_update` içindeki eski güncelleyici dosyaları kapsanır. macOS’ta eski `Aurora-universal.dmg` indirmeleri kontrol edilir. Yeni güncellemeler özel önbelleğe alınır. Kurulum tamamlanmadan veya imaj bağlıyken silinmez. Bağlı imajı çıkardıktan sonra bir sonraki açılışta yeniden denenir.
 
+Windows’ta eski Python kaynaklarından geçerken uygulama hem kendi klasörüne hem de `dist` içindeyse üst klasöre bakar. Git deposu olmayan bir Aurora 2 projesi saptarsa 2.4.0 ile 2.7.5 arasındaki resmî dosyalarla eşleşen kaynakları, bilinen Python önbelleklerini ve tanınan `.venv_build` ortamını bir kez listeler. Onay verirseniz bunları Geri Dönüşüm Kutusu’na taşır. Sanal ortam listelenirse içindeki tüm paketler de taşınır. `dist` ve iki konumdaki `AuroraKasa` klasörleri bu işlemin dışındadır.
+
 Klasörler topluca silinmez. Kişisel kayıtlar, eski veritabanları, yedekler, anahtarlar ve tanınmayan dosyalar korunur.
 
 ## Paket doğrulama

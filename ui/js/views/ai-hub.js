@@ -707,10 +707,7 @@ const AuroraAiHub = {
         btn.setAttribute("aria-selected", "false");
         btn.title = "Aurora AI (Alt+5)";
         btn.innerHTML = `
-          <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"></path>
-            <path d="M5 19l1-2.5L8.5 15.5 6 14.5 5 12l-1 2.5-2.5 1 2.5 1L5 19z"></path>
-          </svg>
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3Q11 12 19 13Q11 14 10 22Q9 14 1 13Q9 12 10 3ZM19 1v7M16 4.5h6"/></svg>
           <span class="nav-label nav-label-stacked">Aurora AI</span>
         `;
         const settingsNav = navContainer.querySelector('.nav-item[data-view="settings"]');

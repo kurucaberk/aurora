@@ -135,33 +135,46 @@ const SeasonalAtmosphere = (() => {
   /* --- 0. Sürekli Aktif Kuzey Işıkları Perdesi --- */
   function mountAuroraGlow() {
     if (document.getElementById("seasonalAuroraTopGlow")) return;
-    const glow = document.createElement("div");
-    glow.id = "seasonalAuroraTopGlow";
-    glow.setAttribute("aria-hidden", "true");
-    // Paint each strand once. Only opacity and vertical shape vary over time.
-    for (let i=0; i<3; i++) {
+    const sky = document.createElement("div");
+    sky.id = "seasonalAuroraTopGlow";
+    sky.setAttribute("aria-hidden", "true");
+    // Build a luminous fringe and soft shafts once. The scene itself never pans.
+    ["57,255,182", "59,211,246", "163,131,255"].forEach((rgb,i)=>{
       const ribbon = document.createElement("canvas");
-      ribbon.width = 420;
-      ribbon.height = 128;
+      ribbon.width = 620;
+      ribbon.height = 280;
       const ctx = ribbon.getContext("2d");
-      if (!ctx) break;
-      const rgb = ["57,238,176","97,197,255","170,120,250"][i];
-      const light = ctx.createLinearGradient(0,0,0,108);
-      for (const [stop,alpha] of [[0,0],[.54,.22],[.83,.78],[.88,1],[1,0]]) {
-        light.addColorStop(stop, "rgba("+rgb+","+alpha+")");
+      if (!ctx) return;
+      const veil = ctx.createLinearGradient(0,0,0,240);
+      for (const [stop,a] of [[0,0],[.27,.08],[.58,.31],[.73,.73],[.76,.85],[.8,.52],[.95,.06],[1,0]]) {
+        veil.addColorStop(stop,"rgba("+rgb+","+a+")");
       }
-      ctx.fillStyle = light;
-      for (let x=0;x<420;x++) {
-        const t = x/420;
-        const base = 65 + 22*Math.sin(t*5+i*1.6) + 7*Math.sin(t*12+i);
-        const height = 82 + 18*Math.sin(x*.04+i) + 10*Math.sin(x*.37);
-        ctx.globalAlpha = Math.sin(Math.PI*t)**2 * (.76+.14*Math.sin(x*.8)+.1*Math.sin(x*.26));
-        ctx.setTransform(1,0,-.12,height/108,x,base-height);
-        ctx.fillRect(0,0,1.2,108);
+      ctx.fillStyle = veil;
+      for(let x=0;x<620;x++){
+        const t=x/620;
+        const crest=114+i*24+40*Math.sin(t*5.8-i*1.7)+9*Math.sin(t*13+i);
+        const scale=.84+.22*Math.sin(t*10+2*i)+.09*Math.sin(x*.25)+.03*Math.sin(x*2.39);
+        const lean=(i===0?-.19:.13)+.08*Math.sin(t*3.4);
+        ctx.globalAlpha=Math.sin(Math.PI*t)**2*(.47+.18*Math.sin(x*.13)+.12*Math.cos(x*.055)+.08*Math.sin(x*1.449));
+        ctx.setTransform(1,0,lean,scale,x-lean*182,crest-182*scale);
+        ctx.fillRect(0,0,1.45,240);
       }
-      glow.appendChild(ribbon);
-    }
-    document.body.prepend(glow);
+      ctx.resetTransform();
+      ctx.globalAlpha=1;
+      // Flecks stay local to each shaft, brightening and fading with the light.
+      for(let j=0;j<31;j++) {
+        const x=(j*137+83*i)%620, y=(j*j*41+53*i)%235;
+        const r=j%6===0?4:1.35;
+        const halo=ctx.createRadialGradient(x,y,0,x,y,r);
+        halo.addColorStop(0,"#f1fffd");
+        halo.addColorStop(.25,"rgba("+rgb+",.65)");
+        halo.addColorStop(1,"rgba("+rgb+",0)");
+        ctx.fillStyle=halo;
+        ctx.fillRect(x-r,y-r,2*r,2*r);
+      }
+      sky.append(ribbon);
+    });
+    document.body.prepend(sky);
   }
 
   function _isPerfLite() {
@@ -184,7 +197,7 @@ const SeasonalAtmosphere = (() => {
     return _snowCapTemplates[variantIdx % _snowCapTemplates.length];
   }
 
-  /* --- 1. Sol Menü Tam Boy Dolgun Çam Çelengi (Tek Canvas + Hafif LED Katmanı) --- */
+  /* --- 1. Sarmaşıklar, çam dalları ve sıcak ışıklar --- */
   function mountSidebarGarland() {
     const sidebar = document.querySelector(".sidebar");
     if (!sidebar || document.getElementById("seasonalGarland")) return;
@@ -194,69 +207,6 @@ const SeasonalAtmosphere = (() => {
     wrap.className = "seasonal-sidebar-garland";
     wrap.setAttribute("aria-hidden", "true");
     sidebar.appendChild(wrap);
-
-    const rand = (seed) => {
-      const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
-      return x - Math.floor(x);
-    };
-
-    function drawPineSprig(ctx, x, y, angleRad, length, colorMain, colorTip, hasFrost) {
-      const cos = Math.cos(angleRad);
-      const sin = Math.sin(angleRad);
-      const ex = x + cos * length;
-      const ey = y + sin * length;
-
-      ctx.lineCap = "round";
-      ctx.strokeStyle = colorMain;
-      ctx.lineWidth = 1.3;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(ex, ey);
-      ctx.stroke();
-
-      const pairs = Math.max(4, Math.round(length / 2.6));
-      const spread = 0.62;
-      const a1 = angleRad + spread;
-      const a2 = angleRad - spread;
-      const c1 = Math.cos(a1);
-      const s1 = Math.sin(a1);
-      const c2 = Math.cos(a2);
-      const s2 = Math.sin(a2);
-
-      ctx.lineWidth = 1.05;
-      ctx.strokeStyle = colorMain;
-      ctx.beginPath();
-      let switchedToTip = false;
-      for (let k = 1; k <= pairs; k++) {
-        const t = k / (pairs + 0.5);
-        if (!switchedToTip && t > 0.68) {
-          ctx.stroke();
-          ctx.strokeStyle = colorTip;
-          ctx.beginPath();
-          switchedToTip = true;
-        }
-        const bx = x + cos * (length * t);
-        const by = y + sin * (length * t);
-        const nLen = (1 - t * 0.42) * 5.6;
-        ctx.moveTo(bx, by);
-        ctx.lineTo(bx + c1 * nLen, by + s1 * nLen);
-        ctx.moveTo(bx, by);
-        ctx.lineTo(bx + c2 * nLen, by + s2 * nLen);
-      }
-      ctx.stroke();
-
-      if (hasFrost) {
-        ctx.save();
-        ctx.globalAlpha = 0.58;
-        ctx.strokeStyle = "#E0F2FE";
-        ctx.lineWidth = 0.9;
-        ctx.beginPath();
-        ctx.moveTo(x + cos * (length * 0.72), y + sin * (length * 0.72));
-        ctx.lineTo(ex, ey);
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
 
     const BAUBLE_PALETTES = {
       orbRuby: ["#FB7185", "#BE123C", "#7F1028", "#3F0714"],
@@ -429,129 +379,112 @@ const SeasonalAtmosphere = (() => {
       ctx.fill();
     }
 
-    function drawPolyline(ctx, pts, color, width, alpha = 1) {
-      if (!pts.length) return;
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = color;
-      ctx.lineWidth = width;
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.beginPath();
-      ctx.moveTo(pts[0][0], pts[0][1]);
-      for (let i = 1; i < pts.length; i++) {
-        ctx.lineTo(pts[i][0], pts[i][1]);
-      }
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    let lastLayoutSig = "";
-
+    // Seeded, non-tiling botanical illustration. Only the two light layers animate.
     function renderGarland() {
-      const dpr = Math.min(1.5, window.devicePixelRatio || 1);
-      const w = Math.max(Math.round(sidebar.clientWidth || innerWidth), 280);
-      const h = 24;
-      const sig = w;
-      if (sig === lastLayoutSig) return;
-      lastLayoutSig = sig;
-
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-      canvas.style.width = "100%";
-      canvas.style.height = "100%";
-      canvas.style.display = "block";
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-
-
-      {
-        const centerY = 12.5;
-        const stepPx = 8;
-        const steps = Math.max(Math.floor(w / stepPx), 26);
-        const spinePts = [];
-        const wirePts = [];
-
-        for (let i = 0; i <= steps; i++) {
-          const x = (i / steps) * w;
-          const sway = Math.sin(x / 52) * 1.4 + Math.cos(x / 115) * 0.6;
-          const cy = centerY + sway;
-          spinePts.push([x, cy]);
-          wirePts.push([x, cy + Math.sin(x / 30 + 0.6) * 3.8]);
+      const w=wrap.clientWidth, h=wrap.clientHeight;
+      if(!w || !h) return;
+      const dpr=Math.min(2,window.devicePixelRatio || 1);
+      const layers=Array.from({length:3},(_,i)=>{
+        const c=document.createElement("canvas");
+        if(i) c.className="starlight";
+        c.width=Math.ceil(w*dpr); c.height=Math.ceil(h*dpr);
+        const g=c.getContext("2d");
+        if(g) {g.scale(dpr,dpr*h/60);g.lineCap="round";}
+        return g;
+      });
+      if(layers.some(g=>!g)) return;
+      const [ctx]=layers;
+      let seed=3707;
+      const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+      const curve=t=>29+3.1*Math.sin(16*t-.55)+2.7*Math.sin(29*t+.4)+1.5*Math.cos(7*t);
+      const density=t=>.19+.8*Math.exp(-(((t-.04)/.107)**2))+.6*Math.exp(-(((t-.65)/.086)**2))+.82*Math.exp(-(((t-.94)/.09)**2))+.37*Math.exp(-(((t-.31)/.046)**2));
+      const line=(x,y,x2,y2,width,color)=>{
+        ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke();
+      };
+      function leaf(x,y,angle,len,gold) {
+        ctx.save();ctx.translate(x,y);ctx.rotate(angle);
+        const half=.19*len;
+        const paint=ctx.createLinearGradient(0,-half,0,half);
+        paint.addColorStop(0,gold?"#f9dc89":"#68a782");
+        paint.addColorStop(.5,gold?"#b38743":"#247059");
+        paint.addColorStop(1,gold?"#71552c":"#0b3c32");
+        ctx.fillStyle=paint;ctx.beginPath();ctx.moveTo(0,0);
+        ctx.bezierCurveTo(len*.32,-half*1.5,len*.7,-half,len,0);
+        ctx.bezierCurveTo(len*.64,half*1.45,len*.23,half,0,0);
+        ctx.fill();line(0,0,len*.84,0,.55,gold?"#fff3b3":"#b3cca786");
+        ctx.restore();
+      }
+      function sprig(x,y,theta,len) {
+        ctx.save();ctx.translate(x,y);ctx.rotate(theta);
+        line(0,0,len,0,.9,"#4e6641");
+        for(const side of [-1,1]){
+          ctx.strokeStyle=rnd()>.4?"#368161":"#195545";
+          ctx.lineWidth=.78;ctx.beginPath();
+          for(let j=0;j<13;j++){
+            const u=j/14, l=(.22+rnd()*.26)*len;
+            ctx.moveTo(u*len,0);ctx.quadraticCurveTo(u*len+2,side*l*.42,u*len+l*.74,side*l*(.69-u*.37));
+          }
+          ctx.stroke();
         }
-
-        drawPolyline(ctx, spinePts, "rgba(6,14,12,0.42)", 6.5);
-        drawPolyline(ctx, spinePts, "#11362A", 2.6);
-
-        for (let i = 0; i < steps; i++) {
-          const [cx, cy] = spinePts[i];
-          const r1 = rand(i * 3 + 11);
-          const r2 = rand(i * 3 + 12);
-          const topAng = -Math.PI / 2 + (r1 - 0.5) * 0.85;
-          const botAng = Math.PI / 2 + (r2 - 0.5) * 0.85;
-          drawPineSprig(ctx, cx, cy - 0.6, topAng, 5.8 + r1 * 2.8, "#0E3026", "#164A39", false);
-          drawPineSprig(ctx, cx + 2, cy + 0.6, botAng, 5.6 + r2 * 2.6, "#0E3026", "#164A39", false);
+        ctx.restore();
+      }
+      // Asymmetric swags with two fine winding stems and open spaces.
+      for(let k=0;k<3;k++){
+        ctx.beginPath();
+        for(let x=0;x<=w+3;x+=3) {
+          const y=curve(x/w)+Math.sin(.024*x+k*2.4)*(k===2?5:3);
+          if(x) ctx.lineTo(x,y);else ctx.moveTo(x,y);
         }
-
-        for (let i = 0; i < steps; i++) {
-          const [cx, cy] = spinePts[i];
-          const r1 = rand(i * 3 + 11);
-          const r2 = rand(i * 3 + 12);
-          const r3 = rand(i * 3 + 13);
-          const topAng = -Math.PI / 2 + (r1 - 0.5) * 0.85;
-          const botAng = Math.PI / 2 + (r2 - 0.5) * 0.85;
-          drawPineSprig(ctx, cx + 1, cy - 0.3, topAng + 0.25, 4.6 + r2 * 2.2, "#174B3A", "#256D55", i % 7 === 0);
-          drawPineSprig(ctx, cx + 3, cy + 0.3, botAng - 0.25, 4.4 + r3 * 2.0, "#174B3A", "#256D55", i % 7 === 4);
+        ctx.lineWidth=[2.8,1.2,.68][k];ctx.strokeStyle=["#163d31","#416044","#d0a767"][k];ctx.stroke();
+      }
+      for(let x=-8;x<w+15;){
+        const t=x/w, d=density(t), y=curve(t), dir=Math.sin(23*t+.7)>0?0:Math.PI;
+        const angle=dir+(rnd()-.5)*1.05;
+        if(rnd()<d+.17) sprig(x,y,angle,8+d*10+rnd()*5);
+        if(rnd()<.8) {
+          const a=dir+(rnd()>.48?1:-1)*(.34+rnd()*.65);
+          leaf(x,y,a,6+d*8+rnd()*5,rnd()<.12);
+          if(d>.6) leaf(x+1,y,dir-.56,7+rnd()*7,false);
         }
-
-        drawPolyline(ctx, wirePts, "#D4AF37", 0.45, 0.32);
-
-        for (let i = 0; i < steps; i += 2) {
-          const [cx, cy] = spinePts[i];
-          const r1 = rand(i * 3 + 11);
-          const r3 = rand(i * 3 + 13);
-          const frontAng = i % 4 === 0 ? -0.55 - r1 * 0.35 : 0.55 + r3 * 0.35;
-          drawPineSprig(ctx, cx, cy, frontAng, 4.2 + r3 * 1.8, "#22654F", "#388C71", false);
+        if(rnd()<.115*d+.03) {
+          for(let j=0;j<3;j++) {
+            const bx=x+Math.cos(2.1*j)*2.6, by=y+Math.sin(2.1*j)*2.5;
+            ctx.fillStyle=["#911736","#cd3246","#b01432"][j];
+            ctx.beginPath();ctx.arc(bx,by,2.4,0,2*Math.PI);ctx.fill();
+            ctx.fillStyle="#ffad92";ctx.fillRect(bx-1,by-1,.98,.98);
+          }
         }
-
-        const baubleGrads = ["orbRuby", "orbGold", "orbAurora", "orbGold"];
-        let bIdx = 0;
-        for (let x = 36; x < w - 32; x += 92) {
-          const spineI = Math.min(Math.floor(x / stepPx), spinePts.length - 1);
-          const [, cy] = spinePts[spineI];
-          const side = bIdx % 2 === 0 ? 1 : -1;
-          const by = cy + side * (2.6 + rand(bIdx * 7 + 3) * 1.4);
-          const br = 2.9 + rand(bIdx * 11 + 1) * 0.65;
-          drawBauble(ctx, x, by, br, baubleGrads[bIdx % baubleGrads.length]);
-          bIdx++;
+        x+=(3+rnd()*5)/(.52+d);
+      }
+      function star(x,y,r) {
+        ctx.beginPath();
+        for(let i=0;i<10;i++){
+          const a=i*Math.PI/5-1.57,l=i%2?r*.45:r;
+          ctx.lineTo(x+l*Math.cos(a),y+l*Math.sin(a));
         }
-
-        const bowCount = w >= 460 ? 2 : 1;
-        for (let b = 0; b < bowCount; b++) {
-          const bx = bowCount === 1 ? w * 0.5 : (b === 0 ? w * 0.28 : w * 0.72);
-          const spineI = Math.min(Math.floor(bx / stepPx), spinePts.length - 1);
-          const [, cy] = spinePts[spineI];
-          drawVelvetBow(ctx, bx, cy, b % 2 === 0 ? -5 : 5, 0.42);
-        }
-
-        let lIdx = 0;
-        for (let x = 18; x < w - 14; x += 36) {
-          const spineI = Math.min(Math.floor(x / stepPx), spinePts.length - 1);
-          const [, cy] = spinePts[spineI];
-          const lx = x + (rand(lIdx * 13 + 2) - 0.5) * 6;
-          const ly = cy + (rand(lIdx * 17 + 7) - 0.5) * 7.5;
-          const isCool = lIdx % 5 === 4;
-          const haloR = isCool ? 5.2 : 6;
-          drawStaticLed(ctx, lx, ly, haloR, 1.35, isCool);
-          lIdx++;
+        ctx.closePath();ctx.fillStyle="#ffe9a0";ctx.fill();ctx.strokeStyle="#ab793c";ctx.lineWidth=.65;ctx.stroke();
+        drawStaticLed(ctx,x,y,r*1.7,1,false);
+      }
+      const mobile=w<=768;
+      const ornaments=mobile?[.05,.32,.68,.95]:[.027,.064,.21,.316,.456,.59,.674,.815,.94,.976];
+      ornaments.forEach((t,i)=>{
+        const x=w*t,y=curve(t),r=3.5+rnd()*3.8;
+        const end=Math.min(53,y+6+rnd()*9);
+        line(x,y,x,end,.7,"#f9cf7e");
+        if(i%3===2)star(x,end,5.3);
+        else drawBauble(ctx,x,end,r,["orbRuby","orbGold","orbAurora","orbRuby"][i%4]);
+      });
+      drawVelvetBow(ctx,w*.939,curve(.939)-1,9,.91);
+      if(!mobile) drawVelvetBow(ctx,w*.062,curve(.062)-2,-14,.78);
+      for(let x=5;x<w;x+=9+27*rnd()){
+        const y=curve(x/w)+6*Math.sin(.024*x+4.8),size=3+4*rnd();
+        drawStaticLed(ctx,x,y,size*.7,.95,false);
+        drawStaticLed(layers[rnd()>.52?1:2],x,y,size*1.65,1.18,false);
+        if(rnd()<.16) {
+          line(x-3,y,x+3,y,.75,"#fffbd4");line(x,y-4,x,y+4,.65,"#fffbd4");
         }
       }
-      wrap.innerHTML = "";
-      wrap.appendChild(canvas);
-
+      wrap.replaceChildren(...layers.map(g=>g.canvas));
     }
 
     renderGarland();

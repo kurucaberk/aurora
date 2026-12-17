@@ -298,7 +298,8 @@ const Router = {
     navButtons.forEach((b) => {
       const active = b.dataset.view === view;
       b.classList.toggle("is-active", active);
-      b.setAttribute("aria-selected", String(active));
+      if (b.getAttribute("role") === "tab") b.setAttribute("aria-selected", String(active));
+      else b.setAttribute("aria-pressed", String(active));
     });
     sessionStorage.setItem("activeView", view);
     try { localStorage.setItem("auroraLastView", view); } catch (_) {}

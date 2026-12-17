@@ -73,7 +73,10 @@ fn known_downloads(dir: &Path, package: &str, current: &Path, manifest: &str) {
         let numbered = name.strip_prefix(stem).and_then(|s| s.strip_prefix(" ("))
             .and_then(|s| s.strip_suffix(ext)).and_then(|s| s.strip_suffix(")."))
             .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-        if (name == package || numbered) && path != current && ordinary(&path).is_some() {
+        // Safari and Finder append a space and a number, without parentheses.
+        let finder_copy = ext == "dmg" && name.strip_prefix(stem).and_then(|s| s.strip_prefix(' '))
+            .and_then(|s| s.strip_suffix(".dmg")).is_some_and(|n| n.parse::<u32>().is_ok_and(|x| x > 0));
+        if (name == package || numbered || finder_copy) && path != current && ordinary(&path).is_some() {
             old_package(&path, package, manifest);
         }
     }
@@ -170,6 +173,20 @@ mod tests {
             assert!(!old_package(&link, "Aurora.exe", &manifest));
             assert!(link.is_symlink());
         }
+    }
+
+    #[test]
+    fn recognize_safari_copies_but_preserve_unrelated_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let manifest = format!("v3.0.2 Aurora-universal.dmg 3 {}", hex::encode(Sha256::digest(b"old")));
+        for name in ["Aurora-universal 2.dmg","Aurora-universal (1).dmg","Aurora-universal saved.dmg"] {
+            fs::write(dir.join(name), "old").unwrap();
+        }
+        known_downloads(dir, "Aurora-universal.dmg", &dir.join("current"), &manifest);
+        assert!(!dir.join("Aurora-universal 2.dmg").exists());
+        assert!(!dir.join("Aurora-universal (1).dmg").exists());
+        assert!(dir.join("Aurora-universal saved.dmg").exists());
     }
 
     #[test]

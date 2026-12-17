@@ -10,6 +10,8 @@ cleanup() {
 trap cleanup EXIT
 mkdir -p dist "$tmp/image"
 app="$tmp/image/Aurora.app"
+uninstaller="$tmp/image/Uninstall Aurora.app"
+bash uninstall/build-macos.sh "$uninstaller"
 dmg=dist/Aurora-universal.dmg
 ditto src-tauri/target/universal-apple-darwin/release/bundle/macos/Aurora.app "$app"
 ln -s /Applications "$tmp/image/Applications"
@@ -29,6 +31,8 @@ if result.get("status") != "Accepted": sys.exit("Notarization failed: "+str(resu
   xcrun stapler validate "$2"
 }
 
+chmod 755 "$tmp/image"
+chmod -R a+rX "$uninstaller" "$app"
 case "$SIGN_MODE" in
   apple)
     password="$(openssl rand -hex 32)"
@@ -38,6 +42,11 @@ case "$SIGN_MODE" in
     printf '%s' "$APPLE_CERTIFICATE" | base64 -D > "$tmp/cert.p12"
     security import "$tmp/cert.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
     security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+    sign --options runtime "$uninstaller"
+    codesign --verify --deep --strict "$uninstaller"
+    ditto -c -k --keepParent "$uninstaller" "$tmp/uninstall.zip"
+    notarize "$tmp/uninstall.zip" "$uninstaller"
+    spctl --assess --type execute "$uninstaller"
     sign --options runtime "$app"
     codesign --verify --deep --strict "$app"
     ditto -c -k --keepParent "$app" "$tmp/Aurora.zip"
@@ -47,7 +56,6 @@ case "$SIGN_MODE" in
   unsigned) ;;
   *) exit 1 ;;
 esac
-chmod 755 "$tmp/image"
 hdiutil create -volname Aurora -srcfolder "$tmp/image" -format UDZO -fs HFS+ "$dmg"
 if [[ "$SIGN_MODE" == apple ]]; then
   sign "$dmg"

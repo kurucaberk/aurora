@@ -14,26 +14,6 @@ document.addEventListener("DOMContentLoaded", () => {
     ThemeManager.initSystemListener();
     ThemeManager.apply(DataStore.getUserSettings().theme);
   });
-  safeInit("SidebarCleanup", () => {
-    ["cmdPaletteBtn", "themeToggleBtn"].forEach((id) => $(id)?.remove());
-    document.querySelectorAll(".sidebar-footer").forEach((el) => el.remove());
-    const lockSeasonBadge = () => {
-      const root = $("view-settings");
-      if (!root) return;
-      root.querySelectorAll("span, div, p, strong, small, button").forEach((el) => {
-        if (el.children.length > 1) return;
-        const txt = (el.textContent || "").trim().toLocaleLowerCase("tr-TR");
-        if (txt.includes("sezon aktif")) {
-          el.dataset.staticBadge = "1";
-          el.style.cursor = "default";
-          el.style.pointerEvents = "none";
-          el.style.userSelect = "none";
-        }
-      });
-    };
-    lockSeasonBadge();
-    setTimeout(lockSeasonBadge, 600);
-  });
   safeInit("StripPrioStars", () => stripPriorityStarsInDom(document));
   safeInit("AiProfileManager", () => AiProfileManager.init());
   safeInit("AuroraAiHub", () => AuroraAiHub.init());

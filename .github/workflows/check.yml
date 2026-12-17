@@ -25,6 +25,15 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Kaldırma aracını doğrula (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./uninstall/build-windows.ps1
+
+      - name: Kaldırma aracını doğrula (macOS)
+        if: runner.os == 'macOS'
+        run: bash uninstall/build-macos.sh "$RUNNER_TEMP/Uninstall Aurora.app"
+
       - name: Rust
         uses: dtolnay/rust-toolchain@stable
 

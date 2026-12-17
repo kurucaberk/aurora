@@ -5,7 +5,7 @@
  */
 
 const SeasonalAtmosphere = (() => {
-  const PREVIEW_KEY = "auroraSeasonPreview";
+
 
   const SNOWMAN_QUIPS = [
     "Ho ho! Bugünü birlikte planlayalım mı? ❄️",
@@ -90,7 +90,6 @@ const SeasonalAtmosphere = (() => {
     ".settings-card",
   ].join(", ");
 
-  let _snowLoopId = null;
   let _snowCleanup = null;
   let _garlandCleanup = null;
   let _cardObservers = [];
@@ -100,14 +99,6 @@ const SeasonalAtmosphere = (() => {
     const m = now.getMonth() + 1;
     const d = now.getDate();
     return (m === 11 && d >= 20) || m === 12 || (m === 1 && d <= 5);
-  }
-
-  function isPreviewEnabled() {
-    try {
-      return sessionStorage.getItem(PREVIEW_KEY) === "1";
-    } catch {
-      return false;
-    }
   }
 
   function _escape(str) {
@@ -147,6 +138,29 @@ const SeasonalAtmosphere = (() => {
     const glow = document.createElement("div");
     glow.id = "seasonalAuroraTopGlow";
     glow.setAttribute("aria-hidden", "true");
+    // Paint each strand once. Only opacity and vertical shape vary over time.
+    for (let i=0; i<3; i++) {
+      const ribbon = document.createElement("canvas");
+      ribbon.width = 420;
+      ribbon.height = 128;
+      const ctx = ribbon.getContext("2d");
+      if (!ctx) break;
+      const rgb = ["57,238,176","97,197,255","170,120,250"][i];
+      const light = ctx.createLinearGradient(0,0,0,108);
+      for (const [stop,alpha] of [[0,0],[.54,.22],[.83,.78],[.88,1],[1,0]]) {
+        light.addColorStop(stop, "rgba("+rgb+","+alpha+")");
+      }
+      ctx.fillStyle = light;
+      for (let x=0;x<420;x++) {
+        const t = x/420;
+        const base = 65 + 22*Math.sin(t*5+i*1.6) + 7*Math.sin(t*12+i);
+        const height = 82 + 18*Math.sin(x*.04+i) + 10*Math.sin(x*.37);
+        ctx.globalAlpha = Math.sin(Math.PI*t)**2 * (.76+.14*Math.sin(x*.8)+.1*Math.sin(x*.26));
+        ctx.setTransform(1,0,-.12,height/108,x,base-height);
+        ctx.fillRect(0,0,1.2,108);
+      }
+      glow.appendChild(ribbon);
+    }
     document.body.prepend(glow);
   }
 
@@ -154,13 +168,6 @@ const SeasonalAtmosphere = (() => {
     return (
       document.documentElement.classList.contains("perf-lite") ||
       Boolean(window.AuroraPerf && window.AuroraPerf.isLite)
-    );
-  }
-
-  function _isSwitchingView() {
-    return (
-      document.documentElement.classList.contains("is-switching-view") ||
-      Boolean(window.AuroraPerf && window.AuroraPerf.isSwitchingView)
     );
   }
 
@@ -439,52 +446,13 @@ const SeasonalAtmosphere = (() => {
       ctx.restore();
     }
 
-    function buildLedOverlaySvg(w, h, ledSpecs) {
-      const circles = ledSpecs
-        .map(
-          (l) =>
-            `<circle class="seasonal-led ${l.cls}" cx="${l.x.toFixed(1)}" cy="${l.y.toFixed(1)}" r="${l.haloR}" fill="url(#${l.isCool ? "flIce" : "flWarm"})"/>` +
-            `<circle class="seasonal-led ${l.cls}" cx="${l.x.toFixed(1)}" cy="${l.y.toFixed(1)}" r="${l.coreR}" fill="#FFFDF2"/>`
-        )
-        .join("");
-      return `
-        <svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="flWarm">
-              <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1"/>
-              <stop offset="25%" stop-color="#FEF08A" stop-opacity="0.86"/>
-              <stop offset="58%" stop-color="#F59E0B" stop-opacity="0.3"/>
-              <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
-            </radialGradient>
-            <radialGradient id="flIce">
-              <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.98"/>
-              <stop offset="28%" stop-color="#BAE6FD" stop-opacity="0.72"/>
-              <stop offset="60%" stop-color="#8E84D8" stop-opacity="0.22"/>
-              <stop offset="100%" stop-color="#8E84D8" stop-opacity="0"/>
-            </radialGradient>
-          </defs>
-          ${circles}
-        </svg>
-      `;
-    }
-
     let lastLayoutSig = "";
 
     function renderGarland() {
-      const isMobile = Boolean(window.matchMedia && window.matchMedia("(max-width: 768px)").matches);
-      const isLite = _isPerfLite();
-      const reducedMotion = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-      const staticLeds = isLite || reducedMotion;
-      const dpr = Math.min(2, Math.max(1.5, window.devicePixelRatio || 1));
-
-      const w = isMobile
-        ? Math.max(Math.round(sidebar.clientWidth || window.innerWidth || 390), 280)
-        : 56;
-      const h = isMobile
-        ? 24
-        : Math.max(Math.round(sidebar.clientHeight || window.innerHeight || 800), 420);
-
-      const sig = `${isMobile ? "m" : "d"}|${w}|${h}|${staticLeds ? 1 : 0}`;
+      const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+      const w = Math.max(Math.round(sidebar.clientWidth || innerWidth), 280);
+      const h = 24;
+      const sig = w;
       if (sig === lastLayoutSig) return;
       lastLayoutSig = sig;
 
@@ -498,9 +466,9 @@ const SeasonalAtmosphere = (() => {
       if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const ledSpecs = [];
 
-      if (isMobile) {
+
+      {
         const centerY = 12.5;
         const stepPx = 8;
         const steps = Math.max(Math.floor(w / stepPx), 26);
@@ -577,106 +545,13 @@ const SeasonalAtmosphere = (() => {
           const ly = cy + (rand(lIdx * 17 + 7) - 0.5) * 7.5;
           const isCool = lIdx % 5 === 4;
           const haloR = isCool ? 5.2 : 6;
-          if (staticLeds) {
-            drawStaticLed(ctx, lx, ly, haloR, 1.35, isCool);
-          } else {
-            ledSpecs.push({ x: lx, y: ly, haloR, coreR: 1.35, isCool, cls: `led-${(lIdx % 5) + 1}` });
-          }
-          lIdx++;
-        }
-      } else {
-        const centerX = 28;
-        const stepPx = 8;
-        const steps = Math.max(Math.floor(h / stepPx), 36);
-        const spinePts = [];
-        const wirePts = [];
-
-        for (let i = 0; i <= steps; i++) {
-          const y = (i / steps) * h;
-          const sway = Math.sin(y / 66) * 3.2 + Math.cos(y / 145) * 1.4;
-          const cx = centerX + sway;
-          spinePts.push([cx, y]);
-          wirePts.push([cx + Math.sin(y / 38 + 0.8) * 9.5, y]);
-        }
-
-        drawPolyline(ctx, spinePts, "rgba(6,14,12,0.52)", 14);
-        drawPolyline(ctx, spinePts, "#11362A", 5.5);
-
-        for (let i = 0; i < steps; i++) {
-          const [cx, cy] = spinePts[i];
-          const r1 = rand(i * 3 + 1);
-          const r2 = rand(i * 3 + 2);
-          const backAngL = Math.PI - (0.35 + r1 * 0.65);
-          const backAngR = 0.35 + r2 * 0.65;
-          drawPineSprig(ctx, cx - 1.5, cy, backAngL, 14 + r1 * 7.5, "#0E3026", "#164A39", false);
-          drawPineSprig(ctx, cx + 1.5, cy + 3, backAngR, 14 + r2 * 7.5, "#0E3026", "#164A39", false);
-        }
-
-        for (let i = 0; i < steps; i++) {
-          const [cx, cy] = spinePts[i];
-          const r2 = rand(i * 3 + 2);
-          const r3 = rand(i * 3 + 3);
-          const midAngL = Math.PI - (0.55 + r2 * 0.55);
-          const midAngR = 0.55 + r3 * 0.55;
-          drawPineSprig(ctx, cx - 0.8, cy + 2, midAngL, 11.5 + r2 * 6, "#174B3A", "#256D55", i % 6 === 0);
-          drawPineSprig(ctx, cx + 0.8, cy + 4, midAngR, 11.5 + r3 * 6, "#174B3A", "#256D55", i % 6 === 3);
-        }
-
-        drawPolyline(ctx, wirePts, "#D4AF37", 0.55, 0.34);
-
-        for (let i = 0; i < steps; i += 2) {
-          const [cx, cy] = spinePts[i];
-          const r1 = rand(i * 3 + 1);
-          const r3 = rand(i * 3 + 3);
-          const side = i % 4 === 0 ? 1 : -1;
-          const frontAng = side > 0 ? (0.8 + r1 * 0.48) : (Math.PI - (0.8 + r1 * 0.48));
-          drawPineSprig(ctx, cx, cy + 1, frontAng, 9 + r3 * 5, "#22654F", "#388C71", i % 8 === 0);
-        }
-
-        const baubleGrads = ["orbRuby", "orbGold", "orbRuby", "orbRuby", "orbGold"];
-        let bIdx = 0;
-        for (let y = 52; y < h - 38; y += 86) {
-          const spineI = Math.min(Math.floor(y / stepPx), spinePts.length - 1);
-          const [cx] = spinePts[spineI];
-          const side = bIdx % 2 === 0 ? 1 : -1;
-          const bx = cx + side * (7.5 + rand(bIdx * 7 + 5) * 4.5);
-          const br = 6.2 + rand(bIdx * 11 + 2) * 1.4;
-          drawBauble(ctx, bx, y, br, baubleGrads[bIdx % baubleGrads.length]);
-          bIdx++;
-        }
-
-        let bowIdx = 0;
-        for (let y = 112; y < h - 75; y += 258) {
-          const spineI = Math.min(Math.floor(y / stepPx), spinePts.length - 1);
-          const [cx] = spinePts[spineI];
-          const tilt = bowIdx % 2 === 0 ? -9 : 8;
-          const bx = cx + (bowIdx % 2 === 0 ? -2.5 : 2.5);
-          drawVelvetBow(ctx, bx, y, tilt, 1.13);
-          bowIdx++;
-        }
-
-        let lIdx = 0;
-        for (let y = 26; y < h - 18; y += 31) {
-          const spineI = Math.min(Math.floor(y / stepPx), spinePts.length - 1);
-          const [cx] = spinePts[spineI];
-          const lx = cx + (rand(lIdx * 13 + 4) - 0.5) * 20;
-          const ly = y + (rand(lIdx * 17 + 9) - 0.5) * 10;
-          const isCool = false;
-          const haloR = isCool ? 8.5 : 10.5;
-          if (staticLeds) {
-            drawStaticLed(ctx, lx, ly, haloR, 2.1, isCool);
-          } else {
-            ledSpecs.push({ x: lx, y: ly, haloR, coreR: 2.1, isCool, cls: `led-${(lIdx % 5) + 1}` });
-          }
+          drawStaticLed(ctx, lx, ly, haloR, 1.35, isCool);
           lIdx++;
         }
       }
-
       wrap.innerHTML = "";
       wrap.appendChild(canvas);
-      if (!staticLeds && ledSpecs.length) {
-        wrap.insertAdjacentHTML("beforeend", buildLedOverlaySvg(w, h, ledSpecs));
-      }
+
     }
 
     renderGarland();
@@ -751,7 +626,6 @@ const SeasonalAtmosphere = (() => {
     document.querySelectorAll(".seasonal-snow-cap").forEach((el) => el.remove());
   }
 
-  /* --- 3. Offscreen Sprite'lı Derinlikli Kar & Buz Kristali Canvas'ı (30 FPS / GPU-suz Statik Kare) --- */
   function _makeSprite(size, drawFn) {
     const c = document.createElement("canvas");
     c.width = size;
@@ -800,213 +674,36 @@ const SeasonalAtmosphere = (() => {
     return { soft, crystal };
   }
 
-  function mountSnowCanvas() {
-    if (document.getElementById("seasonalSnowCanvas")) return;
-
+  // Reuse the original soft snow and six-point crystals as tiny cached textures.
+  function mountSnowLayers() {
+    if (document.getElementById("seasonalStarfield")) return;
     const stars = document.createElement("div");
     stars.id = "seasonalStarfield";
     stars.setAttribute("aria-hidden", "true");
+    const count = Math.min(_isPerfLite() ? 24 : 34, Math.max(12, Math.round(innerWidth/42)));
+    for (let i=0; i<count; i++) {
+      const flake = document.createElement("canvas");
+      const crystal = i%5 === 0;
+      const size = crystal ? 12+Math.random()*4 : 4+Math.random()*6;
+      const duration = 73 + Math.random()*72;
+      flake.width = flake.height = 28;
+      flake.style.cssText = `width:${size}px;height:${size}px;left:${(i+Math.random())*100/count}%;opacity:${.36+Math.random()*.37};--fall:${duration}s;--offset:-${duration*((i*.618+.13)%1)}s;--wind:${Math.random()*42-21}px;--rest:${(i*.618+.13)%1*100}%`;
+      stars.appendChild(flake);
+    }
+    function tint() {
+      const dark = document.documentElement.dataset.theme === "dark";
+      const sprites = _buildSprites(dark ? "229,246,255" : "80,142,186");
+      Array.from(stars.children).forEach((flake,i)=>{
+        const ctx = flake.getContext("2d");
+        ctx.clearRect(0,0,28,28);
+        ctx.drawImage(i%5 === 0 ? sprites.crystal : sprites.soft,0,0,28,28);
+      });
+    }
+    tint();
+    const observer = new MutationObserver(tint);
+    observer.observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
     document.body.prepend(stars);
-
-    const canvas = document.createElement("canvas");
-    canvas.id = "seasonalSnowCanvas";
-    canvas.setAttribute("aria-hidden", "true");
-    document.body.prepend(canvas);
-
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    const reducedMotion = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-    const staticMode = reducedMotion || _isPerfLite();
-
-    let width = 0;
-    let height = 0;
-    let resizeTimer = null;
-    let targetMouseWind = 0;
-    let currentMouseWind = 0;
-    let isDarkTheme = document.documentElement.getAttribute("data-theme") === "dark";
-
-    const spritesDark = _buildSprites("224, 244, 255");
-    const spritesLight = _buildSprites("110, 152, 204");
-
-    function resize() {
-      width = window.innerWidth;
-      height = window.innerHeight;
-      // Arka plan yumuşak kar dokusu için 1x çözünürlük: Retina/HiDPI cihazlarda 4x daha az piksel yükü
-      canvas.width = Math.max(1, Math.round(width));
-      canvas.height = Math.max(1, Math.round(height));
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-    }
-
-    resize();
-
-    const flakes = [];
-    const specs = staticMode
-      ? [{ count: 14, layer: 0 }, { count: 9, layer: 1 }, { count: 4, layer: 2 }]
-      : [{ count: 18, layer: 0 }, { count: 13, layer: 1 }, { count: 5, layer: 2 }];
-
-    specs.forEach(({ count, layer }) => {
-      for (let i = 0; i < count; i++) {
-        flakes.push({
-          layer,
-          x: Math.random() * width,
-          y: Math.random() * height,
-          size: layer === 0 ? (3 + Math.random() * 3) : layer === 1 ? (6.5 + Math.random() * 5.5) : (10 + Math.random() * 6),
-          vy: layer === 0 ? (0.18 + Math.random() * 0.2) : layer === 1 ? (0.34 + Math.random() * 0.3) : (0.28 + Math.random() * 0.24),
-          vx: (Math.random() - 0.45) * 0.16,
-          phase: Math.random() * Math.PI * 2,
-          sway: layer === 0 ? 0.14 : layer === 1 ? 0.28 : 0.36,
-          alpha: layer === 0 ? (0.26 + Math.random() * 0.25) : layer === 1 ? (0.32 + Math.random() * 0.3) : (0.22 + Math.random() * 0.24),
-          rot: Math.random() * Math.PI * 2,
-          vrot: (Math.random() - 0.5) * 0.012,
-        });
-      }
-    });
-
-    let windClock = 0;
-
-    function renderFrame(animate = true, dtScale = 1) {
-      ctx.clearRect(0, 0, width, height);
-      const sprites = isDarkTheme ? spritesDark : spritesLight;
-
-      if (animate) {
-        windClock += 0.004 * dtScale;
-        currentMouseWind += (targetMouseWind - currentMouseWind) * Math.min(1, 0.03 * dtScale);
-      }
-      const wind = Math.sin(windClock) * 0.14 + currentMouseWind;
-
-      for (const f of flakes) {
-        if (animate) {
-          f.phase += (0.007 + f.layer * 0.002) * dtScale;
-          f.y += f.vy * dtScale;
-          f.x += (f.vx + wind + Math.sin(f.phase) * f.sway) * dtScale;
-          f.rot += f.vrot * dtScale;
-
-          if (f.y > height + 16) {
-            f.y = -16;
-            f.x = Math.random() * width;
-          }
-          if (f.x < -18) f.x = width + 18;
-          if (f.x > width + 18) f.x = -18;
-        }
-
-        ctx.globalAlpha = f.alpha;
-        if (f.layer === 2) {
-          ctx.save();
-          ctx.translate(f.x, f.y);
-          ctx.rotate(f.rot);
-          ctx.drawImage(sprites.crystal, -f.size / 2, -f.size / 2, f.size, f.size);
-          ctx.restore();
-        } else {
-          ctx.drawImage(sprites.soft, f.x - f.size / 2, f.y - f.size / 2, f.size, f.size);
-        }
-      }
-      ctx.globalAlpha = 1;
-    }
-
-    const onResize = () => {
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => {
-        resize();
-        if (staticMode) renderFrame(false);
-      }, 180);
-    };
-
-    const onMouseMove = (e) => {
-      if (!width) return;
-      targetMouseWind = ((e.clientX / width) - 0.5) * 0.32;
-    };
-
-    const themeObs = new MutationObserver(() => {
-      const nextDark = document.documentElement.getAttribute("data-theme") === "dark";
-      if (nextDark !== isDarkTheme) {
-        isDarkTheme = nextDark;
-        if (staticMode) renderFrame(false);
-      }
-    });
-    themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-
-    window.addEventListener("resize", onResize, { passive: true });
-    if (!staticMode) {
-      window.addEventListener("mousemove", onMouseMove, { passive: true });
-    }
-
-    // Masaüstünde ~24 FPS (web'de ~30 FPS) + uyku/sekme geçişinde 0% CPU duraklatma
-    const isDesktopEnv = document.documentElement.classList.contains("desktop-app");
-    const FRAME_INTERVAL_MS = isDesktopEnv ? 42 : 33;
-    let lastTs = 0;
-
-    function _isSleeping() {
-      return document.hidden || document.documentElement.classList.contains("desktop-sleeping") || document.documentElement.classList.contains("is-aurora-ai-view");
-    }
-
-    function loop(ts) {
-      if (_isSleeping() || !_isActive || _isPerfLite()) {
-        _snowLoopId = null;
-        return;
-      }
-      _snowLoopId = requestAnimationFrame(loop);
-      if (_isSwitchingView()) {
-        lastTs = ts;
-        return;
-      }
-      if (!lastTs) {
-        lastTs = ts;
-        renderFrame(true, 1);
-        return;
-      }
-      const elapsed = ts - lastTs;
-      if (elapsed < FRAME_INTERVAL_MS) return;
-      lastTs = ts;
-      const dtScale = Math.min(elapsed / 16.67, 3);
-      renderFrame(true, dtScale);
-    }
-
-    const onWakeOrVis = () => {
-      if (_isSleeping()) return;
-      const isStaticNow = reducedMotion || _isPerfLite();
-      if (isStaticNow) {
-        if (_snowLoopId) {
-          cancelAnimationFrame(_snowLoopId);
-          _snowLoopId = null;
-        }
-        renderFrame(false);
-        return;
-      }
-      if (!_isSleeping() && _isActive && !_snowLoopId) {
-        lastTs = 0;
-        _snowLoopId = requestAnimationFrame(loop);
-      }
-    };
-    document.addEventListener("visibilitychange", onWakeOrVis);
-    window.addEventListener("aurora:wake", onWakeOrVis);
-    window.addEventListener("aurora:viewchange", onWakeOrVis);
-    window.addEventListener("aurora:perfchange", onWakeOrVis);
-
-    if (staticMode) {
-      renderFrame(false);
-    } else {
-      _snowLoopId = requestAnimationFrame(loop);
-    }
-
-    _snowCleanup = () => {
-      if (_snowLoopId) {
-        cancelAnimationFrame(_snowLoopId);
-        _snowLoopId = null;
-      }
-      clearTimeout(resizeTimer);
-      themeObs.disconnect();
-      window.removeEventListener("resize", onResize);
-      if (!staticMode) {
-        window.removeEventListener("mousemove", onMouseMove);
-      }
-      document.removeEventListener("visibilitychange", onWakeOrVis);
-      window.removeEventListener("aurora:wake", onWakeOrVis);
-      window.removeEventListener("aurora:viewchange", onWakeOrVis);
-      window.removeEventListener("aurora:perfchange", onWakeOrVis);
-      canvas.remove();
-      stars.remove();
-    };
+    _snowCleanup = () => { observer.disconnect(); stars.remove(); };
   }
 
   function unmountSeasonVisuals() {
@@ -1130,68 +827,39 @@ const SeasonalAtmosphere = (() => {
     _isActive = Boolean(active);
     if (_isActive) {
       document.body.classList.add("season-newyear");
-      mountSnowCanvas();
+      mountSnowLayers();
       mountSidebarGarland();
-      const activePanel = document.querySelector(".view.is-active");
-      decorateCardsWithSnow(activePanel || document);
-      const deferRest = () => {
-        if (_isActive) decorateCardsWithSnow(document);
-      };
-      if (typeof requestIdleCallback === "function") {
-        requestIdleCallback(deferRest, { timeout: 600 });
-      } else {
-        setTimeout(deferRest, 180);
-      }
+      decorateCardsWithSnow(document.querySelector(".view.is-active"));
       observeDynamicCards();
     } else {
       document.body.classList.remove("season-newyear");
       unmountSeasonVisuals();
     }
     if (typeof AuroraChatWidget !== 'undefined') AuroraChatWidget.mount(_isActive);
-    syncPreviewButton();
-  }
 
-  function syncPreviewButton() {
-    const btn = document.getElementById("seasonalPreviewBtn");
-    if (!btn) return;
-    if (isNewYearSeason(new Date())) {
-      btn.textContent = "Sezon Aktif";
-      btn.disabled = true;
-      btn.classList.add("is-active");
-      return;
-    }
-    const preview = isPreviewEnabled();
-    btn.disabled = false;
-    btn.textContent = preview ? "Önizlemeyi Kapat" : "Önizle";
-    btn.classList.toggle("is-active", preview);
-  }
-
-  function bindPreviewButton() {
-    const btn = document.getElementById("seasonalPreviewBtn");
-    if (!btn || btn.dataset.bound === "1") return;
-    btn.dataset.bound = "1";
-    btn.addEventListener("click", () => {
-      if (isNewYearSeason(new Date())) return;
-      const next = !isPreviewEnabled();
-      try {
-        if (next) sessionStorage.setItem(PREVIEW_KEY, "1");
-        else sessionStorage.removeItem(PREVIEW_KEY);
-      } catch (_) {}
-      applySeasonState(next);
-      if (typeof Toast !== "undefined") {
-        Toast.show(next ? "Kış teması önizlemesi açıldı ❄️" : "Kış teması önizlemesi kapatıldı");
-      }
-    });
   }
 
   function init() {
-    mountAuroraGlow();
-    const active = isNewYearSeason(new Date()) || isPreviewEnabled();
-    applySeasonState(active);
-    bindPreviewButton();
+    applySeasonState(isNewYearSeason());
+    let visited = new WeakSet();
+    window.addEventListener("aurora:viewchange", () => {
+      if (!_isActive) return;
+      requestAnimationFrame(() => {
+        const panel = document.querySelector(".view.is-active");
+        if (panel && !visited.has(panel)) {
+          visited.add(panel);
+          decorateCardsWithSnow(panel);
+        }
+      });
+    });
+    const sync = () => {
+      if (!document.hidden && isNewYearSeason() !== _isActive) { visited = new WeakSet(); applySeasonState(!_isActive); }
+    };
+    document.addEventListener("visibilitychange", sync);
+    setInterval(sync, 60000);
   }
 
-  return { init, isNewYearSeason, applySeasonState, decorateCardsWithSnow, getSnowmanSvg, getAuroraStarSvg, get ChatWidget() { return window.AuroraChatWidget; } };
+  return { init, isNewYearSeason, decorateCardsWithSnow, getSnowmanSvg, getAuroraStarSvg, get ChatWidget() { return window.AuroraChatWidget; } };
 })();
 
 document.addEventListener("DOMContentLoaded", () => {

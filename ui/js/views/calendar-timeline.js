@@ -1152,7 +1152,7 @@ Object.assign(CalendarView, {
       this._gridDirty = false;
     } else {
       this._gridDirty = true;
-      this.renderTimeline(localSched);
+      if (this.viewMode === "timeline") this.renderTimeline(localSched);
     }
     this.renderDetail();
     this.renderConflictBanner(localSched);

@@ -41,35 +41,49 @@ pub fn is_newer_version(latest: &str, current: &str) -> bool {
     a > b
 }
 
-fn is_trusted_github_url(url_str: &str) -> bool {
-    let Ok(u) = url::Url::parse(url_str) else {
-        return false;
-    };
-    if u.scheme() != "https" {
+fn matches_release(download: &str, asset: &str, checksum: &str) -> bool {
+    let Some(base) = checksum.strip_suffix("/SHA256SUMS.txt") else { return false };
+    let Some(path) = base.strip_prefix("https://github.com/") else { return false };
+    let parts: Vec<_> = path.split('/').collect();
+    if parts.len() != 5 || parts[2] != "releases" || parts[3] != "download"
+        || parts.iter().any(|s| s.is_empty() || matches!(*s, "." | "..")
+            || !s.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))) {
         return false;
     }
-    let host = u.host_str().unwrap_or("").to_lowercase();
-    host == "github.com"
-        || host.ends_with(".githubusercontent.com")
-        || host == "api.github.com"
+    let expected = if cfg!(target_os = "macos") { "Aurora-universal.dmg" } else { "Aurora.exe" };
+    asset == expected && download == format!("{base}/{expected}")
 }
 
 fn extract_sha256_for_asset(text: &str, asset_name: &str) -> String {
-    let want = asset_name.to_lowercase();
+    let mut hash = None;
     for line in text.lines() {
-        let parts: Vec<&str> = line.split_whitespace().collect();
-        if let Some(first) = parts.first() {
-            if first.len() == 64 && first.chars().all(|c| c.is_ascii_hexdigit()) {
-                if want.is_empty()
-                    || parts.len() == 1
-                    || parts[1..].iter().any(|p| p.to_lowercase().contains(&want))
-                {
-                    return first.to_lowercase();
-                }
+        let mut parts = line.split_whitespace();
+        if let (Some(digest), Some(file)) = (parts.next(), parts.next()) {
+            if file.strip_prefix('*').unwrap_or(file) != asset_name { continue; }
+            if hash.is_some() || parts.next().is_some() || digest.len() != 64
+                || !digest.bytes().all(|c| c.is_ascii_hexdigit()) {
+                return String::new();
             }
+            hash = Some(digest.to_ascii_lowercase());
         }
     }
-    String::new()
+    hash.unwrap_or_default()
+}
+
+#[test]
+fn require_exact_package_and_version() {
+    let base = "https://github.com/kurucaberk/aurora/releases/download/v3.1.0";
+    let sum = format!("{base}/SHA256SUMS.txt");
+    let asset = if cfg!(target_os = "macos") { "Aurora-universal.dmg" } else { "Aurora.exe" };
+    assert!(matches_release(&format!("{base}/{asset}"), asset, &sum));
+    assert!(!matches_release(&format!("{base}/{asset}"), asset, &sum.replace("3.1", "3.0")));
+    assert!(!matches_release(&format!("{base}/Uninstall-Windows.exe"), "Uninstall-Windows.exe", &sum));
+    let hash = "ab".repeat(32);
+    let entry = format!("{hash} *Aurora.exe");
+    assert_eq!(extract_sha256_for_asset(&entry, "Aurora.exe"), hash);
+    for bad in [hash.clone(), format!("{hash} Uninstall-Aurora.exe"), format!("{entry}\n{entry}")] {
+        assert!(extract_sha256_for_asset(&bad, "Aurora.exe").is_empty());
+    }
 }
 
 fn compute_sha256(path: &Path) -> Result<String, String> {
@@ -142,13 +156,12 @@ pub async fn check_for_updates(repo_override: &str, configured_repo: &str) -> Va
         .find(|a| {
             let nm = a["name"].as_str().unwrap_or("").to_lowercase();
             #[cfg(windows)]
-            { nm.ends_with(".exe") && nm.contains("aurora") && !nm.contains("setup") }
+            { nm == "aurora.exe" }
             #[cfg(target_os = "macos")]
-            { nm.ends_with(".dmg") }
+            { nm == "aurora-universal.dmg" }
             #[cfg(not(any(windows, target_os = "macos")))]
             { nm.ends_with(".appimage") || nm.ends_with(".tar.gz") }
-        })
-        .or_else(|| assets.iter().find(|a| a["name"].as_str().unwrap_or("").to_lowercase().ends_with(".exe")));
+        });
 
     let download_url = chosen.and_then(|a| a["browser_download_url"].as_str()).unwrap_or("").to_string();
     let asset_name = chosen.and_then(|a| a["name"].as_str()).unwrap_or("").to_string();
@@ -158,7 +171,7 @@ pub async fn check_for_updates(repo_override: &str, configured_repo: &str) -> Va
         .iter()
         .find(|a| {
             let nm = a["name"].as_str().unwrap_or("").to_lowercase();
-            nm.contains("sha256") || nm.ends_with(".sha256")
+            nm == "sha256sums.txt"
         })
         .and_then(|a| a["browser_download_url"].as_str())
         .unwrap_or("")
@@ -182,7 +195,7 @@ pub async fn check_for_updates(repo_override: &str, configured_repo: &str) -> Va
 }
 
 pub async fn apply_update(download_url: &str, asset_name: &str, checksum_url: &str) -> Value {
-    if !is_trusted_github_url(download_url) {
+    if !matches_release(download_url, asset_name, checksum_url) {
         return json!({ "ok": false, "error": "Güvenilir olmayan güncelleme bağlantısı engellendi." });
     }
 
@@ -205,7 +218,7 @@ pub async fn apply_update(download_url: &str, asset_name: &str, checksum_url: &s
     };
 
     let mut expected_sha = String::new();
-    if !checksum_url.is_empty() && is_trusted_github_url(checksum_url) {
+    {
         if let Ok(r) = client.get(checksum_url).send().await {
             if r.status().is_success() {
                 if let Ok(txt) = r.text().await {
@@ -228,6 +241,9 @@ pub async fn apply_update(download_url: &str, asset_name: &str, checksum_url: &s
         Err(e) => return json!({ "ok": false, "error": format!("İndirme tamamlanamadı: {e}") }),
     };
 
+    if hex::encode(Sha256::digest(&bytes)) != expected_sha {
+        return json!({ "ok": false, "error": "SHA-256 uyuşmuyor. Güncelleme iptal edildi." });
+    }
     #[cfg(target_os = "macos")]
     let staged = {
         let downloads = std::env::var("HOME")
@@ -244,7 +260,7 @@ pub async fn apply_update(download_url: &str, asset_name: &str, checksum_url: &s
     #[cfg(not(target_os = "macos"))]
     let staged = exe_dir.join("Aurora.update.new.exe");
 
-    if let Err(e) = fs::write(&staged, &bytes) {
+    if let Err(e) = crate::paths::atomic_write_bytes(&staged, &bytes) {
         return json!({ "ok": false, "error": format!("Dosya yazılamadı: {e}") });
     }
 

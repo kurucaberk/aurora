@@ -4,10 +4,13 @@
 
 ## Yayın politikası
 
+- Etiket gönderimlerinde ve varsayılan elle başlatmalarda (`signed_only=true`) yalnızca doğrulanmış imzalı paketler yayımlanır. Windows kaldırma aracı da zaman damgalı Authenticode denetiminden geçer. macOS uygulaması, kaldırma aracı ve DMG ayrı ayrı imzalanır ve Apple onayından geçer.
+- Eksik kimlik bilgileriyle oluşturulan deneme paketleri Actions altında 7 gün tutulur. İmzalı yayın koşulu karşılanmazsa yayın adımı durur ve önceki kararlı sürüm korunur. Sertifikaları ekledikten sonra aynı etiketi yeniden derleyin.
+
 - **Variables** bölümünde `REQUIRE_SIGNING=true` iki platformda da imzayı zorunlu kılar. Üretim için bu ayarı öneriyoruz.
 - Bu değişken boş veya `false` ise kimlik bilgisi bulunmayan platform için iş akışı uyarı verir ve imzasız paket üretir. Kısmi yapılandırma, çakışan yöntemler, imza hatası veya Apple reddi yayını durdurur.
 - Yalnızca güvenilir kodun etiketlenmesine izin verin. GitHub Rulesets ile `v*` etiketlerinin oluşturulmasını, değiştirilmesini ve silinmesini sınırlandırın. Elle çalıştırırken incelenmiş iş akışını ve güvenilir bir sürüm etiketini seçin.
-- İmza, zaman damgası ve Apple onayından sonra SHA-256 hesaplanır. Yayından önce iki dosyanın da özeti yeniden denetlenir.
+- İmza, zaman damgası ve Apple onayından sonra SHA-256 hesaplanır. Yayından önce tüm dosyaların özeti yeniden denetlenir.
 
 ## Windows
 

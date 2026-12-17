@@ -18,7 +18,15 @@ const CalendarView = {
 
   init() {
     this.mountSmartControls();
+    $("northAdd")?.addEventListener("click", () => {
+      Router.navigate("home");
+      $("quickPlanInput")?.focus();
+    });
     $("calPrevBtn")?.addEventListener("click", () => {
+      if (this.viewMode === "week") {
+        this.focusDate(DateUtils.toLocalDateStr(DateUtils.addDays(DateUtils.parseLocalDate(this.selectedDate), -7)));
+        return;
+      }
       if (this.viewMode === "timeline") {
         const curDt = DateUtils.parseLocalDate(this.selectedDate) || new Date();
         this.focusDate(DateUtils.toLocalDateStr(DateUtils.addDays(curDt, -1)));
@@ -29,6 +37,10 @@ const CalendarView = {
       this.render();
     });
     $("calNextBtn")?.addEventListener("click", () => {
+      if (this.viewMode === "week") {
+        this.focusDate(DateUtils.toLocalDateStr(DateUtils.addDays(DateUtils.parseLocalDate(this.selectedDate), 7)));
+        return;
+      }
       if (this.viewMode === "timeline") {
         const curDt = DateUtils.parseLocalDate(this.selectedDate) || new Date();
         this.focusDate(DateUtils.toLocalDateStr(DateUtils.addDays(curDt, 1)));
@@ -575,6 +587,7 @@ const CalendarView = {
       });
       gridFrag.appendChild(cell);
     }
+    grid.closest(".calendar-layout")?.style.setProperty("--weeks",String(total / 7));
     grid.closest(".calendar-board")?.style.setProperty("--weeks", String(total / 7));
     grid.replaceChildren(gridFrag);
   },
@@ -885,6 +898,87 @@ const CalendarView = {
     listEl.appendChild(frag);
   },
 
+  weekStart() {
+    const day = DateUtils.parseLocalDate(this.selectedDate) || new Date();
+    return DateUtils.addDays(day,-((day.getDay()+6)%7));
+  },
+
+  renderWeek() {
+    const start = this.weekStart();
+    const items = new Map();
+    for (const item of DataStore.getAllItems()) {
+      if (!item.date) continue;
+      if (!items.has(item.date)) items.set(item.date, []);
+      items.get(item.date).push(item);
+    }
+    let strip = $("northWeek"), agenda = $("northAgenda");
+    if (!strip) {
+      strip = document.createElement("div");
+      strip.id = "northWeek";
+      strip.setAttribute("aria-label","Haftanın günleri");
+      document.querySelector("#view-calendar .calendar-layout").before(strip);
+      agenda = document.createElement("div");
+      agenda.id = "northAgenda";
+      $("calendarGrid").after(agenda);
+      const select = event => {
+        const day = event.target.closest("button[data-date]")?.dataset.date;
+        if (day && day !== this.selectedDate) this.focusDate(day);
+      };
+      strip.addEventListener("click",select);
+      agenda.addEventListener("click",select);
+    }
+    const node = (name,text) => {
+      const el = document.createElement(name);
+      if (text != null) el.textContent = text;
+      return el;
+    };
+    const days = document.createDocumentFragment(), rows = document.createDocumentFragment();
+    const today = DateUtils.toLocalDateStr();
+    const active = document.activeElement?.closest("#northWeek button,#northAgenda button");
+    const returnFocus = active?.parentNode;
+    let count = 0;
+    for (let i=0; i<7; i++) {
+      const date = DateUtils.addDays(start,i), key = DateUtils.toLocalDateStr(date);
+      const list = items.get(key) || [];
+      const name = date.toLocaleDateString("tr-TR",{weekday:"long"});
+      const button = node("button");
+      button.type = "button";
+      button.dataset.date = key;
+      button.setAttribute("aria-pressed",String(key===this.selectedDate));
+      button.setAttribute("aria-label",DateUtils.formatLongTurkish(key)+", "+list.length+" plan");
+      if (key===today) button.setAttribute("aria-current","date");
+      const marks = node("span");
+      for (const item of list.slice(0,4)) {
+        const mark = node("i");
+        mark.className = item.type==="note"?"note":item.priority>=2?"urgent":"";
+        marks.append(mark);
+      }
+      const short = node("small",["Pzt","Sal","Çar","Per","Cum","Cmt","Paz"][i]);
+      short.className = "week-short";
+      button.append(node("small",name),short,node("b",date.getDate()),marks);
+      days.append(button);
+      if (!list.length) continue;
+      const row = node("button");
+      row.type = "button";
+      row.dataset.date = key;
+      row.setAttribute("aria-pressed", String(key===this.selectedDate));
+      row.append(node("strong",date.getDate()+" "+name));
+      const group = node("span");
+      for (const item of list.sort((a,b)=>a.time.localeCompare(b.time))) {
+        const entry = node("span");
+        entry.append(node("time",item.time||"Tüm gün"),node(item.completed?"s":"span",item.title));
+        group.append(entry);
+        count++;
+      }
+      row.append(group);
+      rows.append(row);
+    }
+    strip.replaceChildren(days);
+    agenda.replaceChildren(node("h3",count ? "Haftanın planları · "+count : "Bu hafta henüz plan yok"),rows);
+    if (returnFocus) returnFocus.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+  },
+
+
   mountSmartControls() {
     // Month / Daily Timeline mode switcher
     const calTodayBtn = $("calTodayBtn");
@@ -894,34 +988,29 @@ const CalendarView = {
       sw.className = "cal-mode-switcher";
       sw.setAttribute("role", "tablist");
       sw.innerHTML = `
-        <button type="button" class="cal-mode-btn is-active" data-cal-mode="month" role="tab" aria-selected="true">Aylık</button>
-        <button type="button" class="cal-mode-btn" data-cal-mode="timeline" role="tab" aria-selected="false">Günlük Akış</button>
+        <button type="button" class="cal-mode-btn is-active" data-cal-mode="month" role="tab" aria-selected="true">Ay</button>
+        <button type="button" class="cal-mode-btn" data-cal-mode="week" role="tab" aria-selected="false">Hafta</button>
+        <button type="button" class="cal-mode-btn" data-cal-mode="timeline" role="tab" aria-selected="false">Gün</button>
       `;
       calTodayBtn.insertAdjacentElement("beforebegin", sw);
       sw.querySelectorAll("[data-cal-mode]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const m = btn.dataset.calMode;
           if (!m || m === this.viewMode) return;
+          if (this.viewMode === "month" && m !== "month") {
+            const date = DateUtils.parseLocalDate(this.selectedDate);
+            if (date.getMonth() !== this.month || date.getFullYear() !== this.year) {
+              this.selectedDate = DateUtils.toLocalDateStr(new Date(this.year,this.month,1));
+              this.resetForm();
+            }
+          }
           this.viewMode = m;
           sw.querySelectorAll("[data-cal-mode]").forEach((b) => {
             const act = b.dataset.calMode === m;
             b.classList.toggle("is-active", act);
             b.setAttribute("aria-selected", String(act));
           });
-          if (m === "timeline") {
-            const localSched = this.computeLocalDaySchedule(this.selectedDate);
-            this._lastScheduleData = localSched;
-            this.syncCalendarModeUi();
-            this.renderTimeline(localSched);
-            this.renderConflictBanner(localSched);
-            this.refreshSmartSchedule();
-          } else {
-            this.syncCalendarModeUi();
-            if (this._gridDirty) {
-              this.renderGrid();
-              this._gridDirty = false;
-            }
-          }
+          this.render();
         });
       });
     }
@@ -1026,6 +1115,17 @@ const CalendarView = {
     const prevBtn = $("calPrevBtn");
     const nextBtn = $("calNextBtn");
     const isTl = this.viewMode === "timeline";
+    if (this.viewMode === "week") {
+      const start = this.weekStart(), end = DateUtils.addDays(start,6);
+      const label = date => date.toLocaleDateString("tr-TR",{day:"numeric",month:"short"});
+      labelEl.textContent = label(start) + " – " + label(end);
+      labelEl.classList.remove("is-timeline-date");
+      for (const [button,title] of [[prevBtn,"Önceki hafta"],[nextBtn,"Sonraki hafta"]]) {
+        button.title = title;
+        button.setAttribute("aria-label",title);
+      }
+      return;
+    }
     if (labelEl) {
       labelEl.textContent = isTl
         ? DateUtils.formatLongTurkish(this.selectedDate)
@@ -1048,11 +1148,17 @@ const CalendarView = {
     const timeline = $("calTimelinePane");
     const legend = document.querySelector("#view-calendar .calendar-legend");
     const isTl = this.viewMode === "timeline";
-    if (grid) grid.classList.toggle("is-hidden", isTl);
+    const week = this.viewMode === "week";
+    $("view-calendar").dataset.mode = this.viewMode;
+    $("view-calendar").querySelector(".view-title").textContent = week ? "Haftalık akış" : isTl ? "Günlük akış" : "Takvim";
+    if (week) this.renderWeek();
+    $("northWeek")?.classList.toggle("is-hidden", !week);
+    $("northAgenda")?.classList.toggle("is-hidden", !week);
+    if (grid) grid.classList.toggle("is-hidden", isTl || week);
     if (weekdays && weekdays.classList.contains("calendar-weekdays")) {
-      weekdays.classList.toggle("is-hidden", isTl);
+      weekdays.classList.toggle("is-hidden", isTl || week);
     }
-    if (legend) legend.classList.toggle("is-hidden", isTl);
+    if (legend) legend.classList.toggle("is-hidden", isTl || week);
     if (timeline) timeline.classList.toggle("is-hidden", !isTl);
     this.updateHeaderLabel();
     if (typeof AmbientAiManager !== "undefined") AmbientAiManager.renderCalendarBar();

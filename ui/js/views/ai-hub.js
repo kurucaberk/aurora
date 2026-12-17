@@ -605,6 +605,13 @@ const AmbientAiManager = {
 
   renderCalendarBar() {
     const isAi = this.mode === "ai";
+    if (typeof CalendarView !== "undefined" && CalendarView.viewMode === "week") {
+      this._mountBar("view-calendar", "calendar", {
+        textOverride:"Günün planlarını görmek için bir tarih seç. Saat çakışmalarını günlük akışta düzenleyebilirsin.",
+        pillLabel:"Hafta", isAiStyle:false,
+      });
+      return;
+    }
     const isTimeline = typeof CalendarView !== "undefined" && CalendarView.viewMode === "timeline";
     if (!isTimeline) {
       this._mountBar("view-calendar", "calendar", {

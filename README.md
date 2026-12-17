@@ -4,7 +4,7 @@ Türkçe bir cümleden takvim kaydı oluşturun, çakışan saatleri görün ve 
 
 [Web sitesi](https://kurucaberk.github.io/aurora-web/) · [Canlı demo](https://kurucaberk.github.io/aurora-web/demo/) · [Son kararlı sürüm](https://github.com/kurucaberk/aurora/releases/latest) · [SHA-256](https://github.com/kurucaberk/aurora/releases/latest/download/SHA256SUMS.txt)
 
-![Aurora web demosunda aylık takvim ve gün ayrıntıları](https://kurucaberk.github.io/aurora-web/site/calendar-light.jpg)
+![Aurora web demosunda aylık takvim ve gün ayrıntıları](https://kurucaberk.github.io/aurora-web/site/calendar-dark.jpg)
 
 ## İndirme ve kurulum
 
@@ -12,6 +12,14 @@ Türkçe bir cümleden takvim kaydı oluşturun, çakışan saatleri görün ve 
 |---|---|---|
 | Windows x64 | [Aurora.exe](https://github.com/kurucaberk/aurora/releases/latest/download/Aurora.exe) | Yazma izniniz olan bir klasöre kaydedip çalıştırın. |
 | macOS Intel ve Apple Silicon | [Aurora-universal.dmg](https://github.com/kurucaberk/aurora/releases/latest/download/Aurora-universal.dmg) | Disk imajını açıp Aurora’yı **Uygulamalar** klasörüne sürükleyin. |
+
+## 3.1.0 ile kaldırma
+
+Önce Aurora’yı sistem tepsisinden veya menü çubuğundan kapatın. Windows’ta aynı sürüm sayfasındaki `Uninstall-Windows.exe` dosyasını `Aurora.exe` ile aynı klasöre kaydedip çalıştırın. macOS’ta DMG içindeki **Uninstall Aurora** uygulamasını açın.
+
+Kaldırma aracı seçtiğiniz kopyayı onayınızdan sonra çöp kutusuna taşır ve o kopyanın başlangıç kaydını temizler. AuroraKasa, planlar, notlar, yedekler ve kayıtlı API anahtarları bilgisayarda kalır. Cihazı devredecekseniz önce uygulama ayarlarından anahtarlarınızı kaldırın.
+
+## Paket doğrulama
 
 **İmzasız paketler** tarayıcı, Windows SmartScreen ve macOS Gatekeeper uyarılarına yol açabilir. İmzalama bu uyarıları azaltır. Yeni bir yayıncı veya sürüm yine de itibar uyarısı alabilir.
 
@@ -85,11 +93,11 @@ Mimari ayrıntılar ve veri şemaları için [`ARCHITECTURE.md`](ARCHITECTURE.md
 
 Önce [imzalama rehberini](SIGNING.md) okuyun. Azure Artifact Signing veya geçerli bir OV sertifikası ve Apple Developer Program üyeliği ücretlidir. İmzasız yayını engellemek için Actions değişkeni `REQUIRE_SIGNING=true` kullanın.
 
-`release.yml` bir `v*` etiketi gönderildiğinde veya mevcut etiket için elle çalıştırıldığında yayın yapar. Etiket henüz yoksa Actions → Release Aurora → Run workflow ekranında `main` dalını seçin, `v3.0.1` yazın ve **Etiket yoksa** kutusunu işaretleyin. Bu seçenek mevcut etiketi taşımaz. Yalnızca kontrollerden geçmiş sürüm commit'inde, herkese açık yayına hazır olduğunuzda çalıştırın.
+`release.yml` bir `v*` etiketi gönderildiğinde veya mevcut etiket için elle çalıştırıldığında yayın yapar. Etiket henüz yoksa Actions → Release Aurora → Run workflow ekranında `main` dalını seçin, `v3.1.0` yazın ve **Etiket yoksa** kutusunu işaretleyin. Bu seçenek mevcut etiketi taşımaz. Yalnızca kontrollerden geçmiş sürüm commit'inde, herkese açık yayına hazır olduğunuzda çalıştırın.
 
 ```bash
-git tag v3.0.1
-git push origin v3.0.1
+git tag v3.1.0
+git push origin v3.1.0
 ```
 
 Bu işlem Windows için `Aurora.exe`, macOS için `Aurora-universal.dmg` ve ikisinin özetini içeren `SHA256SUMS.txt` dosyasını otomatik olarak GitHub Releases üzerinde yayınlar.

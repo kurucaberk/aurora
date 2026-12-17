@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Yayınlanacak sürüm etiketi (mevcut etiket, örn. v3.0.1)"
+        description: "Yayınlanacak sürüm etiketi (mevcut etiket, örn. v3.1.0)"
         required: true
         type: string
       create_tag:
@@ -15,6 +15,10 @@ on:
         required: false
         type: boolean
         default: false
+      signed_only:
+        description: "Yayın için doğrulanmış yayıncı imzası gerektir"
+        type: boolean
+        default: true
       windows_only:
         description: "Yalnızca Windows için ayrı sürüm yayımla, ortak Latest sürümünü koru"
         type: boolean
@@ -51,7 +55,7 @@ jobs:
           CREATE_TAG: ${{ inputs.create_tag }}
         run: |
           set -euo pipefail
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Örnek etiket v3.0.1"; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Örnek etiket v3.1.0"; exit 1; }
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent 2>/dev/null; then
             echo "Mevcut etiket kullanılacak."
           elif [[ "$CREATE_TAG" == true && "$GITHUB_REF" == refs/heads/main ]]; then
@@ -95,6 +99,8 @@ jobs:
           echo "Yayınlanacak sürüm: ${TAG} (Cargo.toml: ${CARGO_VER})"
 
   build-windows:
+    outputs:
+      signing: ${{ steps.signing.outputs.mode }}
     needs: prepare
     runs-on: windows-2025
     permissions:
@@ -130,6 +136,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item "src-tauri\target\release\Aurora.exe" "dist\Aurora.exe"
+
+      - name: Windows kaldırma aracını derle ve hedefi silmeden doğrula
+        shell: pwsh
+        run: |
+          ./uninstall/build-windows.ps1
+          $check = Start-Process -FilePath .\dist\Uninstall-Windows.exe -ArgumentList '--check' -Wait -PassThru
+          if ($check.ExitCode -ne 0) { throw "Aurora.exe doğrulanamadı" }
 
       - name: Windows imza ayarlarını doğrula
         id: signing
@@ -180,7 +193,7 @@ jobs:
             $tool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" |
               Sort-Object FullName -Descending | Select-Object -First 1
             if (!$tool) { throw "SignTool bulunamadı." }
-            & $tool.FullName sign /f $pfx /p $env:SIGN_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 dist\Aurora.exe
+            & $tool.FullName sign /f $pfx /p $env:SIGN_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 dist\Aurora.exe dist\Uninstall-Windows.exe
             if ($LASTEXITCODE -ne 0) { throw "İmzalama başarısız." }
           } finally {
             Remove-Item $pfx -Force -ErrorAction SilentlyContinue
@@ -190,9 +203,11 @@ jobs:
         if: steps.signing.outputs.mode != 'unsigned'
         shell: pwsh
         run: |
-          $signature = Get-AuthenticodeSignature dist\Aurora.exe
-          if ($signature.Status -ne "Valid" -or !$signature.TimeStamperCertificate) {
-            throw "Geçerli, zaman damgalı imza bulunamadı."
+          foreach ($file in Get-ChildItem dist\*.exe) {
+            $signature = Get-AuthenticodeSignature $file.FullName
+            if ($signature.Status -ne "Valid" -or !$signature.TimeStamperCertificate) {
+              throw "Geçerli, zaman damgalı imza bulunamadı."
+            }
           }
 
       - name: Windows dosya özeti
@@ -200,6 +215,8 @@ jobs:
         run: |
           $hash = (Get-FileHash dist\Aurora.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  Aurora.exe" | Set-Content -Encoding ascii dist\SHA256SUMS-windows.txt
+          $toolHash = (Get-FileHash dist\Uninstall-Windows.exe -Algorithm SHA256).Hash.ToLower()
+          "$toolHash  Uninstall-Windows.exe" | Add-Content -Encoding ascii dist\SHA256SUMS-windows.txt
           Get-Content dist\SHA256SUMS-windows.txt
 
       - name: Windows çıktılarını yükle
@@ -208,10 +225,13 @@ jobs:
           name: aurora-windows
           path: |
             dist/Aurora.exe
+            dist/Uninstall-Windows.exe
             dist/SHA256SUMS-windows.txt
-          retention-days: 1
+          retention-days: 7
 
   build-macos:
+    outputs:
+      signing: ${{ steps.signing.outputs.mode }}
     if: ${{ !inputs.windows_only }}
     needs: prepare
     runs-on: ${{ inputs.use_intel_runner && 'macos-15-intel' || 'macos-latest' }}
@@ -318,7 +338,7 @@ jobs:
           path: |
             dist/Aurora-universal.dmg
             dist/SHA256SUMS-macos.txt
-          retention-days: 1
+          retention-days: 7
 
   publish-windows:
     if: inputs.windows_only
@@ -334,16 +354,22 @@ jobs:
       - name: Windows paketini doğrula ve ayrı yayımla
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SIGNED_ONLY: ${{ github.event_name == 'push' || inputs.signed_only }}
+          WIN_MODE: ${{ needs.build-windows.outputs.signing }}
           TAG: ${{ needs.prepare.outputs.tag }}
         working-directory: release-assets
         run: |
           set -euo pipefail
           tr -d '\r' < SHA256SUMS-windows.txt > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
+          if [[ "$SIGNED_ONLY" == "true" && ( "$WIN_MODE" != "azure" && "$WIN_MODE" != "pfx" ) ]]; then
+            echo "::warning::Windows için imza eksik. Test paketi Actions altında hazır."
+            exit 0
+          fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false \
             --title "Aurora $TAG (Windows)" --generate-notes \
             --notes "Windows için bağımsız güncelleme. macOS için son ortak sürümü kullanın." \
-            Aurora.exe SHA256SUMS.txt
+            Aurora.exe Uninstall-Windows.exe SHA256SUMS.txt
 
   publish-release:
     permissions:
@@ -365,7 +391,10 @@ jobs:
 
       - name: Birleşik SHA256SUMS.txt oluştur ve Release yayınla
         env:
+          MAC_MODE: ${{ needs.build-macos.outputs.signing }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SIGNED_ONLY: ${{ github.event_name == 'push' || inputs.signed_only }}
+          WIN_MODE: ${{ needs.build-windows.outputs.signing }}
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           set -euo pipefail
@@ -377,10 +406,14 @@ jobs:
           cat release-assets/SHA256SUMS.txt
 
           (cd release-assets && sha256sum --check SHA256SUMS.txt)
-          # Yalnızca 3 dosya yayınlanır: Aurora.exe (kurulumsuz), Aurora-universal.dmg, SHA256SUMS.txt
+          if [[ "$SIGNED_ONLY" == "true" && ( ( "$WIN_MODE" != "azure" && "$WIN_MODE" != "pfx" ) || "$MAC_MODE" != "apple" ) ]]; then
+            echo "::warning::Yayıncı sertifikası eksik. Test paketleri Actions altında hazır. Herkese açık sürüm oluşturulmadı."
+            exit 0
+          fi
           if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "$TAG" \
               release-assets/Aurora.exe \
+              release-assets/Uninstall-Windows.exe \
               release-assets/Aurora-universal.dmg \
               release-assets/SHA256SUMS.txt \
               -R "${{ github.repository }}" \
@@ -388,6 +421,7 @@ jobs:
           else
             gh release create "$TAG" --verify-tag \
               release-assets/Aurora.exe \
+              release-assets/Uninstall-Windows.exe \
               release-assets/Aurora-universal.dmg \
               release-assets/SHA256SUMS.txt \
               -R "${{ github.repository }}" \

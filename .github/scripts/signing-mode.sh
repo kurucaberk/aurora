@@ -21,7 +21,7 @@ case "$1" in
 esac
 if [[ "$mode" == unsigned ]]; then
   case "${REQUIRE_SIGNING:-false}" in
-    false) echo "::warning::$1 için imza yapılandırılmamış. Paket imzasız dağıtılacak." ;;
+    false) echo "::warning::$1 için imza yapılandırılmamış. Paket imzasız üretilecek. Yayın politikası ayrıca denetlenecek." ;;
     *) echo "::error::$1 imza ayarları zorunlu."; exit 1 ;;
   esac
 fi

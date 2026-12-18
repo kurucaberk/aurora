@@ -1,0 +1,18 @@
+name: Queue Aurora 3.1.2
+on:
+  push:
+    branches: ['queue/aurora-3.1.2']
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Confirm source revision and start installer builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/3.1.2" --jq .object.sha)" = "28c2a364aa27bee39828bc39b0e5191b078f8b5f685de396e80321f9924f5584"
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref release/3.1.2 -f tag=v3.1.2 -f create_tag=true -f windows_only=false -f use_intel_runner=true

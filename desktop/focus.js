@@ -158,6 +158,7 @@
           osc.connect(gain);
           gain.connect(ctx.destination);
           osc.start(ctx.currentTime + idx * 0.16);
+          if (idx === 2) osc.onended = () => ctx.close().catch(() => {});
           osc.stop(ctx.currentTime + idx * 0.16 + 0.4);
         });
       } catch (_) {}

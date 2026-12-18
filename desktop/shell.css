@@ -3,7 +3,7 @@
    ========================================================================== */
 :root {
   --desktop-titlebar-h: 40px;
-  --desktop-statusbar-h: 28px;
+  --desktop-statusbar-h: 0px;
 }
 
 html.desktop-app .sidebar {

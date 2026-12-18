@@ -1,7 +1,69 @@
 const SettingsView = {
+  initAvatar() {
+    const stack = document.querySelector("#view-settings .settings-stack");
+    const profile = document.querySelector('.sidebar [data-view="settings"]');
+    if (!stack || !profile || document.getElementById("northPortrait")) return;
+    const card = document.createElement("section");
+    card.id = "northPortrait";
+    card.className = "settings-card";
+    card.innerHTML = '<h3>Profil resmi</h3><div class="portrait-list"></div><label>Fotoğraf seç <input type="file" accept="image/jpeg,image/png,image/webp"></label><small role="status">Yalnızca bu cihazda saklanır.</small>';
+    stack.prepend(card);
+    const choices = [["☃️","Kardan adam"],["🦌","Ren geyiği"],["🐺","Kurt"],["🦊","Kutup tilkisi"],["🐻‍❄️","Kutup ayısı"],["","Harflerim"]];
+    const key = "aurora.portrait.v1";
+    const msg = card.querySelector("small");
+    const paint = value => {
+      profile.querySelector(".north-avatar")?.remove();
+      const photo = /^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(value);
+      if (!photo && !choices.some(([icon])=>icon===value)) value="";
+      profile.classList.toggle("has-portrait", !!value);
+      if (value) {
+        const badge = document.createElement(photo ? "img" : "span");
+        badge.className = "north-avatar";
+        badge.setAttribute("aria-hidden","true");
+        if (photo) badge.src = value;
+        else badge.textContent = value;
+        profile.append(badge);
+      }
+      for(const b of card.querySelectorAll("button")) b.setAttribute("aria-pressed",String(b.dataset.icon===value));
+    };
+    let revision = 0;
+    const save = value => {
+      revision++;
+      try { localStorage.setItem(key,value); paint(value); msg.textContent="Profil resmi güncellendi."; }
+      catch { msg.textContent="Bu cihazda kaydedilemedi."; }
+    };
+    for(const [icon,name] of choices) {
+      const b=document.createElement("button");
+      b.type="button"; b.title=name; b.setAttribute("aria-label",name);
+      b.dataset.icon=icon; b.textContent=icon||name;
+      b.onclick=()=>save(icon);
+      card.querySelector(".portrait-list").append(b);
+    }
+    card.querySelector("input").onchange=async e=>{
+      const file=e.target.files[0];
+      e.target.value="";
+      if(!file)return;
+      const id=++revision;
+      if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size>4194304){
+        msg.textContent="4 MB altında JPEG, PNG veya WebP seç."; return;
+      }
+      const url=URL.createObjectURL(file);
+      try{
+        const im=new Image(); im.src=url; await im.decode();
+        if(id!==revision)return;
+        const side=Math.min(im.naturalWidth, im.naturalHeight);
+        const c=document.createElement("canvas"); c.width=c.height=112;
+        c.getContext("2d").drawImage(im,(im.naturalWidth-side)/2,(im.naturalHeight-side)/2,side,side,0,0,112,112);
+        save(c.toDataURL("image/jpeg",.86));
+      }catch { if(id===revision) msg.textContent="Fotoğraf açılamadı."; }
+      finally { URL.revokeObjectURL(url); }
+    };
+    try { paint(localStorage.getItem(key)||""); } catch { paint(""); }
+  },
   _lastRoleRenderSig: null,
 
   init() {
+    this.initAvatar();
     const nameInput = $("settingNameInput");
     if (nameInput) {
       nameInput.value = DataStore.getUserSettings().name;

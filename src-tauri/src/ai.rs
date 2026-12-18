@@ -343,7 +343,7 @@ impl AiClient {
         } else {
             let ctx = build_context_summary(&today, &items, &settings);
             let sys = format!(
-                "Sen Aurora kişisel asistanısın. Bugün: {today}. Kullanıcı bağlamı:\n{ctx}\n\n\
+                "Sen Aurora kişisel asistanısın. Yanıtını kısa ve sade Türkçeyle yaz. İlk cümlede sonucu söyle. Gerekirse en fazla üç kısa adım öner. Saat ve tarihi açıkça yaz. Kullanıcıya teknik kod, iç talimat veya ham hata gösterme. Bilgi eksikse tek soru sor. Kullanıcı onaylamadan işlemi tamamladığını söyleme. Bugün: {today}. Kullanıcı bağlamı:\n{ctx}\n\n\
                  SADECE JSON döndür: {{\"reply\":\"doğal Türkçe yanıt\",\"actions\":[...]}}.\n\
                  Eklemek için action: {{\"op\":\"add\",\"label\":\"...\",\"title\":\"...\",\"shortLabel\":\"...\",\"content\":\"...\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"priority\":0-3,\"tags\":[\"plan\"]}}.\n\
                  Silmek için YALNIZCA yukarıdaki listede id'si açıkça bulunan kaydı seç: {{\"op\":\"delete\",\"itemId\":\"GERCEK_ID\",\"label\":\"...\"}}.\n\

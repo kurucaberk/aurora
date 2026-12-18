@@ -788,6 +788,10 @@ Object.assign(CalendarView, {
         </div>
       </div>
       ${allDayHtml}
+      <div class="day-overview">
+        <div class="day-rail" aria-label="Günün saatleri" role="group"></div>
+        <button type="button" class="day-expand" aria-expanded="false" aria-controls="calTlScroll">Saatleri göster</button>
+      </div>
       <div class="cal-tl-scroll${isPastDay ? " is-past-day" : ""}" id="calTlScroll">
         <div class="cal-tl-canvas" id="calTlCanvas">
           <div class="cal-tl-hours">
@@ -1117,6 +1121,39 @@ Object.assign(CalendarView, {
     }
 
     const scrollEl = $("calTlScroll");
+    const overview = pane.querySelector(".day-overview");
+    if (overview && scrollEl) {
+      const rail = overview.querySelector(".day-rail");
+      const expand = overview.querySelector(".day-expand");
+      const mobile = matchMedia("(max-width: 768px)");
+      const toggle = open => {
+        overview.classList.toggle("expanded", open);
+        expand.setAttribute("aria-expanded", String(open));
+        expand.textContent = open ? "Saatleri gizle" : "Saatleri göster";
+      };
+      expand.onclick = () => toggle(!overview.classList.contains("expanded"));
+      const groups = new Map();
+      for (const b of blocks) {
+        const key = b.startMin;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(b);
+      }
+      for (const [minute, records] of groups) {
+        const marker = document.createElement("button");
+        marker.type = "button";
+        marker.className = "day-pin";
+        marker.style.left = Math.max(2,Math.min(98,100 * (minute - START_HOUR*60)/((END_HOUR-START_HOUR)*60))) + "%";
+        marker.textContent = records[0].time + " · " + records.map(b => b.title).join(", ");
+        marker.title = marker.textContent;
+        marker.onclick = () => {
+          toggle(true);
+          scrollEl.scrollTop = Math.max(0, (minute/60 - START_HOUR)*ROW_H - 38);
+          if (mobile.matches) scrollEl.scrollIntoView({block:"nearest"});
+        };
+        rail.appendChild(marker);
+      }
+      if (!groups.size) rail.textContent = "Saatli plan yok";
+    }
     if (scrollEl) {
       if (sameDate && this._timelineScrollTop !== null) {
         scrollEl.scrollTop = this._timelineScrollTop;

@@ -756,13 +756,14 @@ const AuroraAiHub = {
 
             <div class="ai-hub-stage" id="aiHubStage">
               <div class="ai-hub-welcome" id="aiHubWelcome">
-                <div class="ai-hub-orb" aria-hidden="true">${AURORA_ICONS.sparkleLg}</div>
-                <h2>Bugün aklında ne var?</h2>
-                <p>Plan oluştur, takvimindeki çakışmaları düzenle, bilet veya ders programı ekran görüntüsü yükle.</p>
+
+                <h2>Bugün neyi kolaylaştıralım?</h2>
+                <p>Planını yaz veya bir bilet fotoğrafı ekle. Önerileri takvime eklemeden önce gözden geçir.</p>
                 <div class="ai-hub-starters">
                   <button type="button" class="ai-hub-starter-chip" data-starter="Bugünkü ve bu haftaki planlarımı kısaca özetle, öncelik sırası öner.">Bugünkü planımı özetle</button>
-                  <button type="button" class="ai-hub-starter-chip" data-starter="Yarın öğleden sonra 2 saatlik odak çalışma bloğu planla.">Çalışma bloğu planla</button>
-                  <button type="button" class="ai-hub-starter-chip" data-starter-img="1">${AURORA_ICONS.image}<span>Görsel / Bilet tara</span></button>
+                  <button type="button" class="ai-hub-starter-chip" data-starter="Yarın takvimimde boş bir saat bul ve çalışma süresi öner.">Boş saat bul</button>
+                  <button type="button" class="ai-hub-starter-chip" data-starter="Bugün çakışan işlerimi bul. Her biri için boş bir saat öner ve değiştirmeden önce onayımı bekle.">Çakışmaları çöz</button>
+                  <button type="button" class="ai-hub-starter-chip" data-starter-img="1">${AURORA_ICONS.image}<span>Bilet tara</span></button>
                 </div>
               </div>
               <div class="ai-hub-messages is-hidden" id="aiHubMessages"></div>
@@ -776,7 +777,7 @@ const AuroraAiHub = {
                 <textarea id="aiHubInput" class="ai-hub-input" rows="1" placeholder="Aurora'ya bir şey sor, plan yaz veya görsel yapıştır..."></textarea>
                 <button type="submit" class="btn-primary ai-hub-send-btn" id="aiHubSendBtn">Gönder</button>
               </form>
-              <div class="ai-hub-footnote">Görselleri sürükleyip bırakabilir veya Ctrl+V ile yapıştırabilirsin (en fazla 5 görsel)</div>
+              <div class="ai-hub-footnote">En fazla 5 görsel ekleyebilirsin.</div>
             </div>
           </div>
 

@@ -109,6 +109,10 @@
       </div>
     `;
 
+    for (const btn of bar.querySelectorAll("button[tabindex]")) {
+      btn.tabIndex = 0;
+      if (!btn.hasAttribute("aria-label")) btn.setAttribute("aria-label",btn.title);
+    }
     document.body.prepend(bar);
 
     bar.addEventListener("mousedown", (e) => {
@@ -287,40 +291,22 @@
     });
   }
 
-  /* Bottom Status Bar */
-  function mountStatusBar() {
-    if (document.getElementById("auroraStatusbar")) return;
-    const bar = document.createElement("footer");
-    bar.id = "auroraStatusbar";
-    bar.className = "aurora-statusbar";
-    bar.innerHTML = `
-      <div class="sb-group sb-left">
-        <button type="button" class="sb-item" id="sbVaultBtn" title="Obsidian uyumlu yerel veri klasörünü (AuroraKasa) aç">
-          <span class="sb-live-dot"></span>
-          ${SVG_FOLDER}<span>AuroraKasa</span>
-        </button>
-        <button type="button" class="sb-item" id="sbTodayBtn" title="Ana Sayfaya git">Bugün: 0/0</button>
-      </div>
-
-      <div class="sb-center">
-        <button type="button" class="sb-item sb-update-btn" id="sbCheckUpdateBtn" title="Yeni Aurora sürümünü kontrol et">
-          ${SVG_REFRESH}<span>Güncelleştirmeleri Denetle</span>
-        </button>
-      </div>
-
-      <div class="sb-group sb-right">
-        <button type="button" class="sb-item" id="sbEcoBtn" title="Görsel efekt profilini değiştir">${SVG_SPARKLE}<span>Efektler: Dengeli</span></button>
-      </div>
-    `;
-    document.body.appendChild(bar);
-
-    document.getElementById("sbVaultBtn")?.addEventListener("click", () => {
-      desktopBridge()?.openVaultFolder();
-    });
-    document.getElementById("sbTodayBtn")?.addEventListener("click", () => {
-      if (typeof Router !== "undefined") Router.navigate("home");
-    });
-
+  /* Maintenance controls live in Settings. */
+  function mountMaintenance() {
+    const card = document.getElementById("desktopSettingsCard");
+    if (!card || document.getElementById("sbCheckUpdateBtn")) return;
+    const row = document.createElement("div");
+    row.className = "maintenance-row";
+    row.innerHTML = '<button type="button" id="sbCheckUpdateBtn">Güncelleme ara</button><button type="button" id="sbEcoBtn">Efektler</button>';
+    for (const [id, label] of [["tbVisionSnapBtn","Ekranı tara"],["tbOpacityBtn","Saydamlık"],["tbMiniBtn","Mini pencere"],["tbPinBtn","Üstte tut"]]) {
+      const button = document.getElementById(id);
+      if (!button) continue;
+      button.tabIndex=0;
+      button.title=label;
+      button.append(document.createTextNode(label));
+      row.append(button);
+    }
+    card.append(row);
     document.getElementById("sbEcoBtn")?.addEventListener("click", () => {
       const cur = getPerfModePref();
       const next = cur === "auto" ? "lite" : cur === "lite" ? "full" : "auto";
@@ -376,47 +362,16 @@
   }
 
   async function startDirectUpdate(info) {
-    if (ctx.isUpdating || !info || !info.downloadUrl) return;
-    const api = desktopBridge();
-    if (!api || typeof api.applyUpdate !== "function") return;
-    ctx.isUpdating = true;
-    window.__auroraAutoUpdateChecked = true;
-    document.getElementById("auroraUpdateModalBackdrop")?.remove();
-
-    const sbUpdBtn = document.getElementById("sbCheckUpdateBtn");
-    if (sbUpdBtn) {
-      sbUpdBtn.disabled = true;
-      sbUpdBtn.classList.remove("is-up-to-date");
-      sbUpdBtn.classList.add("is-update-available");
-      sbUpdBtn.innerHTML = `<span class="inline-spinner"></span><span>Güncelleme indiriliyor...</span>`;
-      sbUpdBtn.title = "Yeni sürüm indiriliyor";
-    }
-    showToast(`Aurora v${info.latestVersion || ""} indiriliyor, lütfen bekleyin...`);
-
-    try {
-      const res = await api.applyUpdate(info.downloadUrl, info.assetName);
-      if (res && res.ok) {
-        if (sbUpdBtn) {
-          sbUpdBtn.innerHTML = `${SVG_CHECK}<span>${res.restarting ? "Yeniden başlatılıyor..." : "İndirildi"}</span>`;
-        }
-        showToast(res.message || "Güncelleme uygulanıyor...");
-        if (!res.restarting) {
-          ctx.isUpdating = false;
-          if (sbUpdBtn) sbUpdBtn.disabled = false;
-          syncDeferredUpdateButton();
-        }
-      } else {
-        ctx.isUpdating = false;
-        if (sbUpdBtn) sbUpdBtn.disabled = false;
-        setDeferredUpdateBadge(info);
-        showToast((res && res.error) || "Güncelleme uygulanamadı");
-      }
-    } catch (_) {
-      ctx.isUpdating = false;
-      if (sbUpdBtn) sbUpdBtn.disabled = false;
-      setDeferredUpdateBadge(info);
-      showToast("Güncelleme indirilirken bağlantı hatası");
-    }
+    const tag = String(info?.tagName || "");
+    const file = isMac ? "Aurora-universal.dmg" : "Aurora.exe";
+    if (!/^v\d+\.\d+\.\d+$/.test(tag)) return showToast("Sürüm bilgisi doğrulanamadı.");
+    const url = "https://github.com/kurucaberk/aurora/releases/download/" + tag + "/" + file;
+    if (info.downloadUrl !== url) return showToast("Resmî indirme bağlantısı bulunamadı.");
+    const opened = await desktopBridge()?.openExternalUrl(url);
+    if (opened) {
+      document.getElementById("auroraUpdateModalBackdrop")?.remove();
+      showToast("İndirme tarayıcıda açıldı. Kurmadan önce Aurora’yı kapat.");
+    } else showToast("Tarayıcı açılamadı. GitHub sürümlerini kontrol et.");
   }
 
   function syncDeferredUpdateButton() {
@@ -425,8 +380,8 @@
     if (ctx.deferredUpdateInfo && ctx.deferredUpdateInfo.hasUpdate && ctx.deferredUpdateInfo.downloadUrl) {
       btn.classList.add("is-update-available");
       btn.classList.remove("is-up-to-date");
-      btn.innerHTML = `<span class="sb-upd-dot" aria-hidden="true"></span><span>Yeni Güncelleme Var — Güncelle</span>`;
-      btn.title = `Aurora v${ctx.deferredUpdateInfo.latestVersion} hazır — Doğrudan güncellemek için tıkla`;
+      btn.innerHTML = `<span class="sb-upd-dot" aria-hidden="true"></span><span>Yeni sürümü indir</span>`;
+      btn.title = `Aurora v${ctx.deferredUpdateInfo.latestVersion} hazır — Tarayıcıda indir`;
     } else if (ctx.updateUpToDate) {
       btn.classList.remove("is-update-available");
       btn.classList.add("is-up-to-date");
@@ -456,14 +411,6 @@
   }
 
   function updateStatusBar() {
-    if (typeof DataStore !== "undefined" && DataStore.state && typeof DateUtils !== "undefined") {
-      const today = DateUtils.toLocalDateStr();
-      const todayItems = DataStore.getItemsByDate(today);
-      const done = todayItems.filter((i) => i.completed).length;
-      const todayBtn = document.getElementById("sbTodayBtn");
-      if (todayBtn) todayBtn.textContent = `Bugün: ${done}/${todayItems.length}`;
-    }
-
     syncEcoUi();
   }
 
@@ -1024,6 +971,7 @@
           <li>Listeden <strong>Aurora</strong> uygulamasını etkinleştir.</li>
           <li>Değişikliğin geçerli olması için Aurora'yı kapatıp yeniden aç.</li>
         </ol>
+        <p class="upd-modal-desc">Bu sürümde yayıncı imzası yok. Kurulumdan önce Aurora’yı kapat ve mevcut uygulamayı değiştir. Kasa klasörünü koru.</p>
         <div class="upd-modal-actions">
           <button type="button" class="btn-soft" id="permModalLaterBtn">Kapat</button>
           <button type="button" class="btn-primary" id="permModalOpenBtn">Sistem Ayarlarını Aç</button>
@@ -1171,7 +1119,7 @@
         <div class="upd-modal-actions">
           <button type="button" class="btn-soft" id="updModalLaterBtn">Daha Sonra</button>
           <button type="button" class="btn-soft" id="updModalGithubBtn">GitHub'da Gör</button>
-          <button type="button" class="btn-primary" id="updModalInstallBtn">${SVG_DOWNLOAD}<span>İndir ve Güncelle</span></button>
+          <button type="button" class="btn-primary" id="updModalInstallBtn">${SVG_DOWNLOAD}<span>Tarayıcıda indir</span></button>
         </div>
       </div>
     `;
@@ -1257,11 +1205,12 @@
     safeStep("Titlebar", mountTitlebar);
     safeStep("ResizeHandles", mountResizeHandles);
     safeStep("OpacityPopover", mountOpacityPopover);
-    safeStep("StatusBar", mountStatusBar);
+
     safeStep("FocusStudio", () => FocusStudio.mount());
     safeStep("WorkspaceDrawer", () => WorkspaceDrawer.mount());
     safeStep("NativeExports", interceptNativeExports);
     safeStep("SettingsCard", mountDesktopSettingsCard);
+    safeStep("Maintenance", mountMaintenance);
     safeStep("Shortcuts", bindDesktopShortcuts);
     safeStep("MacLabels", localizeMacShortcutLabels);
     safeStep("ViewHistory", () => ViewHistory.hookRouter());

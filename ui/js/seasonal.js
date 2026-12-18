@@ -1,5 +1,5 @@
 /**
- * Aurora — Sürekli Kuzey Işıkları, Kış / Yılbaşı Atmosferi & AI Sohbet Maskotu
+ * Aurora — Sürekli Kuzey Işıkları, Kış / Yılbaşı Atmosferi
  * - Kuzey Işıkları (#seasonalAuroraTopGlow) yılın her günü aktiftir.
  * - Her kart kendi kimliğine (item.id / başlık hash) bağlı sabit, benzersiz kar şekline sahiptir.
  */
@@ -7,19 +7,6 @@
 const SeasonalAtmosphere = (() => {
 
 
-  const SNOWMAN_QUIPS = [
-    "Ho ho! Bugünü birlikte planlayalım mı? ❄️",
-    "Tıkla, takvimine hızlıca göz atalım ☃️",
-    "Yeni bir plan eklemek ister misin? ✨",
-  ];
-
-  const STAR_QUIPS = [
-    "Aurora AI ile sohbet et ✨",
-    "Bugün neye odaklanalım? ✨",
-    "Tıkla, planını birlikte düzenleyelim ✨",
-  ];
-
-  // 8 birbirinden tamamen farklı, doğal yağmış görünümlü kar birikintisi
   const SNOW_DRIFT_VARIANTS = [
     `<svg viewBox="0 0 400 18" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
       <path class="snow-cap-shadow" d="M8,8.2 C26,2.8 54,1.2 84,4.8 C108,7.4 130,4.2 156,5.4 C184,6.4 206,2.2 236,5.2 C262,7.8 282,5.6 306,3.2 C332,1 356,4 378,6.6 C388,7.6 393,6.2 395,7.8 C380,11.8 354,10.8 332,9.6 C304,8 282,12 254,9.6 C228,7.6 204,11.4 176,10 C146,8.6 122,11.8 94,9.6 C66,7.4 40,11.6 18,9.6 Z"/>
@@ -141,8 +128,9 @@ const SeasonalAtmosphere = (() => {
     // Build a luminous fringe and soft shafts once. The scene itself never pans.
     ["57,255,182", "59,211,246", "163,131,255"].forEach((rgb,i)=>{
       const ribbon = document.createElement("canvas");
-      ribbon.width = 620;
-      ribbon.height = 280;
+      const resolution = _isPerfLite() ? .65 : Math.min(1.5, Math.max(1,innerWidth/1550));
+      ribbon.width = Math.round(620*resolution);
+      ribbon.height = Math.round(280*resolution);
       const ctx = ribbon.getContext("2d");
       if (!ctx) return;
       const veil = ctx.createLinearGradient(0,0,0,240);
@@ -156,10 +144,10 @@ const SeasonalAtmosphere = (() => {
         const scale=.84+.22*Math.sin(t*10+2*i)+.09*Math.sin(x*.25)+.03*Math.sin(x*2.39);
         const lean=(i===0?-.19:.13)+.08*Math.sin(t*3.4);
         ctx.globalAlpha=Math.sin(Math.PI*t)**2*(.47+.18*Math.sin(x*.13)+.12*Math.cos(x*.055)+.08*Math.sin(x*1.449));
-        ctx.setTransform(1,0,lean,scale,x-lean*182,crest-182*scale);
+        ctx.setTransform(resolution,0,lean*resolution,scale*resolution,(x-lean*182)*resolution,(crest-182*scale)*resolution);
         ctx.fillRect(0,0,1.45,240);
       }
-      ctx.resetTransform();
+      ctx.setTransform(resolution,0,0,resolution,0,0);
       ctx.globalAlpha=1;
       // Flecks stay local to each shaft, brightening and fading with the light.
       for(let j=0;j<31;j++) {
@@ -383,7 +371,7 @@ const SeasonalAtmosphere = (() => {
     function renderGarland() {
       const w=wrap.clientWidth, h=wrap.clientHeight;
       if(!w || !h) return;
-      const dpr=Math.min(2,window.devicePixelRatio || 1);
+      const dpr=Math.min(_isPerfLite()?1:1.5,window.devicePixelRatio || 1);
       const layers=Array.from({length:3},(_,i)=>{
         const c=document.createElement("canvas");
         if(i) c.className="starlight";
@@ -515,6 +503,9 @@ const SeasonalAtmosphere = (() => {
       cap.className = "seasonal-snow-cap";
       cap.setAttribute("aria-hidden", "true");
       cap.appendChild(_getSnowCapTemplate(variantIdx).content.cloneNode(true));
+      if (idx < 2 && !card.closest(".settings-stack,.ai-hub-stage")) {
+        cap.dataset.ornament = idx ? "🎁" : "⛄";
+      }
       card.prepend(cap);
     });
   }
@@ -569,17 +560,6 @@ const SeasonalAtmosphere = (() => {
   }
 
   function _buildSprites(rgb) {
-    const soft = _makeSprite(24, (g, mid) => {
-      const grad = g.createRadialGradient(mid, mid, 0, mid, mid, mid);
-      grad.addColorStop(0, `rgba(${rgb}, 0.95)`);
-      grad.addColorStop(0.45, `rgba(${rgb}, 0.42)`);
-      grad.addColorStop(1, `rgba(${rgb}, 0)`);
-      g.fillStyle = grad;
-      g.beginPath();
-      g.arc(mid, mid, mid, 0, Math.PI * 2);
-      g.fill();
-    });
-
     const crystal = _makeSprite(28, (g, mid) => {
       g.translate(mid, mid);
       g.strokeStyle = `rgba(${rgb}, 0.92)`;
@@ -604,21 +584,20 @@ const SeasonalAtmosphere = (() => {
       g.fill();
     });
 
-    return { soft, crystal };
+    return { crystal };
   }
 
-  // Reuse the original soft snow and six-point crystals as tiny cached textures.
+  // Reuse the six-point crystals as tiny cached textures.
   function mountSnowLayers() {
     if (document.getElementById("seasonalStarfield")) return;
     const stars = document.createElement("div");
     stars.id = "seasonalStarfield";
     stars.setAttribute("aria-hidden", "true");
-    const count = Math.min(_isPerfLite() ? 24 : 34, Math.max(12, Math.round(innerWidth/42)));
+    const count = Math.min(_isPerfLite() ? 29 : 44, Math.max(16, Math.round(innerWidth/32)));
     for (let i=0; i<count; i++) {
       const flake = document.createElement("canvas");
-      const crystal = i%5 === 0;
-      const size = crystal ? 12+Math.random()*4 : 4+Math.random()*6;
-      const duration = 73 + Math.random()*72;
+      const size = 8 + Math.random()*11;
+      const duration = 57 + Math.random()*54;
       flake.width = flake.height = 28;
       flake.style.cssText = `width:${size}px;height:${size}px;left:${(i+Math.random())*100/count}%;opacity:${.36+Math.random()*.37};--fall:${duration}s;--offset:-${duration*((i*.618+.13)%1)}s;--wind:${Math.random()*42-21}px;--rest:${(i*.618+.13)%1*100}%`;
       stars.appendChild(flake);
@@ -629,7 +608,7 @@ const SeasonalAtmosphere = (() => {
       Array.from(stars.children).forEach((flake,i)=>{
         const ctx = flake.getContext("2d");
         ctx.clearRect(0,0,28,28);
-        ctx.drawImage(i%5 === 0 ? sprites.crystal : sprites.soft,0,0,28,28);
+        ctx.drawImage(sprites.crystal,0,0,28,28);
       });
     }
     tint();
@@ -653,108 +632,6 @@ const SeasonalAtmosphere = (() => {
     removeCardSnowCaps();
   }
 
-  /* --- 4. Maskot SVG'leri --- */
-  function getSnowmanSvg() {
-    return `
-      <svg class="snowglobe-svg" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-        <defs>
-          <radialGradient id="sgSky" cx="42%" cy="28%" r="72%">
-            <stop offset="0%" style="stop-color:var(--globe-top)" />
-            <stop offset="55%" style="stop-color:var(--globe-mid)" />
-            <stop offset="100%" style="stop-color:var(--globe-edge)" />
-          </radialGradient>
-          <linearGradient id="sgAurora" x1="12" y1="10" x2="60" y2="28" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#2DD4BF" stop-opacity="0.6" />
-            <stop offset="50%" stop-color="#8E84D8" stop-opacity="0.48" />
-            <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.54" />
-          </linearGradient>
-          <linearGradient id="sgBase" x1="18" y1="56" x2="54" y2="68" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#3B4058" />
-            <stop offset="50%" stop-color="#232638" />
-            <stop offset="100%" stop-color="#171926" />
-          </linearGradient>
-          <radialGradient id="sgGlass" cx="30%" cy="22%" r="70%">
-            <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34" />
-            <stop offset="38%" stop-color="#BAE6FD" stop-opacity="0.06" />
-            <stop offset="100%" stop-color="#0EA5E9" stop-opacity="0.16" />
-          </radialGradient>
-          <clipPath id="sgClip">
-            <circle cx="36" cy="33" r="26.5" />
-          </clipPath>
-        </defs>
-
-        <g clip-path="url(#sgClip)">
-          <circle cx="36" cy="33" r="27" fill="url(#sgSky)" fill-opacity=".83" />
-          <path d="M8 20 Q24 10 38 18 T65 14 L65 26 Q42 30 28 22 T8 28 Z" fill="url(#sgAurora)" />
-          <ellipse cx="36" cy="57" rx="30" ry="12" fill="#E6F2FC" />
-          <ellipse cx="36" cy="59" rx="28" ry="10" fill="#FFFFFF" />
-
-          <path d="M25 41 L17 36 M19 37.5 L16 33.5" stroke="#8B5E3C" stroke-width="1.8" stroke-linecap="round" />
-          <g class="snowman-arm-right">
-            <path d="M47 41 L55 34.5 M52.5 36.5 L55.5 31.5" stroke="#8B5E3C" stroke-width="1.8" stroke-linecap="round" />
-          </g>
-          <circle cx="36" cy="45.5" r="10.5" fill="#F8FBFF" stroke="#CBD5E1" stroke-width="1" />
-          <circle cx="36" cy="43" r="1.25" fill="#334155" />
-          <circle cx="36" cy="47.5" r="1.25" fill="#334155" />
-          <path d="M28.5 36.2 Q36 39.2 43.5 36.2" stroke="#E11D48" stroke-width="3.4" stroke-linecap="round" />
-          <path d="M39.5 37 L41.5 45" stroke="#FB7185" stroke-width="2.7" stroke-linecap="round" />
-          <circle cx="36" cy="29.5" r="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1" />
-          <circle cx="32" cy="31.5" r="1.4" fill="#FDA4AF" opacity="0.7" />
-          <circle cx="40" cy="31.5" r="1.4" fill="#FDA4AF" opacity="0.7" />
-          <circle cx="33.4" cy="28.3" r="1.15" fill="#1E293B" />
-          <circle cx="38.6" cy="28.3" r="1.15" fill="#1E293B" />
-          <path d="M33.4 33 Q36 35 38.6 33" stroke="#334155" stroke-width="1.1" stroke-linecap="round" fill="none" />
-          <path d="M36 30 L42 31.1 L36 31.9 Z" fill="#F97316" />
-          <g class="snowman-hat">
-            <rect x="27.5" y="21.2" width="17" height="2.4" rx="1.2" fill="#1E293B" />
-            <rect x="30.5" y="14.6" width="11" height="7.4" rx="2" fill="#1E293B" />
-            <rect x="30.5" y="19.3" width="11" height="1.8" fill="#8E84D8" />
-            <circle cx="39.8" cy="19.6" r="1.4" fill="#EF4444" />
-          </g>
-
-          <circle class="globe-flake gf-1" cx="20" cy="18" r="1.2" fill="#FFFFFF" />
-          <circle class="globe-flake gf-2" cx="48" cy="16" r="1.4" fill="#E0F2FE" />
-          <circle class="globe-flake gf-3" cx="27" cy="14" r="1" fill="#FFFFFF" />
-          <circle class="globe-flake gf-4" cx="53" cy="24" r="1.1" fill="#E0F2FE" />
-          <circle class="globe-flake gf-5" cx="16" cy="28" r="1.3" fill="#FFFFFF" />
-          <circle class="globe-flake gf-6" cx="42" cy="12" r="1" fill="#FFFFFF" />
-        </g>
-
-        <circle cx="36" cy="33" r="26.5" fill="url(#sgGlass)" stroke="var(--globe-edge)" stroke-width="1.4" />
-        <path d="M18 22 A21 21 0 0 1 32 10.5" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" opacity="0.52" />
-        <path d="M21 56.5 Q36 59.5 51 56.5 L54 64.5 Q36 68 18 64.5 Z" fill="url(#sgBase)" stroke="rgba(179,170,238,0.42)" stroke-width="1" />
-        <path d="M23.5 58.6 Q36 61 48.5 58.6" stroke="#FDE68A" stroke-width="1.1" stroke-linecap="round" opacity="0.65" />
-      </svg>
-    `;
-  }
-
-  function getAuroraStarSvg() {
-    return `
-      <svg class="aurora-star-svg" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-        <defs>
-          <linearGradient id="auroraStarGrad" x1="12" y1="8" x2="54" y2="56" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#38BDF8" />
-            <stop offset="50%" stop-color="#8E84D8" />
-            <stop offset="100%" stop-color="#C084FC" />
-          </linearGradient>
-        </defs>
-        <g class="aurora-star-ring">
-          <circle cx="32" cy="32" r="24" stroke="url(#auroraStarGrad)" stroke-width="1.3" stroke-dasharray="4 7" opacity="0.55" />
-          <circle cx="53" cy="20" r="2.2" fill="#67E8F9" />
-          <circle cx="12" cy="44" r="1.8" fill="#C084FC" />
-        </g>
-        <g class="aurora-star-core">
-          <path
-            d="M32 10 L36.8 26.2 L53 31 L36.8 35.8 L32 52 L27.2 35.8 L11 31 L27.2 26.2 Z"
-            fill="url(#auroraStarGrad)"
-          />
-          <circle cx="32" cy="31" r="4.2" fill="#FFFFFF" opacity="0.88" />
-        </g>
-      </svg>
-    `;
-  }
-
-  /* --- 5. Etkileşimli Maskot & Aurora AI Sohbet Penceresi --- */
   function applySeasonState(active) {
     mountAuroraGlow();
     _isActive = Boolean(active);
@@ -768,7 +645,6 @@ const SeasonalAtmosphere = (() => {
       document.body.classList.remove("season-newyear");
       unmountSeasonVisuals();
     }
-    if (typeof AuroraChatWidget !== 'undefined') AuroraChatWidget.mount(_isActive);
 
   }
 
@@ -792,7 +668,7 @@ const SeasonalAtmosphere = (() => {
     setInterval(sync, 60000);
   }
 
-  return { init, isNewYearSeason, decorateCardsWithSnow, getSnowmanSvg, getAuroraStarSvg, get ChatWidget() { return window.AuroraChatWidget; } };
+  return { init, isNewYearSeason, decorateCardsWithSnow };
 })();
 
 document.addEventListener("DOMContentLoaded", () => {

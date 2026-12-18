@@ -398,3 +398,7 @@ html:root:root:not([data-theme=dark]) body .sidebar-footer .nav-item[data-view=s
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
  html:root:root:root body .sidebar,html:root:root body #cmdDialog{background:var(--surface)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 }
+
+#northPortrait .portrait-preview .north-avatar{display:inline-grid;place-items:center;vertical-align:middle;margin-inline:8px;width:42px;height:42px;object-fit:cover;border-radius:50%;font-size:26px;background:var(--accent-soft)}
+.portrait-list svg{display:block}
+@media(min-width:769px){.day-rail:empty{display:none}}

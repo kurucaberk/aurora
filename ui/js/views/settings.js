@@ -6,12 +6,18 @@ const SettingsView = {
     const card = document.createElement("section");
     card.id = "northPortrait";
     card.className = "settings-card";
-    card.innerHTML = '<h3>Profil resmi</h3><div class="portrait-list"></div><label>Fotoğraf seç <input type="file" accept="image/jpeg,image/png,image/webp"></label><small role="status">Yalnızca bu cihazda saklanır.</small>';
+    card.innerHTML = '<h3>Profil resmi <span class="portrait-preview" aria-hidden="true"></span></h3><div class="portrait-list"></div><label>Fotoğraf seç <input type="file" accept="image/jpeg,image/png,image/webp"></label><small role="status">Yalnızca bu cihazda saklanır.</small>';
     stack.prepend(card);
-    const choices = [["☃️","Kardan adam"],["🦌","Ren geyiği"],["🐺","Kurt"],["🦊","Kutup tilkisi"],["🐻‍❄️","Kutup ayısı"],["","Harflerim"]];
+    const choices = [["☃️","Kardan adam"],["igloo","İglo"],["🦌","Ren geyiği"],["🐺","Kurt"],["🦊","Kutup tilkisi"],["🐻‍❄️","Kutup ayısı"],["","Harflerim"]];
     const key = "aurora.portrait.v1";
     const msg = card.querySelector("small");
+    const preview = card.querySelector(".portrait-preview");
+    const drawIcon = (el, icon) => {
+      if(icon !== "igloo") {el.textContent = icon; return;}
+      el.innerHTML = '<svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><path fill="#e1f6ff" stroke="#6093b2" d="M2 24a14 14 0 0 1 28 0Z"/><path fill="none" stroke="#78aac7" d="M4 18h24M8 13h16M16 10v3M11 13v5m10-5v5M7 18v6"/><path fill="#295977" stroke="#91c8df" stroke-width="2" d="M14 25v-4a5 5 0 0 1 10 0v4Z"/></svg>';
+    };
     const paint = value => {
+      preview.replaceChildren();
       profile.querySelector(".north-avatar")?.remove();
       const photo = /^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(value);
       if (!photo && !choices.some(([icon])=>icon===value)) value="";
@@ -21,7 +27,8 @@ const SettingsView = {
         badge.className = "north-avatar";
         badge.setAttribute("aria-hidden","true");
         if (photo) badge.src = value;
-        else badge.textContent = value;
+        else drawIcon(badge,value);
+        preview.append(badge.cloneNode(true));
         profile.append(badge);
       }
       for(const b of card.querySelectorAll("button")) b.setAttribute("aria-pressed",String(b.dataset.icon===value));
@@ -35,7 +42,7 @@ const SettingsView = {
     for(const [icon,name] of choices) {
       const b=document.createElement("button");
       b.type="button"; b.title=name; b.setAttribute("aria-label",name);
-      b.dataset.icon=icon; b.textContent=icon||name;
+      b.dataset.icon=icon; drawIcon(b,icon||name);
       b.onclick=()=>save(icon);
       card.querySelector(".portrait-list").append(b);
     }

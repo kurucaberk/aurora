@@ -359,13 +359,11 @@ html:root:root body #seasonalAuroraTopGlow {
  -webkit-mask-image:linear-gradient(#000 23%,#000b 62%,transparent 100%);mask-image:linear-gradient(#000 23%,#000b 62%,transparent 100%)
 }
 html:root:root body #seasonalStarfield{inset:0!important;height:100%!important}
-body.season-newyear .seasonal-snow-cap[data-ornament]::after{content:attr(data-ornament);position:absolute;right:8%;top:-13px;font-size:21px;line-height:1;pointer-events:none}
-@media(min-width:1000px){
- body.season-newyear #seasonalGarland::after,body.season-newyear #seasonalGarland::before{
- content:"✧";position:absolute;left:21%;top:51%;color:#f5c67a;padding-top:19px;background:linear-gradient(#d0ac68,#d0ac68) center top/1px 22px no-repeat;font-size:20px;pointer-events:none
- }
- body.season-newyear #seasonalGarland::after{left:74%;padding-top:9px;font-size:15px}
+body.season-newyear .seasonal-snow-cap[data-ornament]::after{
+ content:"";position:absolute;right:8%;bottom:1px;width:40px;height:24px;pointer-events:none;background:url(../winter.svg) left center / 200% 100% no-repeat
 }
+body.season-newyear .seasonal-snow-cap[data-ornament=gifts]::after{background-position:right center}
+@media(max-width:768px){body.season-newyear .seasonal-snow-cap[data-ornament]::after{width:30px;height:18px}}
 @media(prefers-reduced-motion:reduce){html body :is(#seasonalStarfield,#seasonalAuroraTopGlow) canvas{animation:none!important}}
 /* Polar morning. The scene is independent of the holiday calendar. */
 html:root:not([data-theme=dark]){
@@ -385,7 +383,6 @@ html:root:root:not([data-theme=dark]) body :is(.view-title,.greeting-title,.view
 html:root:root:not([data-theme=dark]) body :is(.calendar-board,.day-detail-panel,.settings-card,.summary-card,.ai-hub-shell,.note-editor-card,.note-card,.holiday-card){
  background:#f8fcfff2!important;border-color:#c9dfe9!important;box-shadow:var(--shadow-sm)!important
 }
-html:root:not([data-theme=dark]) body .cal-day-cell:not(.is-selected):not(.is-today):not(:hover){background:#eef7fc;border-color:#d5e6ef}
 html:root:root:not([data-theme=dark]) body .sidebar{background:#edf9fff5!important;border-color:#ffffffa6}
 html:root:root:not([data-theme=dark]) body .sidebar :is(.nav-item,#cmdPaletteBtn,.nav-label){color:#17394a!important}
 html:root:root:not([data-theme=dark]) body .sidebar :is(.nav-item.is-active,.nav-item:hover,#northAdd){background:#9df4df!important;color:#062e31!important}
@@ -402,3 +399,59 @@ html:root:root:not([data-theme=dark]) body .sidebar-footer .nav-item[data-view=s
 #northPortrait .portrait-preview .north-avatar{display:inline-grid;place-items:center;vertical-align:middle;margin-inline:8px;width:42px;height:42px;object-fit:cover;border-radius:50%;font-size:26px;background:var(--accent-soft)}
 .portrait-list svg{display:block}
 @media(min-width:769px){.day-rail:empty{display:none}}
+
+/* Shared calendar surfaces and selected-date language */
+#view-calendar{--ice:color-mix(in srgb,var(--accent) 9%,var(--surface));--rule:color-mix(in srgb,var(--border) 65%,transparent);--ink:var(--text)}
+html body #view-calendar .calendar-controls{border-radius:16px;background:var(--surface);box-shadow:var(--shadow-sm);border-color:var(--rule);font-variant-numeric:tabular-nums}
+#view-calendar #calModeSwitcher{border-radius:12px;background:var(--bg);gap:2px}
+#view-calendar #calModeSwitcher .cal-mode-btn{border-radius:10px;min-height:34px;line-height:1.2}
+#view-calendar #calTodayBtn{border:0;background:var(--ice);color:var(--accent);border-radius:11px;font-weight:700}
+html body #view-calendar :is(.calendar-board,.day-detail-panel,#calTimelinePane){border:1px solid var(--rule);border-radius:22px;background:var(--surface);box-shadow:var(--shadow-sm)}
+#view-calendar .calendar-weekdays{color:var(--muted);font-weight:650;font-size:12px;letter-spacing:.025em}
+#view-calendar .calendar-grid{grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+html body #view-calendar #calendarGrid .cal-day-cell{
+ aspect-ratio:1;min-width:0;min-height:0;position:relative;isolation:isolate;
+ background:color-mix(in srgb,var(--bg) 50%,var(--surface))!important;color:var(--ink);border:1px solid transparent!important;
+ border-radius:14px;box-shadow:none!important;font-variant-numeric:tabular-nums
+}
+html body #view-calendar #calendarGrid .is-outside{background:transparent!important;opacity:.48}
+html body #view-calendar #calendarGrid .cal-day-cell:is(:hover,.is-selected){background:var(--ice)!important;border-color:var(--accent)!important}
+html body #view-calendar #calendarGrid .cal-day-cell.is-selected{box-shadow:inset 0 0 0 1px var(--accent)!important;opacity:1}
+#calendarGrid .cal-day-top{display:flex;align-items:center;justify-content:space-between}
+#calendarGrid .day-progress{color:var(--muted);font:600 10px/1 system-ui}
+#calendarGrid .cal-day-num{font:700 14px/1.35 system-ui;letter-spacing:-.03em}
+#calendarGrid .cal-today-dot{display:none}
+#calendarGrid .is-today .cal-day-num{display:grid;place-items:center;border-radius:50%;background:var(--accent);color:var(--on-accent);width:1.55em;height:1.55em}
+#calendarGrid .cal-day-items .cal-pill{border:0;border-inline-start:2px solid currentColor;border-radius:2px 6px 6px 2px;padding-inline:4px;font-size:11px;box-shadow:none}
+#calendarGrid .cal-pill-event{background:var(--accent-soft);color:var(--accent)}
+#calendarGrid .cal-pill-note{background:var(--secondary-soft);color:var(--secondary)}
+#view-calendar #northWeek{gap:clamp(4px,1vw,14px)}
+#view-calendar #northWeek button{position:relative;align-items:center;gap:6px;min-width:0;padding:13px 0;background:var(--surface);color:var(--text);border:1px solid var(--rule);box-shadow:var(--shadow-sm);border-radius:17px}
+#view-calendar #northWeek button[aria-pressed=true]{background:var(--accent);color:var(--on-accent)}
+#view-calendar #northWeek button[aria-pressed=true] i{background:currentColor}
+#northWeek .week-count{font-size:11px;font-weight:550}
+#view-calendar #northAgenda h3{font-size:17px;color:var(--text)}
+#view-calendar #northAgenda button{border:0;border-radius:15px;background:var(--bg);margin-block:6px;gap:12px}
+#view-calendar #northAgenda button:is(:hover,[aria-pressed=true]){background:var(--ice);box-shadow:inset 3px 0 var(--accent)}
+#northAgenda time{font-variant-numeric:tabular-nums;border-color:var(--accent)}
+#calTimelinePane .cal-tl-header{background:transparent;border:0;padding:6px 0 10px;align-items:center;gap:10px;flex-wrap:wrap}
+#calTimelinePane .cal-tl-date-title{color:var(--text);font-size:17px;letter-spacing:-.035em}
+#calTimelinePane .cal-tl-summary{background:var(--ice);color:var(--accent);padding:6px 10px;border-radius:12px;white-space:normal}
+#calTimelinePane .cal-tl-scroll{background:var(--surface);border-radius:15px;border:1px solid var(--rule)}
+#calTimelinePane .cal-tl-hour-row{color:var(--muted);font-variant-numeric:tabular-nums;background:var(--bg)}
+#calTimelinePane .cal-tl-gridline{border-color:var(--rule)}
+#calTimelinePane .cal-tl-block{--stripe:var(--accent);background:color-mix(in srgb,var(--stripe) 11%,var(--surface));border:1px solid var(--rule);border-inline-start:4px solid var(--stripe);border-radius:10px;box-shadow:none;color:var(--text)}
+#calTimelinePane .cal-tl-block.is-note{--stripe:var(--secondary)}
+#calTimelinePane .cal-tl-block:is(.is-conflict,.is-duplicate,.prio-border-3){--stripe:var(--danger)}
+#calTimelinePane .cal-tl-block-time{color:var(--stripe);font-variant-numeric:tabular-nums}
+#calTimelinePane .cal-tl-block-title{color:var(--text);font-weight:650}
+.day-rail[hidden]{display:none!important}
+html body .aurora-ambient-bar.is-loading .aurora-ambient-left{opacity:1;animation:none}
+html body .aurora-ambient-text{line-height:1.45;text-wrap:pretty}
+@media(max-width:900px),(max-height:740px){#calendarGrid .day-progress,#northWeek .week-count{display:none}}
+@media(max-width:768px){
+ html body #view-calendar #calendarGrid .cal-day-cell,#view-calendar #northWeek button{border-radius:11px}
+ #calendarGrid .cal-day-top{justify-content:center}
+ #calTimelinePane .day-pin{width:100%;padding:10px;background:var(--ice);border-radius:12px;border:0}
+ #calTimelinePane .cal-tl-date-title{font-size:15px}
+}

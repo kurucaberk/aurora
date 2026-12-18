@@ -779,6 +779,7 @@ Object.assign(CalendarView, {
       ? `<div class="cal-tl-allday-strip"><span class="cal-tl-allday-lbl">Gün Notu</span><div class="cal-tl-allday-chips">${topChips.join("")}</div>${quickStripActionHtml}</div>`
       : "";
 
+    const keepExpanded = sameDate && !!pane.querySelector(".day-overview.expanded");
     pane.innerHTML = `
       <div class="cal-tl-header">
         <strong class="cal-tl-date-title">${escapeHtml(DateUtils.formatLongTurkish(this.selectedDate))}</strong>
@@ -1131,6 +1132,7 @@ Object.assign(CalendarView, {
         expand.setAttribute("aria-expanded", String(open));
         expand.textContent = open ? "Saatleri gizle" : "Saatleri göster";
       };
+      toggle(keepExpanded);
       expand.onclick = () => toggle(!overview.classList.contains("expanded"));
       const groups = new Map();
       for (const b of blocks) {
@@ -1152,7 +1154,7 @@ Object.assign(CalendarView, {
         };
         rail.appendChild(marker);
       }
-      if (!groups.size) rail.textContent = "Saatli plan yok";
+      if (!groups.size) rail.hidden = true;
     }
     if (scrollEl) {
       if (sameDate && this._timelineScrollTop !== null) {

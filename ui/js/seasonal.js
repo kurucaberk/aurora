@@ -199,7 +199,7 @@ const SeasonalAtmosphere = (() => {
     const BAUBLE_PALETTES = {
       orbRuby: ["#FB7185", "#BE123C", "#7F1028", "#3F0714"],
       orbGold: ["#FEF3C7", "#D9A441", "#8C5E1A", "#4A300B"],
-      orbAurora: ["#EDE9FE", "#9A8FE3", "#5B4FA8", "#2D255E"],
+      orbAurora: ["#def9eb", "#438589", "#13454b", "#062428"],
     };
 
     function drawBauble(ctx, cx, cy, r, paletteKey) {
@@ -256,93 +256,6 @@ const SeasonalAtmosphere = (() => {
       ctx.restore();
     }
 
-    function drawVelvetBow(ctx, cx, cy, tiltDeg, scale = 1) {
-      ctx.save();
-      ctx.translate(cx, cy);
-      if (scale !== 1) ctx.scale(scale, scale);
-      ctx.rotate((tiltDeg * Math.PI) / 180);
-
-      // Gölge
-      ctx.fillStyle = "rgba(8,10,18,0.34)";
-      ctx.beginPath();
-      ctx.ellipse(0, 2.5, 12, 6.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      const tailGrad = ctx.createLinearGradient(0, 1, 0, 17);
-      tailGrad.addColorStop(0, "#AE7225");
-      tailGrad.addColorStop(0.55, "#F2CE79");
-      tailGrad.addColorStop(1, "#784512");
-      ctx.fillStyle = tailGrad;
-
-      ctx.beginPath();
-      ctx.moveTo(-2.2, 1.2);
-      ctx.bezierCurveTo(-4.2, 7.5, -7.8, 12.2, -9.4, 16.4);
-      ctx.lineTo(-5.2, 14.4);
-      ctx.lineTo(-2.4, 17);
-      ctx.bezierCurveTo(-1.4, 12.2, -0.5, 7, 0.2, 1.8);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.moveTo(2.2, 1.2);
-      ctx.bezierCurveTo(4.8, 7.2, 8.2, 11.4, 10.6, 15.2);
-      ctx.lineTo(6.4, 13.8);
-      ctx.lineTo(4.2, 16.4);
-      ctx.bezierCurveTo(2.6, 11.8, 1.2, 6.8, -0.2, 1.8);
-      ctx.closePath();
-      ctx.fill();
-
-      const bowGrad = ctx.createLinearGradient(-15, -7, 15, 6);
-      bowGrad.addColorStop(0, "#FFE9A4");
-      bowGrad.addColorStop(0.5, "#D6A249");
-      bowGrad.addColorStop(1, "#865118");
-      ctx.fillStyle = bowGrad;
-
-      ctx.beginPath();
-      ctx.moveTo(-1.5, 0);
-      ctx.bezierCurveTo(-7.5, -7.2, -15.4, -5.8, -14.8, 0.4);
-      ctx.bezierCurveTo(-14.2, 5.4, -7, 5, -1.5, 1.2);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.moveTo(1.5, 0);
-      ctx.bezierCurveTo(7.5, -7.2, 15.4, -5.8, 14.8, 0.4);
-      ctx.bezierCurveTo(14.2, 5.4, 7, 5, 1.5, 1.2);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = "rgba(84,41,4,0.42)";
-      ctx.beginPath();
-      ctx.moveTo(-2.2, 0.4);
-      ctx.bezierCurveTo(-6.5, -2.2, -10.8, -1.6, -11.4, 0.8);
-      ctx.bezierCurveTo(-9.2, 1.6, -5.5, 1.8, -2.2, 0.8);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.moveTo(2.2, 0.4);
-      ctx.bezierCurveTo(6.5, -2.2, 10.8, -1.6, 11.4, 0.8);
-      ctx.bezierCurveTo(9.2, 1.6, 5.5, 1.8, 2.2, 0.8);
-      ctx.closePath();
-      ctx.fill();
-
-      const knotGrad = ctx.createLinearGradient(-3, -3, 3, 3);
-      knotGrad.addColorStop(0, "#FFF2BD");
-      knotGrad.addColorStop(1, "#A1651E");
-      ctx.fillStyle = knotGrad;
-      ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(-3.1, -2.8, 6.2, 5.6, 2.2) : ctx.rect(-3.1, -2.8, 6.2, 5.6);
-      ctx.fill();
-
-      ctx.fillStyle = "rgba(255,246,198,0.34)";
-      ctx.beginPath();
-      ctx.ellipse(-0.8, -1, 1.6, 0.9, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.restore();
-    }
-
     function drawStaticLed(ctx, lx, ly, haloR, coreR, isCool) {
       const grad = ctx.createRadialGradient(lx, ly, 0, lx, ly, haloR);
       if (isCool) {
@@ -389,24 +302,11 @@ const SeasonalAtmosphere = (() => {
       const line=(x,y,x2,y2,width,color)=>{
         ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke();
       };
-      function leaf(x,y,angle,len,gold) {
-        ctx.save();ctx.translate(x,y);ctx.rotate(angle);
-        const half=.19*len;
-        const paint=ctx.createLinearGradient(0,-half,0,half);
-        paint.addColorStop(0,gold?"#f9dc89":"#68a782");
-        paint.addColorStop(.5,gold?"#b38743":"#247059");
-        paint.addColorStop(1,gold?"#71552c":"#0b3c32");
-        ctx.fillStyle=paint;ctx.beginPath();ctx.moveTo(0,0);
-        ctx.bezierCurveTo(len*.32,-half*1.5,len*.7,-half,len,0);
-        ctx.bezierCurveTo(len*.64,half*1.45,len*.23,half,0,0);
-        ctx.fill();line(0,0,len*.84,0,.55,gold?"#fff3b3":"#b3cca786");
-        ctx.restore();
-      }
       function sprig(x,y,theta,len) {
         ctx.save();ctx.translate(x,y);ctx.rotate(theta);
         line(0,0,len,0,.9,"#4e6641");
         for(const side of [-1,1]){
-          ctx.strokeStyle=rnd()>.4?"#368161":"#195545";
+          ctx.strokeStyle=x>w*.54?(rnd()>.4?"#abcad7":"#577d90"):(rnd()>.4?"#368161":"#195545");
           ctx.lineWidth=.78;ctx.beginPath();
           for(let j=0;j<13;j++){
             const u=j/14, l=(.22+rnd()*.26)*len;
@@ -431,23 +331,22 @@ const SeasonalAtmosphere = (() => {
         if(rnd()<d+.17) sprig(x,y,angle,8+d*10+rnd()*5);
         if(rnd()<.8) {
           const a=dir+(rnd()>.48?1:-1)*(.34+rnd()*.65);
-          leaf(x,y,a,6+d*8+rnd()*5,rnd()<.12);
-          if(d>.6) leaf(x+1,y,dir-.56,7+rnd()*7,false);
+          sprig(x,y,a,6+d*7+rnd()*4);
         }
         if(rnd()<.115*d+.03) {
           for(let j=0;j<3;j++) {
             const bx=x+Math.cos(2.1*j)*2.6, by=y+Math.sin(2.1*j)*2.5;
-            ctx.fillStyle=["#911736","#cd3246","#b01432"][j];
+            ctx.fillStyle=t>.54?["#6d8eaa","#aec9df","#4b6983"][j]:["#946038","#bc8957","#80512c"][j];
             ctx.beginPath();ctx.arc(bx,by,2.4,0,2*Math.PI);ctx.fill();
-            ctx.fillStyle="#ffad92";ctx.fillRect(bx-1,by-1,.98,.98);
+            ctx.fillStyle="#fff4db";ctx.fillRect(bx-1,by-1,.98,.98);
           }
         }
         x+=(3+rnd()*5)/(.52+d);
       }
       function star(x,y,r) {
         ctx.beginPath();
-        for(let i=0;i<10;i++){
-          const a=i*Math.PI/5-1.57,l=i%2?r*.45:r;
+        for(let i=0;i<16;i++){
+          const a=i*Math.PI/8-1.57,l=i%2?r*.45:r;
           ctx.lineTo(x+l*Math.cos(a),y+l*Math.sin(a));
         }
         ctx.closePath();ctx.fillStyle="#ffe9a0";ctx.fill();ctx.strokeStyle="#ab793c";ctx.lineWidth=.65;ctx.stroke();
@@ -459,11 +358,19 @@ const SeasonalAtmosphere = (() => {
         const x=w*t,y=curve(t),r=3.5+rnd()*3.8;
         const end=Math.min(53,y+6+rnd()*9);
         line(x,y,x,end,.7,"#f9cf7e");
-        if(i%3===2)star(x,end,5.3);
-        else drawBauble(ctx,x,end,r,["orbRuby","orbGold","orbAurora","orbRuby"][i%4]);
+        if(i%2===0) {
+          star(x,end,7);
+          drawStaticLed(layers[1+i%4/2],x,end,13,1.3,false);
+        } else {
+          drawBauble(ctx,x,end,6.6,"orbAurora");
+          for(let j=0;j<3;j++) {
+            const y0=end-3+j*2;
+            line(x,y0,x-1.6-j*.7,y0+2,.6,"#f7cf83");
+            line(x,y0,x+1.6+j*.7,y0+2,.6,"#f7cf83");
+          }
+          drawStaticLed(layers[2],x-2,end-3,6,.7,false);
+        }
       });
-      drawVelvetBow(ctx,w*.939,curve(.939)-1,9,.91);
-      if(!mobile) drawVelvetBow(ctx,w*.062,curve(.062)-2,-14,.78);
       for(let x=5;x<w;x+=9+27*rnd()){
         const y=curve(x/w)+6*Math.sin(.024*x+4.8),size=3+4*rnd();
         drawStaticLed(ctx,x,y,size*.7,.95,false);
@@ -504,7 +411,7 @@ const SeasonalAtmosphere = (() => {
       cap.setAttribute("aria-hidden", "true");
       cap.appendChild(_getSnowCapTemplate(variantIdx).content.cloneNode(true));
       if (idx < 2 && !card.closest(".settings-stack,.ai-hub-stage")) {
-        cap.dataset.ornament = idx ? "🎁" : "⛄";
+        cap.dataset.ornament = idx ? "gifts" : "fox";
       }
       card.prepend(cap);
     });

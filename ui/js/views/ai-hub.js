@@ -500,6 +500,7 @@ const AmbientAiManager = {
 
   clearAll() {
     clearTimeout(this._retryTimer);
+    this.mode = "off";
     this.insights = {};
     document.querySelectorAll(".aurora-ambient-bar").forEach((el) => el.remove());
   },
@@ -511,7 +512,7 @@ const AmbientAiManager = {
     document.querySelectorAll(".aurora-ambient-bar").forEach((el) => el.classList.add("is-loading"));
     try {
       const d = await AuroraApi.ai.getAmbient(force);
-      if (d && d.disabled) {
+      if (!AiProfileManager.ambientEnabled || (d && d.disabled)) {
         this.mode = "off";
         this.clearAll();
         return;
@@ -538,6 +539,7 @@ const AmbientAiManager = {
   },
 
   _mountBar(viewId, tabKey, opts = {}) {
+    if (this.mode === "off" || !AiProfileManager.ambientEnabled) return;
     const viewEl = $(viewId);
     if (!viewEl) return;
     const container = viewEl.querySelector(".view-container") || viewEl;
@@ -583,24 +585,38 @@ const AmbientAiManager = {
       else container.prepend(bar);
     }
 
-    if (bar.dataset.lastRenderSig === nextSig) return;
-    const prevBodyHtml = bar.dataset.lastBodyHtml || "";
-    bar.dataset.lastRenderSig = nextSig;
-    bar.dataset.lastBodyHtml = bodyHtml;
-
-    bar.classList.toggle("is-ai", isAi);
-    const pillLblEl = bar.querySelector(".aurora-ambient-pill-label");
-    if (pillLblEl && pillLblEl.textContent !== pillLabel) {
-      pillLblEl.textContent = pillLabel;
+    const left = bar.querySelector(".aurora-ambient-left");
+    const sig = nextSig.replace(/(id="calLiveInsightClock">)\d\d:\d\d/, "$1");
+    if (bar._pendingSig === sig) return;
+    clearTimeout(bar._summaryTimer);
+    bar._pendingSig = sig;
+    bar._fade?.cancel();
+    if (bar.dataset.lastRenderSig === sig) return;
+    const commit = () => {
+      if (!bar.isConnected || bar._pendingSig !== sig) return;
+      bar.dataset.lastRenderSig = sig;
+      bar.classList.toggle("is-ai",isAi);
+      left.querySelector(".aurora-ambient-pill-label").textContent = pillLabel;
+      left.querySelector(".aurora-ambient-text").innerHTML = bodyHtml;
+    };
+    if (isNew || !left.animate || !viewEl.classList.contains("is-active") ||
+        matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      commit();
+      return;
     }
-
-    const textEl = bar.querySelector(".aurora-ambient-text");
-    if (textEl) {
-      textEl.innerHTML = bodyHtml;
-      if (!isNew && prevBodyHtml && prevBodyHtml !== bodyHtml && !PerfManager.isLite) {
-        textEl.animate?.([{opacity:.4,transform:"translateY(3px)"},{opacity:1,transform:"none"}], {duration:140});
-      }
-    }
+    // Local and server schedules often arrive in the same frame. Only show the latest one.
+    bar._summaryTimer = setTimeout(() => {
+      if (!bar.isConnected) return;
+      const fade = left.animate([{opacity:1},{opacity:0}],{duration:125,fill:"forwards"});
+      bar._fade = fade;
+      fade.onfinish = () => {
+        if (bar._fade !== fade || bar._pendingSig !== sig) return;
+        commit();
+        fade.cancel();
+        bar._fade = left.animate([{opacity:0,transform:"translateY(3px)"},{opacity:1,transform:"none"}],
+          {duration:245,easing:"ease-out"});
+      };
+    },105);
   },
 
   renderCalendarBar() {

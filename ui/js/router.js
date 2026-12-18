@@ -286,15 +286,16 @@ const Router = {
     }
 
     if (this.currentView === "aurora-ai" && AuroraAiHub.settingsOpen) AuroraAiHub.closeSettingsDrawer();
-    const mainEl = document.querySelector(".main-content");
-    if (!isInitial) {
-      if (mainEl) mainEl.scrollTop = 0;
-      window.scrollTo({top:0,behavior:"instant"});
-    }
+
     this.currentView = view;
     document.documentElement.classList.toggle("is-aurora-ai-view", view === "aurora-ai");
-    window.dispatchEvent(new Event("aurora:viewchange"));
     panels.forEach((p) => p.classList.toggle("is-active", p === panel));
+    if (!isInitial) {
+      this._main ||= document.querySelector(".main-content");
+      this._main?.scrollTo({top:0,behavior:"instant"});
+      if (!document.documentElement.classList.contains("desktop-app")) window.scrollTo({top:0,behavior:"instant"});
+    }
+    window.dispatchEvent(new Event("aurora:viewchange"));
     navButtons.forEach((b) => {
       const active = b.dataset.view === view;
       b.classList.toggle("is-active", active);
@@ -304,7 +305,8 @@ const Router = {
     sessionStorage.setItem("activeView", view);
     try { localStorage.setItem("auroraLastView", view); } catch (_) {}
     if (!isInitial) {
-      DataStore.saveLastView(view);
+      clearTimeout(this._saveTimer);
+      this._saveTimer = setTimeout(()=>DataStore.saveLastView(view),240);
     }
     if (updateHash && window.location.hash !== `#${view}`) {
       window.location.hash = view;

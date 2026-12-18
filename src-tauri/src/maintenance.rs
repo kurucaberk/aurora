@@ -105,6 +105,16 @@ pub async fn desktop_uninstall(app: tauri::AppHandle) -> Result<bool, String> {
         if meta.is_symlink() || cfg!(debug_assertions) {
             return Err("Bağlantılar ve geliştirme kopyaları kaldırılamaz.".to_string());
         }
+        #[cfg(windows)]
+        if let Some(dir) = exe.parent() {
+            if dir.join("vault.path").is_file() {
+                let root = std::env::var_os("SystemRoot").ok_or("Windows klasörü bulunamadı.")?;
+                std::process::Command::new(PathBuf::from(root).join("explorer.exe"))
+                    .arg("ms-settings:appsfeatures").spawn().map_err(|e| e.to_string())?;
+                app.exit(0);
+                return Ok(true);
+            }
+        }
         let question = format!("{}\n\nAurora kapanacak ve bu kopya çöp kutusuna taşınacak. Bu kopyanın otomatik başlatma kaydı kaldırılacak. Planlar, notlar, yedekler ve kayıtlı API anahtarları korunacak.", path.display());
         if !app.dialog().message(question).title("Aurora kaldırılsın mı?")
             .buttons(MessageDialogButtons::OkCancelCustom("Kaldır".into(),"Vazgeç".into())).blocking_show() {

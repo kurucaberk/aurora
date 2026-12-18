@@ -523,12 +523,22 @@ html:root.perf-lite{--glass-blur:blur(8px) saturate(125%)}
  #winterPendants::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 13% 9% at 20% 45%,#fff9,transparent),radial-gradient(ellipse 18% 11% at 48% 59%,#fff9,transparent);animation:lantern 4.8s ease-in-out infinite alternate}
 }
 
-html body #northPortrait .portrait-list button[data-icon]:not([data-icon=""]){padding:3px;border-radius:50%;width:64px;height:64px}
 html body #northPortrait .portrait-list button[aria-pressed=true]{box-shadow:0 0 0 2px var(--accent)}
 html body #northPortrait .north-avatar,html body .sidebar-footer .north-avatar{
  display:block;background-image:url(../portraits.webp)!important;background-size:300% 200%!important;background-repeat:no-repeat;border-radius:50%
 }
-#northPortrait .portrait-list .north-avatar{width:100%;height:100%}
+#northPortrait .portrait-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,104px),1fr));gap:12px}
+html body #northPortrait .portrait-list button[data-icon]{
+ position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:9px;
+ min-height:112px;height:auto;width:100%;padding:12px 4px;border:1px solid var(--border);border-radius:19px;
+ background:linear-gradient(145deg,rgba(var(--glass-rim),.16),transparent),var(--bg);color:var(--text);font:650 13px/1.35 system-ui
+}
+#northPortrait .portrait-list .north-avatar{width:62px;height:62px;box-shadow:0 3px 9px #03172822}
+html body #northPortrait .portrait-list button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent)}
+#northPortrait .portrait-list button[aria-pressed=true]::after{content:"✓";position:absolute;right:5px;top:5px;background:var(--accent);color:var(--on-accent);border-radius:50%;width:22px;line-height:22px}
+html body #northPortrait .portrait-list button:focus-visible{outline:3px solid var(--accent)!important;outline-offset:4px}
+#northPortrait .portrait-list button:hover{border-color:var(--accent)}
+@media(prefers-reduced-motion:no-preference){#northPortrait button:hover .north-avatar{transform:translateY(-2px)}#northPortrait .north-avatar{transition:transform .16s ease-out}}
 .day-scale{position:relative;height:18px;margin:0 5px;font:600 11px/1.4 system-ui;font-variant-numeric:tabular-nums;color:var(--muted)}
 .day-scale span{position:absolute;transform:translateX(-50%)}
 .day-scale span:first-child{transform:none}
@@ -544,3 +554,29 @@ html:root body #aiHubPrefsBackdrop .ai-hub-prefs-drawer{
 html:root body #aiHubPrefsBody,html:root body #aiHubPrefsBody .ai-profile-stack,html:root body #aiHubPrefsBackdrop .ai-hub-prefs-head,html:root body .ai-hub-main{background:transparent!important}
 html:root body #aiHubPrefsBody .settings-card{--glass-fill:rgba(var(--glass-base),.48)}
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){html:root body #aiHubPrefsBody .settings-card{--glass-fill:var(--surface)}}
+
+/* Desktop: one continuous sky under the two fixed chrome surfaces. */
+html.desktop-app:root body #seasonalAuroraTopGlow{
+ top:0!important;height:clamp(440px,78vh,950px);
+ background-size:cover,cover!important;
+ background-position:center,center 43%!important;
+}
+html.desktop-app:root:root:root body .sidebar,
+html.desktop-app:root:root:root body .aurora-titlebar{
+ background:linear-gradient(115deg,rgba(var(--glass-rim),.09),transparent 65%),rgba(var(--glass-base),.43)!important;
+ border-color:var(--glass-edge)!important;color:var(--text);
+ -webkit-backdrop-filter:blur(13px) saturate(135%)!important;
+ backdrop-filter:blur(13px) saturate(135%)!important
+}
+html.desktop-app:root{--glass-opacity:.56;--glass-blur:blur(9px) saturate(128%)}
+html.desktop-app:root body #view-calendar #calendarGrid .cal-day-cell:not(.is-selected):not(:hover){
+ background:rgba(var(--glass-base),.35)!important;border-color:rgba(var(--glass-rim),.14)!important
+}
+html.desktop-app:root body .view.is-active>.view-container{animation:none!important;transition:none!important}
+@media(prefers-reduced-motion:no-preference){
+ html.desktop-app:not(.perf-lite) .view.is-active .view-title{animation:glass-arrive .14s ease-out}
+}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
+ html.desktop-app:root{--glass-opacity:1;--glass-blur:none}
+ html.desktop-app:root:root:root body :is(.sidebar,.aurora-titlebar){background:var(--surface)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+}

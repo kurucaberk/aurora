@@ -6,7 +6,7 @@ const SettingsView = {
     const card = document.createElement("section");
     card.id = "northPortrait";
     card.className = "settings-card";
-    card.innerHTML = '<h3>Profil resmi <span class="portrait-preview" aria-hidden="true"></span></h3><div class="portrait-list"></div><small role="status">Yalnızca bu cihazda saklanır.</small>';
+    card.innerHTML = '<h3>Profil resmi <span class="portrait-preview" aria-hidden="true"></span></h3><div class="portrait-list" role="group" aria-label="Profil resmi seç"></div><small role="status">Yalnızca bu cihazda saklanır.</small>';
     stack.prepend(card);
     const names = ["Kardan adam","İglo","Ren geyiği","Kurt","Kutup tilkisi","Kutup ayısı","Harflerim"];
     const keys = ["snow","igloo","deer","wolf","fox","bear",""];
@@ -30,13 +30,26 @@ const SettingsView = {
     names.forEach((name,i)=>{
       const b=document.createElement("button");
       b.type="button";b.title=name;b.setAttribute("aria-label",name);b.dataset.icon=keys[i];
-      b.append(i<6?portrait(i):name);
+      if(i<6) b.append(portrait(i));
+      const caption=document.createElement("span");
+      caption.textContent=name;
+      b.append(caption);
       b.onclick=()=>{
         paint(i);
-        try{localStorage.setItem(key,keys[i]);card.querySelector("small").textContent="Profil resmi güncellendi.";}
+        try{localStorage.setItem(key,keys[i]);card.querySelector("small").textContent=name+" seçildi.";}
         catch{card.querySelector("small").textContent="Seçim yalnızca bu oturumda geçerli.";}
       };
       list.append(b);
+    });
+    list.addEventListener("keydown",event=>{
+      const target=event.target.closest("button");
+      if(!target)return;
+      const buttons=Array.from(list.children);
+      const i=buttons.indexOf(target);
+      const next={ArrowRight:i+1,ArrowLeft:i-1,Home:0,End:buttons.length-1}[event.key];
+      if(next===undefined)return;
+      event.preventDefault();
+      buttons[(next+buttons.length)%buttons.length].focus();
     });
     let i=6;
     try{

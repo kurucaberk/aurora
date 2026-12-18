@@ -23,6 +23,12 @@ impl AppPaths {
     pub fn resolve() -> Self {
         let data_dir = resolve_data_dir();
         let vault_dir = data_dir.join("AuroraKasa");
+        // Keep legacy migration scoped to the program folder, never scan the user's parent directory.
+        #[cfg(windows)]
+        let vault_dir = fs::read_to_string(data_dir.join("vault.path")).ok()
+            .map(|value| PathBuf::from(value.trim_start_matches('\u{feff}').trim()))
+            .filter(|p| p.is_absolute() && p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("AuroraKasa")))
+            .unwrap_or(vault_dir);
         let events_dir = vault_dir.join("Etkinlikler");
         let notes_dir = vault_dir.join("Notlar");
         let drawer_dir = vault_dir.join("Cekmece");

@@ -10,16 +10,16 @@ Türkçe bir cümleden takvim kaydı oluşturun, çakışan saatleri görün ve 
 
 | Sistem | Son sürüm | Kurulum |
 |---|---|---|
-| Windows 10/11 · 64 bit (x64) | [Aurora.exe](https://github.com/kurucaberk/aurora/releases/latest/download/Aurora.exe) | Yazma izniniz olan bir klasöre kaydedip çalıştırın. [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) gerekir. |
+| Windows 10/11 · 64 bit (x64) | [Aurora.exe](https://github.com/kurucaberk/aurora/releases/latest/download/Aurora.exe) | Kurulumu İndirilenler klasöründen çalıştırın. [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) gerekir. |
 | macOS 12 Monterey ve sonrası · Intel ve Apple Silicon | [Aurora-universal.dmg](https://github.com/kurucaberk/aurora/releases/latest/download/Aurora-universal.dmg) | Disk imajını açıp Aurora’yı **Uygulamalar** klasörüne sürükleyin. |
 
 **Okul ve iş bilgisayarları** · Mac’te  → Bu Mac Hakkında bölümünden sürümü kontrol edin. macOS 11 ve daha eski sürümler desteklenmez. Kurum politikası uygulamayı engelliyorsa BT biriminden onaylı dağıtım isteyin. Kurulum gerektirmeyen [web demosu](https://kurucaberk.github.io/aurora-web/demo/) örnek veriler kullanır. Ortak bilgisayarlarda kişisel bilgi girmeyin.
 
 ## Güncelleme ve kaldırma
 
-Yeni sürümü GitHub Releases üzerinden indirin. Windows’ta Aurora’yı kapatıp Aurora.exe dosyasını aynı klasörde değiştirin. AuroraKasa’yı koruyun. Mac’te DMG’yi açıp Aurora’yı Uygulamalar klasörüne sürükleyin ve **Değiştir** seçin.
+Yeni sürümü GitHub Releases üzerinden indirin. Windows’ta önce yedek alın ve Aurora’yı kapatın. İndirdiğiniz Aurora.exe artık kurulum programıdır. Eski EXE’nin üzerine kaydetmeyin. Kurulumda eski AuroraKasa klasörünü seçin. Yeni kurulumlarda veriler `%LOCALAPPDATA%\Aurora\AuroraKasa` altında saklanır. Mac’te DMG’yi açıp Aurora’yı Uygulamalar klasörüne sürükleyin ve **Değiştir** seçin.
 
-**Ayarlar → Aurora’yı kaldır → Kaldır…** ile geçerli uygulama kopyasını onayınızdan sonra çöp kutusuna taşıyabilirsiniz. Ayrı bir kaldırıcı indirmeniz gerekmez. Otomatik başlatma kaydı yalnızca bu kopyaya aitse kaldırılır. AuroraKasa, planlar, notlar, yedekler ve kayıtlı API anahtarları bilgisayarda kalır.
+Windows’ta Ayarlar → Uygulamalar → Yüklü uygulamalar → Aurora → Kaldır yolunu izleyin veya kurulum klasöründen unins000.exe dosyasını çalıştırın. Kasanız korunur.
 
 ## Güncellemeden sonra otomatik temizlik
 
@@ -65,7 +65,7 @@ Yalnızca kaynağına güvendiğiniz ve özeti eşleşen bir pakette bilinmeyen 
 
 ## Veri Konumu (`AuroraKasa`)
 
-* **Windows:** Taşınabilir — `Aurora.exe` ile aynı klasörde `AuroraKasa/`
+* **Windows:** Kurulumda seçilen `AuroraKasa` klasörü
 * **macOS:** `~/Documents/AuroraKasa/`
 
 > Windows'ta v2.x sürümlerinden geçişte `AuroraKasa/.aurora/secrets.json` içindeki DPAPI şifreli NVIDIA API anahtarı ilk açılışta otomatik çözülerek Windows Credential Manager (`keyring`) kasasına taşınır ve dosyadan temizlenir.
@@ -88,7 +88,7 @@ Mimari ayrıntılar ve veri şemaları için [`ARCHITECTURE.md`](ARCHITECTURE.md
 * **macOS:** Xcode Command Line Tools + `tauri-cli` (`cargo install tauri-cli --version "^2" --locked`)
 
 ### Yerel Derleme
-* **Windows (kurulumsuz `dist/Aurora.exe`):**
+* **Windows (Inno Setup 6 ile `dist/Aurora.exe`):**
   ```powershell
   .\build_tauri.bat
   ```

@@ -17,14 +17,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [2/2] Kurulumsuz Aurora.exe ve SHA256SUMS.txt hazirlaniyor...
-if not exist "dist" mkdir dist
-copy /Y "src-tauri\target\release\Aurora.exe" "dist\Aurora.exe" >nul
-
-powershell -NoProfile -Command "$h=(Get-FileHash 'dist\Aurora.exe' -Algorithm SHA256).Hash.ToLower(); \"$h  Aurora.exe\" | Set-Content -Encoding ascii 'dist\SHA256SUMS.txt'"
-
-echo.
-echo TAMAMLANDI! Kurulumsuz uygulamaniz hazir: dist\Aurora.exe
-type dist\SHA256SUMS.txt
-explorer dist
-pause
+echo [2/2] Aurora kurulumu hazirlaniyor...
+"%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" installer.iss
+if errorlevel 1 exit /b 1
+echo Kurulum hazir: dist\Aurora.exe

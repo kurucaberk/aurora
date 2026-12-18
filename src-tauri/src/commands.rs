@@ -790,3 +790,12 @@ pub async fn desktop_apply_update(
     }
     Ok(res)
 }
+
+#[tauri::command]
+pub async fn desktop_download_update(download_url:String,asset_name:String,reveal:bool,app:AppHandle,state:State<'_,AppState>) -> Result<Value,String> {
+    let sums=state.last_checksum_url.lock().unwrap().clone();
+    let dir=app.path().download_dir().map_err(|e|e.to_string())?;
+    let file=updater::download_release(&download_url,&asset_name,&sums,&dir).await?;
+    if reveal { app.opener().open_path(dir.to_string_lossy().to_string(),None::<&str>).map_err(|e|e.to_string())?; }
+    Ok(json!({"ok":true,"file":file}))
+}

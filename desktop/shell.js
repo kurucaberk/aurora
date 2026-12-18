@@ -46,7 +46,7 @@
           <img src="aurora-logo.png" alt="Aurora" class="tb-logo" draggable="false" />
           <div class="tb-brand-text" data-win-drag="1">
             <span class="tb-app-name">Aurora</span>
-            <span class="tb-app-ver" id="tbAppVersion">v2.7.3</span>
+            <span class="tb-app-ver" id="tbAppVersion"></span>
           </div>
         </div>
         <div class="tb-nav-history">
@@ -67,6 +67,7 @@
 
       <div class="tb-right">
         <div class="tb-tools">
+          <button id="tbUpdate" type="button" class="tb-tool-btn" aria-label="Güncellemeleri denetle" title="Güncellemeleri denetle">${SVG_DOWNLOAD}<span>Güncelle</span></button>
           <button type="button" class="tb-tool-btn" tabindex="-1" id="tbPomoBtn" title="Odak Stüdyosu (Pomodoro + Ortam Sesleri + Zen)">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"></circle><polyline points="12 9 12 13 15 15"></polyline><line x1="9" y1="2" x2="15" y2="2"></line></svg>
             <span class="tb-pomo-time" id="tbPomoBtnText">25:00</span>
@@ -320,6 +321,8 @@
     });
 
     const sbUpdBtn = document.getElementById("sbCheckUpdateBtn");
+    document.getElementById("northAdd")?.setAttribute("aria-label","Yeni plan");
+    document.getElementById("tbUpdate")?.addEventListener("click",()=>sbUpdBtn.click());
     sbUpdBtn?.addEventListener("click", async () => {
       if (ctx.isUpdating || sbUpdBtn.disabled) return;
       window.__auroraAutoUpdateChecked = true;
@@ -361,27 +364,46 @@
     });
   }
 
-  async function startDirectUpdate(info) {
-    const tag = String(info?.tagName || "");
-    const file = isMac ? "Aurora-universal.dmg" : "Aurora.exe";
-    if (!/^v\d+\.\d+\.\d+$/.test(tag)) return showToast("Sürüm bilgisi doğrulanamadı.");
-    const url = "https://github.com/kurucaberk/aurora/releases/download/" + tag + "/" + file;
-    if (info.downloadUrl !== url) return showToast("Resmî indirme bağlantısı bulunamadı.");
-    const opened = await desktopBridge()?.openExternalUrl(url);
-    if (opened) {
-      document.getElementById("auroraUpdateModalBackdrop")?.remove();
-      showToast("İndirme tarayıcıda açıldı. Kurmadan önce Aurora’yı kapat.");
-    } else showToast("Tarayıcı açılamadı. GitHub sürümlerini kontrol et.");
+  async function startDirectUpdate(info, background=false) {
+    if(ctx.isUpdating)return;
+    ctx.isUpdating=true;
+    const top=document.getElementById("tbUpdate");
+    const action=document.getElementById("updModalInstallBtn");
+    if(top){top.disabled=true;top.querySelector("span").textContent="İndiriliyor…";}
+    if(action)action.disabled=true;
+    try{
+      const result=await desktopBridge().downloadUpdate(info.downloadUrl,info.assetName,!background);
+      if(!result?.ok)throw new Error("Paket indirilemedi.");
+      info.downloaded=result.file;
+      if(!background){
+        document.getElementById("updModalCloseBtn")?.click();
+        showToast("İndirilenler açıldı. Aurora’yı kapatıp "+result.file+" dosyasını aç.");
+      }
+    }catch(error){
+      showToast(String(error?.message||error||"İndirme başarısız."));
+    }finally{
+      ctx.isUpdating=false;
+      if(top)top.disabled=false;
+      if(action)action.disabled=false;
+      setDeferredUpdateBadge(info);
+    }
   }
 
   function syncDeferredUpdateButton() {
+    const top=document.getElementById("tbUpdate");
+    if(top&&!ctx.isUpdating){
+      const label=ctx.deferredUpdateInfo?.downloaded?"Klasörü aç":ctx.deferredUpdateInfo?"İndir":"Güncelle";
+      top.querySelector("span").textContent=label;
+      top.title=ctx.deferredUpdateInfo?.downloaded?"İndirilen kurulumu göster":"Güncellemeleri denetle";
+      top.setAttribute("aria-label",top.title);
+    }
     const btn = document.getElementById("sbCheckUpdateBtn");
     if (!btn || btn.disabled || ctx.isUpdating) return;
     if (ctx.deferredUpdateInfo && ctx.deferredUpdateInfo.hasUpdate && ctx.deferredUpdateInfo.downloadUrl) {
       btn.classList.add("is-update-available");
       btn.classList.remove("is-up-to-date");
-      btn.innerHTML = `<span class="sb-upd-dot" aria-hidden="true"></span><span>Yeni sürümü indir</span>`;
-      btn.title = `Aurora v${ctx.deferredUpdateInfo.latestVersion} hazır — Tarayıcıda indir`;
+      btn.innerHTML = `<span class="sb-upd-dot" aria-hidden="true"></span><span>${ctx.deferredUpdateInfo.downloaded?"Klasörü aç":"Yeni sürümü indir"}</span>`;
+      btn.title = `Aurora v${ctx.deferredUpdateInfo.latestVersion} hazır`;
     } else if (ctx.updateUpToDate) {
       btn.classList.remove("is-update-available");
       btn.classList.add("is-up-to-date");
@@ -623,8 +645,8 @@
 
         <label class="desktop-toggle-row">
           <span class="desktop-toggle-info">
-            <strong>Açılışta Otomatik Güncelleme Kontrolü</strong>
-            <small>Açık olduğunda her başlatmada yeni sürüm taranır ve güncelleme varsa önüne pencere çıkar.</small>
+            <strong>Güncellemeleri otomatik indir</strong>
+            <small>Açılışta yeni sürüm varsa İndirilenler’e kaydedilir. Kurulumu sen başlatırsın.</small>
           </span>
           <span class="desktop-switch">
             <input type="checkbox" id="desktopPrefAutoUpdate" />
@@ -1115,11 +1137,12 @@
           <button type="button" class="icon-action-btn" id="updModalCloseBtn" aria-label="Kapat">${SVG_CLOSE}</button>
         </div>
         <p class="upd-modal-meta">Mevcut sürüm: v${esc(info.currentVersion)}${pubDateTr ? " • " + esc(pubDateTr) : ""}</p>
-        ${cleanedNotes ? `<div class="desktop-update-notes">${esc(cleanedNotes)}</div>` : `<p class="upd-modal-desc">Yeni iyileştirmeler ve hata düzeltmeleri güvenle indirilecek.</p>`}
+        <p class="upd-modal-desc">${info.downloaded?"İndirildi ve dosya özeti doğrulandı. Aurora’yı kapatıp "+esc(info.downloaded)+" dosyasını aç.": "Yeni sürüm İndirilenler’e kaydedilecek."} Yayıncı imzası yok.</p>
+        ${cleanedNotes ? `<div class="desktop-update-notes">${esc(cleanedNotes)}</div>` : ""}
         <div class="upd-modal-actions">
           <button type="button" class="btn-soft" id="updModalLaterBtn">Daha Sonra</button>
           <button type="button" class="btn-soft" id="updModalGithubBtn">GitHub'da Gör</button>
-          <button type="button" class="btn-primary" id="updModalInstallBtn">${SVG_DOWNLOAD}<span>Tarayıcıda indir</span></button>
+          <button type="button" class="btn-primary" id="updModalInstallBtn">${SVG_DOWNLOAD}<span>${info.downloaded?"Klasörü aç":"İndir"}</span></button>
         </div>
       </div>
     `;
@@ -1148,7 +1171,6 @@
 
     const installBtn = document.getElementById("updModalInstallBtn");
     installBtn?.addEventListener("click", () => {
-      document.removeEventListener("keydown", onEsc);
       startDirectUpdate(info);
     });
   }
@@ -1165,6 +1187,7 @@
       try {
         const info = await api.checkForUpdates("");
         if (!ctx.isUpdating && info && info.ok && info.hasUpdate && info.downloadUrl) {
+          if(ctx.status.autoUpdateCheck) await startDirectUpdate(info,true);
           showStartupUpdatePopup(info);
         }
       } catch (_) {}

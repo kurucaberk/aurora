@@ -84,6 +84,8 @@ jobs:
             exit 1
           fi
 
+          test "$(jq -r .version src-tauri/tauri.conf.json)" = "$CARGO_VER"
+          grep -Fx "AppVersion=$CARGO_VER" installer.iss
           if [[ "$TAG" != "v$CARGO_VER" ]]; then
             echo "Etiket ve Cargo sürümü uyuşmuyor."
             exit 1

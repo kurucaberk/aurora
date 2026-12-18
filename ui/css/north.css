@@ -580,3 +580,27 @@ html.desktop-app:root body .view.is-active>.view-container{animation:none!import
  html.desktop-app:root{--glass-opacity:1;--glass-blur:none}
  html.desktop-app:root:root:root body :is(.sidebar,.aurora-titlebar){background:var(--surface)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 }
+
+/* Wide windows share one glass rail. Keep a real drag region between tools. */
+html.desktop-app body #tbUpdate{display:inline-flex;align-items:center;gap:5px;min-width:30px;min-height:28px;padding-inline:8px;color:var(--accent);background:var(--accent-soft);border-radius:14px}
+html.desktop-app #tbUpdate svg{width:16px;height:16px}
+@media(max-width:1100px){#tbUpdate span{display:none}}
+@media(min-width:1310px){
+ html.desktop-app:root{--nav:68px;--top:0px;--desktop-titlebar-h:68px}
+ html.desktop-app:root body #auroraTitlebar{inset:6px 14px auto;height:57px;border:1px solid var(--glass-edge);border-radius:19px;background-color:rgba(var(--glass-base),.38)!important}
+ html.desktop-app:root body #auroraTitlebar .tb-next-event,html.desktop-app #tbDrawerBtn .tb-tool-label{display:none!important}
+ html.desktop-app:root:root:root body .sidebar{
+  inset:6px 14px auto!important;height:57px!important;width:auto!important;z-index:601;pointer-events:none;
+  background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  padding:0 355px 0 230px!important;gap:8px
+ }
+ html.desktop-app:root:root:root body .sidebar #sidebarBrandBtn{display:none!important}
+ html.desktop-app:root:root:root body .sidebar :is(button,a,.nav-item){pointer-events:auto}
+ html.desktop-app:root:root:root body .sidebar .nav-list .nav-item{padding:8px 10px;gap:6px}
+ html.desktop-app:root:root:root body .sidebar #northAdd{width:36px;height:36px;font-size:0;padding:0;gap:0;justify-content:center}
+ html.desktop-app #winterPendants{left:190px;top:6px;width:25px;z-index:602}
+ html.desktop-app.platform-macos #winterPendants{left:242px}
+ html.desktop-app.platform-macos:root:root:root body .sidebar{padding-left:275px!important;padding-right:255px!important}
+ html.desktop-app #auroraTitlebar .tb-app-ver{display:block;font-size:11px;opacity:1}
+}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){html.desktop-app:root body #auroraTitlebar{background:var(--surface)!important}}

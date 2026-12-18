@@ -368,6 +368,7 @@ pub fn run() {
             commands::desktop_send_notification,
             commands::desktop_check_updates,
             commands::desktop_apply_update,
+            commands::desktop_download_update,
             maintenance::desktop_uninstall,
         ])
         .build(tauri::generate_context!())

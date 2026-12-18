@@ -395,7 +395,7 @@ html:root:root:not([data-theme=dark]) body .sidebar-footer .nav-item[data-view=s
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
  html:root:root body .sidebar{backdrop-filter:blur(13px) saturate(120%)!important;-webkit-backdrop-filter:blur(13px) saturate(120%)!important}
  
- html:root:root:is(.perf-lite,.desktop-sleeping) body .sidebar{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+ html:root:root.desktop-sleeping body .sidebar{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 }
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
  html:root:root:root body .sidebar,html:root:root body #cmdDialog{background:var(--surface)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
@@ -403,7 +403,7 @@ html:root:root:not([data-theme=dark]) body .sidebar-footer .nav-item[data-view=s
 
 #northPortrait .portrait-preview .north-avatar{display:inline-grid;place-items:center;vertical-align:middle;margin-inline:8px;width:42px;height:42px;object-fit:cover;border-radius:50%;font-size:26px;background:var(--accent-soft)}
 .portrait-list svg{display:block}
-@media(min-width:769px){.day-rail:empty{display:none}}
+
 
 /* Shared calendar surfaces and selected-date language */
 #view-calendar{--ice:color-mix(in srgb,var(--accent) 9%,var(--surface));--rule:color-mix(in srgb,var(--border) 65%,transparent);--ink:var(--text)}
@@ -463,7 +463,7 @@ html body .aurora-ambient-text{line-height:1.45;text-wrap:pretty}
 
 /* One optical recipe in both palettes. */
 html:root {
- --glass-opacity: .78;
+ --glass-opacity: .64;
  --glass-base:248,252,255;
  --glass-rim:255,255,255;
  --glass-depth:19,70,99;
@@ -493,9 +493,9 @@ html:root:root body :is(#calTimelinePane,.calendar-board,.day-detail-panel,.summ
  backdrop-filter:var(--card-blur,var(--glass-blur))!important
 }
 html:root body :is(.aurora-ambient-bar,.calendar-controls,.plan-bubble,.dropdown-menu,.context-menu){--glass-radius:16px}
-html:root body :is(.note-card,.holiday-card,.settings-card,.ai-hub-shell,.plan-bubble,.aurora-ambient-bar),
+html:root body :is(.note-card,.holiday-card,.settings-card,.plan-bubble,.aurora-ambient-bar),
 html:root body :is(#calTimelinePane,.calendar-board,.day-detail-panel,.summary-card,.settings-card,.ai-daily-card,.ai-hub-shell,.note-card,.note-editor-card,.holiday-card,.vision-upload-card,.vision-confirm-card,.vision-loading-card,.aurora-ambient-bar,.calendar-controls,.plan-bubble,.aurora-workspace-drawer,.tb-pomo-popover,.tb-opacity-popover,#cmdDialog,.picker-panel,.dropdown-menu,.context-menu,.desktop-update-modal) :is(#calTimelinePane,.calendar-board,.day-detail-panel,.summary-card,.settings-card,.ai-daily-card,.ai-hub-shell,.note-card,.note-editor-card,.holiday-card,.vision-upload-card,.vision-confirm-card,.vision-loading-card,.aurora-ambient-bar,.calendar-controls,.plan-bubble,.aurora-workspace-drawer,.tb-pomo-popover,.tb-opacity-popover,#cmdDialog,.picker-panel,.dropdown-menu,.context-menu,.desktop-update-modal){--card-blur:none}
-html:root body :is(.perf-lite,.desktop-sleeping),html:root:is(.perf-lite,.desktop-sleeping){--glass-blur:none}
+html:root.perf-lite{--glass-blur:blur(8px) saturate(125%)}
 @media(prefers-reduced-motion:no-preference){
  html:root:root body :is(#calTimelinePane,.calendar-board,.day-detail-panel,.summary-card,.settings-card,.ai-daily-card,.ai-hub-shell,.note-card,.note-editor-card,.holiday-card,.vision-upload-card,.vision-confirm-card,.vision-loading-card,.aurora-ambient-bar,.calendar-controls,.plan-bubble,.aurora-workspace-drawer,.tb-pomo-popover,.tb-opacity-popover,#cmdDialog,.picker-panel,.dropdown-menu,.context-menu,.desktop-update-modal),html:root:root:root body .sidebar{
   transition:background-color .28s var(--glass-ease),border-color .28s var(--glass-ease),opacity .2s var(--glass-ease),transform .24s var(--glass-ease)
@@ -522,3 +522,25 @@ html:root body :is(.perf-lite,.desktop-sleeping),html:root:is(.perf-lite,.deskto
 @media(prefers-reduced-motion:no-preference){
  #winterPendants::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 13% 9% at 20% 45%,#fff9,transparent),radial-gradient(ellipse 18% 11% at 48% 59%,#fff9,transparent);animation:lantern 4.8s ease-in-out infinite alternate}
 }
+
+html body #northPortrait .portrait-list button[data-icon]:not([data-icon=""]){padding:3px;border-radius:50%;width:64px;height:64px}
+html body #northPortrait .portrait-list button[aria-pressed=true]{box-shadow:0 0 0 2px var(--accent)}
+html body #northPortrait .north-avatar,html body .sidebar-footer .north-avatar{
+ display:block;background-image:url(../portraits.webp)!important;background-size:300% 200%!important;background-repeat:no-repeat;border-radius:50%
+}
+#northPortrait .portrait-list .north-avatar{width:100%;height:100%}
+.day-scale{position:relative;height:18px;margin:0 5px;font:600 11px/1.4 system-ui;font-variant-numeric:tabular-nums;color:var(--muted)}
+.day-scale span{position:absolute;transform:translateX(-50%)}
+.day-scale span:first-child{transform:none}
+.day-scale span:last-child{transform:translateX(-100%)}
+.day-scale span::before{content:"";position:absolute;left:50%;width:1px;height:5px;top:-7px;background:currentColor;opacity:.6}
+@media(max-width:768px){.day-rail.empty{display:none}.day-scale{margin-top:12px}.day-overview:not(.expanded) .day-scale{display:none}}
+html:root.prefs-open body #seasonalAuroraTopGlow{display:block!important;visibility:visible!important}
+html:root body #aiHubPrefsBackdrop{background:#081b302b!important}
+html:root body #aiHubPrefsBackdrop .ai-hub-prefs-drawer{
+ background:var(--glass-fill)!important;border:1px solid var(--glass-edge);box-shadow:var(--glass-shadow);
+ backdrop-filter:var(--glass-blur)!important;-webkit-backdrop-filter:var(--glass-blur)!important
+}
+html:root body #aiHubPrefsBody,html:root body #aiHubPrefsBody .ai-profile-stack,html:root body #aiHubPrefsBackdrop .ai-hub-prefs-head,html:root body .ai-hub-main{background:transparent!important}
+html:root body #aiHubPrefsBody .settings-card{--glass-fill:rgba(var(--glass-base),.48)}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){html:root body #aiHubPrefsBody .settings-card{--glass-fill:var(--surface)}}

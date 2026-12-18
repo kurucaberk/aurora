@@ -6,66 +6,49 @@ const SettingsView = {
     const card = document.createElement("section");
     card.id = "northPortrait";
     card.className = "settings-card";
-    card.innerHTML = '<h3>Profil resmi <span class="portrait-preview" aria-hidden="true"></span></h3><div class="portrait-list"></div><label>Fotoğraf seç <input type="file" accept="image/jpeg,image/png,image/webp"></label><small role="status">Yalnızca bu cihazda saklanır.</small>';
+    card.innerHTML = '<h3>Profil resmi <span class="portrait-preview" aria-hidden="true"></span></h3><div class="portrait-list"></div><small role="status">Yalnızca bu cihazda saklanır.</small>';
     stack.prepend(card);
-    const choices = [["☃️","Kardan adam"],["igloo","İglo"],["🦌","Ren geyiği"],["🐺","Kurt"],["🦊","Kutup tilkisi"],["🐻‍❄️","Kutup ayısı"],["","Harflerim"]];
+    const names = ["Kardan adam","İglo","Ren geyiği","Kurt","Kutup tilkisi","Kutup ayısı","Harflerim"];
+    const keys = ["snow","igloo","deer","wolf","fox","bear",""];
     const key = "aurora.portrait.v1";
-    const msg = card.querySelector("small");
     const preview = card.querySelector(".portrait-preview");
-    const drawIcon = (el, icon) => {
-      if(icon !== "igloo") {el.textContent = icon; return;}
-      el.innerHTML = '<svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><path fill="#e1f6ff" stroke="#6093b2" d="M2 24a14 14 0 0 1 28 0Z"/><path fill="none" stroke="#78aac7" d="M4 18h24M8 13h16M16 10v3M11 13v5m10-5v5M7 18v6"/><path fill="#295977" stroke="#91c8df" stroke-width="2" d="M14 25v-4a5 5 0 0 1 10 0v4Z"/></svg>';
-    };
-    const paint = value => {
-      preview.replaceChildren();
-      profile.querySelector(".north-avatar")?.remove();
-      const photo = /^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(value);
-      if (!photo && !choices.some(([icon])=>icon===value)) value="";
-      profile.classList.toggle("has-portrait", !!value);
-      if (value) {
-        const badge = document.createElement(photo ? "img" : "span");
-        badge.className = "north-avatar";
-        badge.setAttribute("aria-hidden","true");
-        if (photo) badge.src = value;
-        else drawIcon(badge,value);
-        preview.append(badge.cloneNode(true));
-        profile.append(badge);
-      }
-      for(const b of card.querySelectorAll("button")) b.setAttribute("aria-pressed",String(b.dataset.icon===value));
-    };
-    let revision = 0;
-    const save = value => {
-      revision++;
-      try { localStorage.setItem(key,value); paint(value); msg.textContent="Profil resmi güncellendi."; }
-      catch { msg.textContent="Bu cihazda kaydedilemedi."; }
-    };
-    for(const [icon,name] of choices) {
-      const b=document.createElement("button");
-      b.type="button"; b.title=name; b.setAttribute("aria-label",name);
-      b.dataset.icon=icon; drawIcon(b,icon||name);
-      b.onclick=()=>save(icon);
-      card.querySelector(".portrait-list").append(b);
+    const list = card.querySelector(".portrait-list");
+    function portrait(i) {
+      const icon=document.createElement("span");
+      icon.className="north-avatar";
+      icon.style.backgroundPosition=(i%3)*50+"% "+Math.floor(i/3)*100+"%";
+      icon.setAttribute("aria-hidden","true");
+      return icon;
     }
-    card.querySelector("input").onchange=async e=>{
-      const file=e.target.files[0];
-      e.target.value="";
-      if(!file)return;
-      const id=++revision;
-      if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size>4194304){
-        msg.textContent="4 MB altında JPEG, PNG veya WebP seç."; return;
+    function paint(i) {
+      profile.querySelector(".north-avatar")?.remove();
+      profile.classList.toggle("has-portrait",i<6);
+      preview.replaceChildren();
+      if(i<6){preview.append(portrait(i));profile.append(portrait(i));}
+      Array.from(list.children).forEach((b,n)=>b.setAttribute("aria-pressed",String(i===n)));
+    }
+    names.forEach((name,i)=>{
+      const b=document.createElement("button");
+      b.type="button";b.title=name;b.setAttribute("aria-label",name);b.dataset.icon=keys[i];
+      b.append(i<6?portrait(i):name);
+      b.onclick=()=>{
+        paint(i);
+        try{localStorage.setItem(key,keys[i]);card.querySelector("small").textContent="Profil resmi güncellendi.";}
+        catch{card.querySelector("small").textContent="Seçim yalnızca bu oturumda geçerli.";}
+      };
+      list.append(b);
+    });
+    let i=6;
+    try{
+      const old=localStorage.getItem(key)||"";
+      i=keys.indexOf(old);
+      if(i<0){
+        i=["☃️","igloo","🦌","🐺","🦊","🐻‍❄️"].indexOf(old);
+        if(i<0)i=6;
+        localStorage.setItem(key,keys[i]);
       }
-      const url=URL.createObjectURL(file);
-      try{
-        const im=new Image(); im.src=url; await im.decode();
-        if(id!==revision)return;
-        const side=Math.min(im.naturalWidth, im.naturalHeight);
-        const c=document.createElement("canvas"); c.width=c.height=112;
-        c.getContext("2d").drawImage(im,(im.naturalWidth-side)/2,(im.naturalHeight-side)/2,side,side,0,0,112,112);
-        save(c.toDataURL("image/jpeg",.86));
-      }catch { if(id===revision) msg.textContent="Fotoğraf açılamadı."; }
-      finally { URL.revokeObjectURL(url); }
-    };
-    try { paint(localStorage.getItem(key)||""); } catch { paint(""); }
+    }catch{}
+    paint(i);
   },
   _lastRoleRenderSig: null,
 

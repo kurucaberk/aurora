@@ -1158,7 +1158,17 @@ Object.assign(CalendarView, {
         };
         rail.appendChild(marker);
       }
-      if (!groups.size) rail.hidden = true;
+      const scale=document.createElement("div");
+      scale.className="day-scale";
+      scale.setAttribute("aria-hidden","true");
+      for(let hour=0;hour<=24;hour+=3){
+        const tick=document.createElement("span");
+        tick.textContent=String(hour).padStart(2,"0");
+        tick.style.left=hour/24*100+"%";
+        scale.append(tick);
+      }
+      rail.after(scale);
+      rail.classList.toggle("empty",!groups.size);
     }
     if (scrollEl) {
       if (sameDate && this._timelineScrollTop !== null) {

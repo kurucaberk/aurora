@@ -187,7 +187,7 @@ const SeasonalAtmosphere = (() => {
 
   /* --- 1. Sarmaşıklar, çam dalları ve sıcak ışıklar --- */
   function mountSidebarGarland() {
-    const sidebar = document.querySelector(".sidebar");
+    const sidebar = document.querySelector(".sidebar, .site-nav");
     if (!sidebar || document.getElementById("seasonalGarland")) return;
 
     const wrap = document.createElement("div");
@@ -200,7 +200,7 @@ const SeasonalAtmosphere = (() => {
     const pendants = document.createElement("div");
     pendants.id = "winterPendants";
     pendants.setAttribute("aria-hidden","true");
-    document.body.append(pendants);
+    if (!sidebar.matches(".site-nav")) document.body.append(pendants);
 
     function drawStaticLed(ctx, lx, ly, haloR, coreR, isCool) {
       const grad = ctx.createRadialGradient(lx, ly, 0, lx, ly, haloR);
@@ -344,6 +344,44 @@ const SeasonalAtmosphere = (() => {
   }
 
   /* --- 2. Kartların Üstüne Kimliğe Bağlı Sabit Doğal Kar Birikintileri --- */
+  // Ornament and card share a containing block so scrolling a panel cannot clip the artwork.
+  const ornaments = new Map();
+  let ornamentObserver;
+  function positionOrnaments() {
+    const positions = [];
+    for (const [card, art] of ornaments) {
+      if (!card.isConnected || card.parentElement !== art.parentElement) {
+        ornamentObserver?.unobserve(card);
+        art.remove();
+        ornaments.delete(card);
+        continue;
+      }
+      const width = card.offsetWidth;
+      positions.push([art, width > 155, card.offsetLeft + width * .78, card.offsetTop]);
+    }
+    for (const [art, visible, x, y] of positions) {
+      art.hidden = !visible;
+      if (visible) art.style.transform = "translate(" + Math.round(x) + "px," + Math.round(y) + "px) translate(-50%,-100%)";
+    }
+  }
+  function mountOrnament(card, kind) {
+    if (ornaments.has(card)) return;
+    const host = card.parentElement;
+    const art = document.createElement("span");
+    art.className = "winter-perch";
+    art.dataset.ornament = kind;
+    art.setAttribute("aria-hidden", "true");
+    art.hidden = true;
+    host.classList.add("winter-shelf");
+    host.append(art);
+    ornaments.set(card, art);
+    ornamentObserver ||= new ResizeObserver(positionOrnaments);
+    ornamentObserver.observe(host);
+    for (const child of host.children) {
+      if (!child.classList.contains("winter-perch")) ornamentObserver.observe(child);
+    }
+  }
+
   function decorateCardsWithSnow(root = document) {
     if (!_isActive || !root || !root.querySelectorAll) return;
     const targets = root.querySelectorAll(CARD_SELECTORS);
@@ -355,10 +393,10 @@ const SeasonalAtmosphere = (() => {
       cap.className = "seasonal-snow-cap";
       cap.setAttribute("aria-hidden", "true");
       cap.appendChild(_getSnowCapTemplate(variantIdx).content.cloneNode(true));
-      if (idx < 2 && !card.closest(".settings-stack,.ai-hub-stage")) {
-        cap.dataset.ornament = idx ? "gifts" : "fox";
-      }
       card.prepend(cap);
+      if (card.matches(".calendar-board, .day-detail-panel, .summary-card")) {
+        mountOrnament(card, card.matches(".day-detail-panel") || card.previousElementSibling?.matches(".summary-card") ? "gifts" : "fox");
+      }
     });
   }
 
@@ -399,6 +437,10 @@ const SeasonalAtmosphere = (() => {
 
   function removeCardSnowCaps() {
     disconnectCardObservers();
+    ornamentObserver?.disconnect();
+    ornaments.clear();
+    document.querySelectorAll(".winter-perch").forEach(el => el.remove());
+    document.querySelectorAll(".winter-shelf").forEach(el => el.classList.remove("winter-shelf"));
     document.querySelectorAll(".seasonal-snow-cap").forEach((el) => el.remove());
   }
 
@@ -501,6 +543,15 @@ const SeasonalAtmosphere = (() => {
   }
 
   function init() {
+    if (document.querySelector(".site-nav")) {
+      const syncGarland = () => {
+        if (isNewYearSeason()) mountSidebarGarland();
+        else if (_garlandCleanup) { _garlandCleanup(); _garlandCleanup = null; }
+      };
+      syncGarland();
+      document.addEventListener("visibilitychange", syncGarland);
+      return;
+    }
     applySeasonState(isNewYearSeason());
     let visited = new WeakSet();
     window.addEventListener("aurora:viewchange", () => {

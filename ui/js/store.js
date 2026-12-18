@@ -382,11 +382,12 @@ class DataStoreClass {
     }
   }
 
-  createItem(payload) {
+  createItem(payload, onWrite) {
     const item = this._normalize({ ...payload, updatedAt: new Date().toISOString() });
     this.state.items.unshift(item);
     this._save();
-    this._enqueueWrite(() => AuroraApi.items.create(item));
+    const write = this._enqueueWrite(() => AuroraApi.items.create(item));
+    onWrite?.(write);
     this._notify("items");
     this.syncExamPriorityFromItem(item, { overwrite: false });
     return item;
@@ -409,12 +410,13 @@ class DataStoreClass {
     return updated;
   }
 
-  deleteItem(id) {
+  deleteItem(id, onWrite) {
     const prev = this.state.items.length;
     this.state.items = this.state.items.filter((i) => i.id !== id);
     if (this.state.items.length === prev) return false;
     this._save();
-    this._enqueueWrite(() => AuroraApi.items.delete(id));
+    const write = this._enqueueWrite(() => AuroraApi.items.delete(id));
+    onWrite?.(write);
     this._notify("items");
     return true;
   }

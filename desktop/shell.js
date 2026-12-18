@@ -322,54 +322,49 @@
 
     const sbUpdBtn = document.getElementById("sbCheckUpdateBtn");
     document.getElementById("northAdd")?.setAttribute("aria-label","Yeni plan");
-    document.getElementById("tbUpdate")?.addEventListener("click",()=>sbUpdBtn.click());
-    sbUpdBtn?.addEventListener("click", async () => {
-      if (ctx.isUpdating || sbUpdBtn.disabled) return;
-      window.__auroraAutoUpdateChecked = true;
-      if (ctx.deferredUpdateInfo && ctx.deferredUpdateInfo.hasUpdate && ctx.deferredUpdateInfo.downloadUrl) {
-        await startDirectUpdate(ctx.deferredUpdateInfo);
+    for (const button of [sbUpdBtn, document.getElementById("tbUpdate")]) {
+      button?.addEventListener("click", () => {
+        if (ctx.deferredUpdateInfo) startDirectUpdate(ctx.deferredUpdateInfo);
+        else checkUpdates(false);
+      });
+    }
+    syncDeferredUpdateButton();
+  }
+
+  async function checkUpdates(background) {
+    if (ctx.isUpdating || ctx.checking || (background && (!ctx.status.autoUpdateCheck || ctx.deferredUpdateInfo))) return;
+    ctx.checking = true;
+    ctx.updateUpToDate = false;
+    syncDeferredUpdateButton();
+    try {
+      const info = await desktopBridge().checkForUpdates("");
+      if (background && !ctx.status.autoUpdateCheck) return;
+      if (!info?.ok || (info.hasUpdate && !info.downloadUrl)) {
+        if (!background) showToast(info?.error || "Güncelleme kontrol edilemedi.");
         return;
       }
-      const api = desktopBridge();
-      if (!api || typeof api.checkForUpdates !== "function") return;
-      ctx.updateUpToDate = false;
-      sbUpdBtn.disabled = true;
-      sbUpdBtn.classList.remove("is-up-to-date", "is-update-available");
-      sbUpdBtn.innerHTML = `<span class="inline-spinner"></span><span>Denetleniyor...</span>`;
-      try {
-        const info = await api.checkForUpdates("");
-        if (!info || !info.ok) {
-          showToast((info && info.error) || "Güncelleme kontrol edilemedi");
-          setDeferredUpdateBadge(null);
-          return;
-        }
-        if (info.hasUpdate && info.downloadUrl) {
-          ctx.updateUpToDate = false;
-          setDeferredUpdateBadge(info);
-          showStartupUpdatePopup(info);
-        } else {
-          ctx.updateUpToDate = true;
-          setDeferredUpdateBadge(null);
-          showToast(`Güncelsiniz (v${info.currentVersion || ctx.status.version})`);
-        }
-      } catch (_) {
-        showToast("Güncelleme kontrol edilirken bağlantı hatası");
-        setDeferredUpdateBadge(null);
-      } finally {
-        if (!ctx.isUpdating) {
-          sbUpdBtn.disabled = false;
-          syncDeferredUpdateButton();
-        }
+      ctx.checking = false;
+      if (info.hasUpdate) {
+        setDeferredUpdateBadge(info);
+        if (background) await startDirectUpdate(info, true);
+        showStartupUpdatePopup(info);
+      } else {
+        setUpToDate();
+        if (!background) showToast("Güncelsiniz (v" + (info.currentVersion || ctx.status.version) + ")");
       }
-    });
+    } catch {
+      if (!background) showToast("Bağlantını kontrol edip tekrar dene.");
+    } finally {
+      ctx.checking = false;
+      syncDeferredUpdateButton();
+    }
   }
 
   async function startDirectUpdate(info, background=false) {
     if(ctx.isUpdating)return;
     ctx.isUpdating=true;
-    const top=document.getElementById("tbUpdate");
     const action=document.getElementById("updModalInstallBtn");
-    if(top){top.disabled=true;top.querySelector("span").textContent="İndiriliyor…";}
+    syncDeferredUpdateButton();
     if(action)action.disabled=true;
     try{
       const result=await desktopBridge().downloadUpdate(info.downloadUrl,info.assetName,!background);
@@ -383,36 +378,32 @@
       showToast(String(error?.message||error||"İndirme başarısız."));
     }finally{
       ctx.isUpdating=false;
-      if(top)top.disabled=false;
       if(action)action.disabled=false;
       setDeferredUpdateBadge(info);
     }
   }
 
   function syncDeferredUpdateButton() {
-    const top=document.getElementById("tbUpdate");
-    if(top&&!ctx.isUpdating){
-      const label=ctx.deferredUpdateInfo?.downloaded?"Klasörü aç":ctx.deferredUpdateInfo?"İndir":"Güncelle";
-      top.querySelector("span").textContent=label;
-      top.title=ctx.deferredUpdateInfo?.downloaded?"İndirilen kurulumu göster":ctx.deferredUpdateInfo?"Yeni sürümü indir":"Güncellemeleri denetle";
-      top.setAttribute("aria-label",top.title);
-    }
-    const btn = document.getElementById("sbCheckUpdateBtn");
-    if (!btn || btn.disabled || ctx.isUpdating) return;
-    if (ctx.deferredUpdateInfo && ctx.deferredUpdateInfo.hasUpdate && ctx.deferredUpdateInfo.downloadUrl) {
-      btn.classList.add("is-update-available");
-      btn.classList.remove("is-up-to-date");
-      btn.innerHTML = `<span class="sb-upd-dot" aria-hidden="true"></span><span>${ctx.deferredUpdateInfo.downloaded?"Klasörü aç":"Yeni sürümü indir"}</span>`;
-      btn.title = `Aurora v${ctx.deferredUpdateInfo.latestVersion} hazır`;
-    } else if (ctx.updateUpToDate) {
-      btn.classList.remove("is-update-available");
-      btn.classList.add("is-up-to-date");
-      btn.innerHTML = `${SVG_CHECK}<span>Güncelsiniz</span>`;
-      btn.title = `Aurora v${ctx.status.version} güncel — Tekrar denetlemek için tıkla`;
-    } else {
-      btn.classList.remove("is-update-available", "is-up-to-date");
-      btn.innerHTML = `${SVG_REFRESH}<span>Güncelleştirmeleri Denetle</span>`;
-      btn.title = "Yeni Aurora sürümünü kontrol et";
+    const info = ctx.deferredUpdateInfo;
+    const busy = Boolean(ctx.checking || ctx.isUpdating);
+    const [label, title] = ctx.checking ? ["Denetleniyor…", "Yeni sürüm aranıyor"] :
+      ctx.isUpdating ? (info?.downloaded ? ["Açılıyor…", "İndirilenler açılıyor"] : ["İndiriliyor…", "Yeni sürüm indiriliyor"]) :
+      info?.downloaded ? ["Klasörü aç", "İndirilen kurulumu göster"] :
+      info ? ["İndir", "Aurora v" + info.latestVersion + " sürümünü indir"] :
+      ctx.updateUpToDate ? ["Güncelsiniz", "Aurora v" + ctx.status.version + " güncel. Tekrar denetle"] :
+      ["Güncelle", "Güncellemeleri denetle"];
+    for (const id of ["tbUpdate", "sbCheckUpdateBtn"]) {
+      const btn = document.getElementById(id);
+      if (!btn) continue;
+      btn.disabled = busy;
+      btn.title = title;
+      btn.setAttribute("aria-label", label + " · " + title);
+      btn.setAttribute("aria-busy", String(busy));
+      btn.classList.toggle("is-up-to-date", !busy && !!ctx.updateUpToDate);
+      btn.classList.toggle("is-update-available", !busy && !!info);
+      const icon = busy ? '<i class="inline-spinner" aria-hidden="true"></i>' :
+        info ? SVG_DOWNLOAD : ctx.updateUpToDate ? SVG_CHECK : SVG_REFRESH;
+      btn.innerHTML = icon + "<span>" + (id === "sbCheckUpdateBtn" && label === "Güncelle" ? "Güncelleme ara" : label) + "</span>";
     }
   }
 
@@ -812,11 +803,9 @@
     if (valEl) valEl.textContent = `%${op}`;
     document.getElementById("tbOpacityBtn")?.classList.toggle("is-active", op < 100);
 
-    if (ctx.status.upToDateOnBoot) {
-      ctx.deferredUpdateInfo = null;
-      ctx.updateUpToDate = true;
-      window.__auroraAutoUpdateChecked = true;
-      syncDeferredUpdateButton();
+    if (ctx.status.upToDateOnBoot && !ctx.bootUpdateApplied) {
+      ctx.bootUpdateApplied = true;
+      if (!ctx.deferredUpdateInfo && !ctx.isUpdating && !ctx.checking) setUpToDate();
     }
     WorkspaceDrawer.renderPins();
     FocusStudio.render();
@@ -1178,20 +1167,12 @@
   function scheduleStartupUpdateCheck() {
     if (window.__auroraAutoUpdateChecked) return;
     window.__auroraAutoUpdateChecked = true;
-    // Respect the persisted preference, including an explicit opt-out.
-    if (!ctx.status.autoUpdateCheck) return;
-    setTimeout(async () => {
-      if (!ctx.status.autoUpdateCheck || ctx.isUpdating || ctx.updateUpToDate) return;
-      const api = desktopBridge();
-      if (!api || typeof api.checkForUpdates !== "function") return;
-      try {
-        const info = await api.checkForUpdates("");
-        if (!ctx.isUpdating && info && info.ok && info.hasUpdate && info.downloadUrl) {
-          if(ctx.status.autoUpdateCheck) await startDirectUpdate(info,true);
-          showStartupUpdatePopup(info);
-        }
-      } catch (_) {}
+    setTimeout(() => {
+      if (!ctx.updateUpToDate) checkUpdates(true);
     }, 2200);
+    setInterval(() => {
+      if (!document.hidden) checkUpdates(true);
+    }, 6 * 60 * 60 * 1000);
   }
 
   async function syncInitialStatus() {

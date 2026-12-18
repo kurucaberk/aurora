@@ -360,10 +360,10 @@ html:root:root body #seasonalAuroraTopGlow {
 }
 html:root:root body #seasonalStarfield{inset:0!important;height:100%!important}
 body.season-newyear .seasonal-snow-cap[data-ornament]::after{
- content:"";position:absolute;right:8%;bottom:1px;width:40px;height:24px;pointer-events:none;background:url(../winter.svg) left center / 200% 100% no-repeat
+ content:"";position:absolute;right:calc(50% - 15px);top:6px;width:30px;height:18px;pointer-events:none;background:url(../winter.svg) left center / 200% 100% no-repeat
 }
 body.season-newyear .seasonal-snow-cap[data-ornament=gifts]::after{background-position:right center}
-@media(max-width:768px){body.season-newyear .seasonal-snow-cap[data-ornament]::after{width:30px;height:18px}}
+@media(max-width:768px){body.season-newyear .seasonal-snow-cap[data-ornament]::after{width:24px;height:14px;right:calc(50% - 12px)}}
 @media(prefers-reduced-motion:reduce){html body :is(#seasonalStarfield,#seasonalAuroraTopGlow) canvas{animation:none!important}}
 /* Polar morning. The scene is independent of the holiday calendar. */
 html:root:not([data-theme=dark]){
@@ -586,11 +586,11 @@ html.desktop-app body #tbUpdate{display:inline-flex;align-items:center;gap:5px;m
 html.desktop-app #tbUpdate svg{width:16px;height:16px}
 @media(max-width:1100px){#tbUpdate span{display:none}}
 @media(min-width:1310px){
- html.desktop-app:root{--nav:68px;--top:0px;--desktop-titlebar-h:68px}
- html.desktop-app:root body #auroraTitlebar{inset:6px 14px auto;height:57px;border:1px solid var(--glass-edge);border-radius:19px;background-color:rgba(var(--glass-base),.38)!important}
+ html.desktop-app:root{--nav:74px;--top:0px;--desktop-titlebar-h:74px}
+ html.desktop-app:root body #auroraTitlebar{inset:6px 14px auto;height:63px;border:1px solid var(--glass-edge);border-radius:19px;background-color:rgba(var(--glass-base),.38)!important}
  html.desktop-app:root body #auroraTitlebar .tb-next-event,html.desktop-app #tbDrawerBtn .tb-tool-label{display:none!important}
  html.desktop-app:root:root:root body .sidebar{
-  inset:6px 14px auto!important;height:57px!important;width:auto!important;z-index:601;pointer-events:none;
+  inset:6px 14px auto!important;height:63px!important;width:auto!important;z-index:601;pointer-events:none;
   background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
   padding:0 355px 0 230px!important;gap:8px
  }
@@ -611,4 +611,51 @@ html.desktop-app #tbUpdate svg{width:16px;height:16px}
  html.desktop-app #auroraTitlebar .tb-app-name{font-size:17px;letter-spacing:-.04em}
  html.desktop-app #winterPendants{left:202px;width:22px}
  html.desktop-app.platform-macos #winterPendants{left:269px}
+}
+
+/* Keep the glass highlight inside the existing hit area. */
+@media (hover:hover) and (pointer:fine) {
+  html body :is(button,.nav-item,[role=button]):not(:disabled):not([aria-disabled=true]):hover {
+    background-image:linear-gradient(160deg,rgba(255,255,255,.19),transparent 54%,rgba(136,219,237,.13));
+    box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 32%,transparent),inset 0 1px 1px #ffffff5c,0 3px 10px #04183212;
+  }
+  html body .sidebar .nav-list .nav-item:hover {transform:none!important}
+}
+.portrait-letter{display:grid;place-items:center;width:62px;height:62px;border-radius:50%;background:var(--accent);color:var(--on-accent);font:650 26px system-ui}
+html body #aiHubMessages .ai-hub-msg .ai-hub-bubble{
+  white-space:normal;max-width:min(66ch,94%);min-width:0;padding:14px 18px;
+  background:var(--surface)!important;color:var(--text)!important;border:1px solid var(--border);
+  border-radius:20px 20px 20px 6px;box-shadow:inset 0 1px #ffffff19,0 3px 12px #0718340d
+}
+html body #aiHubMessages .ai-hub-msg.is-user .ai-hub-bubble{
+  background:var(--accent)!important;color:var(--on-accent)!important;border-color:transparent;border-radius:20px 20px 6px
+}
+#aiHubMessages .chat-author{font:650 13px/1.4 system-ui;color:var(--accent);margin-bottom:5px}
+#aiHubMessages .is-user .chat-author{color:inherit}
+html body #aiHubMessages .ai-hub-msg-text,html body #aiHubInput,html body #aiPersonalInstrInput{
+  font:400 16px/1.6 system-ui,sans-serif;letter-spacing:normal;overflow-wrap:anywhere
+}
+html body #aiHubMessages .ai-hub-msg-text{color:inherit!important;white-space:normal}
+html body #aiHubMessages .is-user .ai-hub-msg-text{white-space:pre-wrap}
+#aiHubMessages .ai-hub-msg-text :is(p,ul,ol,li){margin:0;color:inherit;font:inherit}
+#aiHubMessages .ai-hub-msg-text > * + *{margin-top:.58em}
+#aiHubMessages .ai-hub-msg-text :is(ul,ol){padding-inline-start:1.4em;list-style:revert}
+#aiHubMessages .ai-hub-msg-text li+li{margin-top:.25em}
+#aiHubMessages .ai-hub-msg-text .chat-heading{font-weight:700}
+#aiHubMessages code{background:var(--accent-soft);color:var(--text);padding:2px 5px;border-radius:6px}
+#aiToneSample{font:450 15px/1.55 system-ui;color:var(--text);padding:12px 15px;background:var(--accent-soft);border-radius:14px;margin:10px 0 0}
+html body #aiToneSelector button:focus-visible{outline:3px solid var(--accent)!important;outline-offset:3px}
+@media(max-width:600px){html body #aiHubMessages .ai-hub-msg .ai-hub-bubble{padding:12px 14px;max-width:97%}}
+
+html.desktop-app #tbUpdate.is-update-available{background:var(--accent);color:var(--on-accent)}
+html.desktop-app #tbUpdate.is-up-to-date{color:var(--accent)}
+html.desktop-app #tbUpdate[aria-busy=true]{opacity:.9}
+@media(min-width:1310px) and (max-width:1440px){html.desktop-app #tbUpdate span{display:none}}
+
+html:root:root:not([data-theme="dark"]) body #view-calendar #calendarGrid .cal-day-cell:not(.is-selected):not(:hover){
+ border-color:rgba(47,93,119,.42)!important
+}
+body.season-newyear .seasonal-snow-cap[data-ornament]{overflow:visible;pointer-events:none}
+body.season-newyear :is(.day-detail-panel,.calendar-board,.plan-bubble,.summary-card,.ai-daily-card,.holiday-card,.note-editor-card):has(> .seasonal-snow-cap[data-ornament]){
+ padding-top:max(22px,1.4rem)!important
 }

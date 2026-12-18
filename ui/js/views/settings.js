@@ -8,7 +8,7 @@ const SettingsView = {
     card.className = "settings-card";
     card.innerHTML = '<h3>Profil resmi <span class="portrait-preview" aria-hidden="true"></span></h3><div class="portrait-list" role="group" aria-label="Profil resmi seç"></div><small role="status">Yalnızca bu cihazda saklanır.</small>';
     stack.prepend(card);
-    const names = ["Kardan adam","İglo","Ren geyiği","Kurt","Kutup tilkisi","Kutup ayısı","Harflerim"];
+    const names = ["Kardan adam","İglo","Ren geyiği","Kurt","Kutup tilkisi","Kutup ayısı","Harf"];
     const keys = ["snow","igloo","deer","wolf","fox","bear",""];
     const key = "aurora.portrait.v1";
     const preview = card.querySelector(".portrait-preview");
@@ -25,12 +25,19 @@ const SettingsView = {
       profile.classList.toggle("has-portrait",i<6);
       preview.replaceChildren();
       if(i<6){preview.append(portrait(i));profile.append(portrait(i));}
-      Array.from(list.children).forEach((b,n)=>b.setAttribute("aria-pressed",String(i===n)));
+      Array.from(list.children).forEach((b,n)=>b.setAttribute("aria-pressed",String(b.dataset.icon===keys[i])));
     }
     names.forEach((name,i)=>{
       const b=document.createElement("button");
       b.type="button";b.title=name;b.setAttribute("aria-label",name);b.dataset.icon=keys[i];
       if(i<6) b.append(portrait(i));
+      else {
+        const glyph=document.createElement("span");
+        glyph.className="portrait-letter";
+        glyph.setAttribute("aria-hidden","true");
+        glyph.textContent=(profile.querySelector(".profile-initials")?.textContent.trim() || DataStore.getUserSettings()?.name?.trim() || "A").slice(0,1).toLocaleUpperCase("tr");
+        b.append(glyph);
+      }
       const caption=document.createElement("span");
       caption.textContent=name;
       b.append(caption);
@@ -39,7 +46,8 @@ const SettingsView = {
         try{localStorage.setItem(key,keys[i]);card.querySelector("small").textContent=name+" seçildi.";}
         catch{card.querySelector("small").textContent="Seçim yalnızca bu oturumda geçerli.";}
       };
-      list.append(b);
+      if (i === 6) list.prepend(b);
+      else list.append(b);
     });
     list.addEventListener("keydown",event=>{
       const target=event.target.closest("button");

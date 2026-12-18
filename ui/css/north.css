@@ -604,3 +604,11 @@ html.desktop-app #tbUpdate svg{width:16px;height:16px}
  html.desktop-app #auroraTitlebar .tb-app-ver{display:block;font-size:11px;opacity:1}
 }
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){html.desktop-app:root body #auroraTitlebar{background:var(--surface)!important}}
+
+@media(min-width:1310px){
+ html.desktop-app #auroraTitlebar .tb-brand :is(.tb-logo,.tb-app-name){display:block}
+ html.desktop-app #auroraTitlebar .tb-logo{width:28px;height:28px}
+ html.desktop-app #auroraTitlebar .tb-app-name{font-size:17px;letter-spacing:-.04em}
+ html.desktop-app #winterPendants{left:202px;width:22px}
+ html.desktop-app.platform-macos #winterPendants{left:269px}
+}

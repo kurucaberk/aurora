@@ -394,7 +394,7 @@
     if(top&&!ctx.isUpdating){
       const label=ctx.deferredUpdateInfo?.downloaded?"Klasörü aç":ctx.deferredUpdateInfo?"İndir":"Güncelle";
       top.querySelector("span").textContent=label;
-      top.title=ctx.deferredUpdateInfo?.downloaded?"İndirilen kurulumu göster":"Güncellemeleri denetle";
+      top.title=ctx.deferredUpdateInfo?.downloaded?"İndirilen kurulumu göster":ctx.deferredUpdateInfo?"Yeni sürümü indir":"Güncellemeleri denetle";
       top.setAttribute("aria-label",top.title);
     }
     const btn = document.getElementById("sbCheckUpdateBtn");
@@ -1178,7 +1178,7 @@
   function scheduleStartupUpdateCheck() {
     if (window.__auroraAutoUpdateChecked) return;
     window.__auroraAutoUpdateChecked = true;
-    // Run startup update check only when opted in via Desktop Settings
+    // Respect the persisted preference, including an explicit opt-out.
     if (!ctx.status.autoUpdateCheck) return;
     setTimeout(async () => {
       if (!ctx.status.autoUpdateCheck || ctx.isUpdating || ctx.updateUpToDate) return;

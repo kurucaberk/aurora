@@ -373,8 +373,9 @@ Object.assign(CalendarView, {
 
   _scheduleSignature(data) {
     if (!data) return "";
-    const bSig = (data.blocks || []).map((b) => `${b.id}:${b.time}:${b.durationMin}:${b.priority}:${b.completed ? 1 : 0}:${b.conflict ? 1 : 0}:${b.duplicate ? 1 : 0}`).join(",");
-    return `${data.date}|${bSig}|${(data.conflicts || []).length}|${(data.duplicates || []).length}|${data.dayInsight || ""}`;
+    // The ambient summary has its own transition and doesn't affect the grid.
+    return JSON.stringify([data.date, data.blocks, data.allDayItems, data.freeSlots,
+      data.conflicts, data.duplicates, data.examBusy, data.shiftBusy, data.leaveBusy]);
   },
 
   async refreshSmartSchedule(forceRedraw = false) {
@@ -392,7 +393,10 @@ Object.assign(CalendarView, {
       const prevSig = this._scheduleSignature(this._lastScheduleData);
       const nextSig = this._scheduleSignature(data);
       this._lastScheduleData = data;
-      if (!forceRedraw && prevSig === nextSig) return;
+      if (!forceRedraw && prevSig === nextSig) {
+        if (typeof AmbientAiManager !== "undefined") AmbientAiManager.renderCalendarBar();
+        return;
+      }
       this.renderConflictBanner(data);
       if (this.viewMode === "timeline") {
         this.renderTimeline(data);

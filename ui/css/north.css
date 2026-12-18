@@ -374,7 +374,15 @@ html:root:not([data-theme=dark]){
  --shadow-md:0 10px 28px #24547812;--shadow-sm:0 3px 12px #2454780b
 }
 html:root:root:not([data-theme=dark]) body #seasonalAuroraTopGlow {
- background: url(../polar-morning.svg) center top / 100% 100% no-repeat!important
+ background:linear-gradient(100deg,#f1f8ff54,transparent 62%),url(../polar-morning.webp) 54% 50% / cover no-repeat!important;
+ -webkit-mask-image:linear-gradient(#000 38%,#000d 64%,transparent 100%);
+ mask-image:linear-gradient(#000 38%,#000d 64%,transparent 100%)
+}
+@media(max-width:768px){
+ html:root:root:not([data-theme=dark]) body #seasonalAuroraTopGlow{height:clamp(275px,43vh,410px);background-position:center,61% 48%!important}
+}
+html:root:root:not([data-theme=dark]) body #seasonalAuroraTopGlow canvas {
+ opacity:.16!important
 }
 html:root:root:not([data-theme=dark]) body #seasonalAuroraTopGlow canvas{mix-blend-mode:screen}
 html:root:root:not([data-theme=dark]) body :is(.view-title,.greeting-title,.view-subtitle,.live-datetime,.live-clock,.hero-brand-title,.brand-name,.cal-title,.tb-app-name){

@@ -190,7 +190,9 @@ impl AiClient {
         }
         let today = Local::now().format("%Y-%m-%d").to_string();
         let items = db.list_items();
-        let fp = format!("{today}|{}|{}|{}", items.len(), settings.role, settings.ai_tone);
+        // Cache the exact context and instructions used to generate these insights.
+        let ctx = build_context_summary(&today, &items, &settings);
+        let fp = key_hash(&format!("{ctx}\0{}", tone_directive(&settings)));
 
         if !force {
             if let Some(cached) = db.get_ai_cache("ambient_v4") {
@@ -212,7 +214,6 @@ impl AiClient {
             return json!({ "ok": true, "mode": "local", "cached": false, "insights": local, "updatedAt": utc_now_iso() });
         }
 
-        let ctx = build_context_summary(&today, &items, &settings);
         let sys = format!(
             "Sen Aurora'nın sessiz inceleme motorusun. SADECE JSON döndür: \
              {{\"home\":\"...\",\"calendar\":\"...\",\"calendarDay\":\"...\",\"notes\":\"...\",\"holidays\":\"...\"}}. \
@@ -336,7 +337,7 @@ impl AiClient {
 
         let (reply, actions, fallback) = if api_key.is_empty() {
             (
-                "Canlı AI sohbeti için Ayarlar sekmesinden NVIDIA NIM API anahtarını eklemen gerekiyor. Anahtar yalnızca cihazının güvenli kasasında (keyring) saklanır.".to_string(),
+                "Sohbete başlamak için Ayarlar’dan NVIDIA anahtarını ekle.".to_string(),
                 Vec::new(),
                 true,
             )
@@ -391,7 +392,7 @@ impl AiClient {
                                         .map(|id| valid_ids.contains(id))
                                         .unwrap_or(false)
                                 } else {
-                                    a["title"].as_str().map(|t| !t.trim().is_empty()).unwrap_or(false)
+                                    a["op"].as_str() == Some("add") && a["title"].as_str().map(|t| !t.trim().is_empty()).unwrap_or(false)
                                 }
                             })
                             .collect();

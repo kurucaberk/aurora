@@ -265,11 +265,12 @@ const AiProfileManager = {
           Toast.show((d && d.error) || "Talimat düzenlenemedi");
           return;
         }
+        if (ta.value.trim() !== rawText) return Toast.show("Yeni yazdığın talimatı korudum.");
         this._prevInstrDraft = rawText;
         ta.value = d.optimized.slice(0, 500);
         updateCounter();
         undoBtn?.classList.remove("is-hidden");
-        Toast.show("Talimatın Prompt Engineering ile güçlendirildi — Kaydet ile uygula");
+        Toast.show("Talimatın düzenlendi. Uygulamak için Kaydet’e bas.");
       } catch (_) {
         Toast.show("Talimat düzenlenirken bağlantı hatası");
       } finally {
@@ -1216,7 +1217,16 @@ const AuroraAiHub = {
             if (isDel) {
               const record = DataStore.getItemById(act.itemId);
               if (!record) return Toast.show("Kayıt bulunamadı.");
-              if (!window.confirm("Bu kayıt silinsin mi?\n" + record.title)) return;
+              if (!btn.dataset.confirmUntil || Number(btn.dataset.confirmUntil) < Date.now()) {
+                const label = btn.textContent;
+                btn.textContent = "Silmeyi onayla · " + record.title;
+                btn.dataset.confirmUntil = String(Date.now() + 6000);
+                setTimeout(() => {
+                  if (!btn.disabled) btn.textContent = label;
+                  delete btn.dataset.confirmUntil;
+                }, 6000);
+                return;
+              }
             }
             btn.disabled = true;
             let write;

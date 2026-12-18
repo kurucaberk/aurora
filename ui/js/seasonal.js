@@ -196,65 +196,11 @@ const SeasonalAtmosphere = (() => {
     wrap.setAttribute("aria-hidden", "true");
     sidebar.appendChild(wrap);
 
-    const BAUBLE_PALETTES = {
-      orbRuby: ["#FB7185", "#BE123C", "#7F1028", "#3F0714"],
-      orbGold: ["#FEF3C7", "#D9A441", "#8C5E1A", "#4A300B"],
-      orbAurora: ["#def9eb", "#438589", "#13454b", "#062428"],
-    };
-
-    function drawBauble(ctx, cx, cy, r, paletteKey) {
-      const stops = BAUBLE_PALETTES[paletteKey] || BAUBLE_PALETTES.orbGold;
-      ctx.save();
-
-      // Gölge
-      ctx.fillStyle = "rgba(5,8,16,0.38)";
-      ctx.beginPath();
-      ctx.ellipse(cx + 0.8, cy + 1.4, r * 0.96, r * 0.92, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Altın ip
-      ctx.strokeStyle = "rgba(212,175,55,0.75)";
-      ctx.lineWidth = 0.7;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - r - 4.2);
-      ctx.lineTo(cx, cy - r - 0.8);
-      ctx.stroke();
-
-      // Metal kapak
-      const capGrad = ctx.createLinearGradient(cx - 1.7, 0, cx + 1.7, 0);
-      capGrad.addColorStop(0, "#8C5E1A");
-      capGrad.addColorStop(0.5, "#FDE68A");
-      capGrad.addColorStop(1, "#784E14");
-      ctx.fillStyle = capGrad;
-      ctx.fillRect(cx - 1.7, cy - r - 1.5, 3.4, 2.4);
-
-      // Cam küre
-      const grad = ctx.createRadialGradient(
-        cx - r * 0.32, cy - r * 0.44, r * 0.08,
-        cx, cy, r * 1.1
-      );
-      grad.addColorStop(0, stops[0]);
-      grad.addColorStop(0.34, stops[1]);
-      grad.addColorStop(0.76, stops[2]);
-      grad.addColorStop(1, stops[3]);
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Parlaklık yansıması
-      ctx.fillStyle = "rgba(255,255,255,0.78)";
-      ctx.beginPath();
-      ctx.ellipse(cx - r * 0.34, cy - r * 0.34, r * 0.28, r * 0.17, (-32 * Math.PI) / 180, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = "rgba(255,255,255,0.85)";
-      ctx.beginPath();
-      ctx.arc(cx - r * 0.14, cy - r * 0.52, r * 0.08, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.restore();
-    }
+    // The pendants hang from the viewport edge, independently of the foliage.
+    const pendants = document.createElement("div");
+    pendants.id = "winterPendants";
+    pendants.setAttribute("aria-hidden","true");
+    document.body.append(pendants);
 
     function drawStaticLed(ctx, lx, ly, haloR, coreR, isCool) {
       const grad = ctx.createRadialGradient(lx, ly, 0, lx, ly, haloR);
@@ -295,6 +241,10 @@ const SeasonalAtmosphere = (() => {
       });
       if(layers.some(g=>!g)) return;
       const [ctx]=layers;
+      const frost=document.documentElement.dataset.theme!=="dark";
+      const needles=frost?["#ffffff","#dbedf8"]:["#398568","#195545"];
+      const stems=frost?["#9cbdd4","#edf8ff","#ffe1ab"]:["#163d31","#436449","#d0a767"];
+      const cones=frost?["#bad6e9","#fff","#d9eefa"]:["#946038","#bc8957","#80512c"];
       let seed=3707;
       const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
       const curve=t=>29+3.1*Math.sin(16*t-.55)+2.7*Math.sin(29*t+.4)+1.5*Math.cos(7*t);
@@ -304,9 +254,9 @@ const SeasonalAtmosphere = (() => {
       };
       function sprig(x,y,theta,len) {
         ctx.save();ctx.translate(x,y);ctx.rotate(theta);
-        line(0,0,len,0,.9,"#4e6641");
+        line(0,0,len,0,.9,stems[0]);
         for(const side of [-1,1]){
-          ctx.strokeStyle=x>w*.54?(rnd()>.4?"#abcad7":"#577d90"):(rnd()>.4?"#368161":"#195545");
+          ctx.strokeStyle=needles[rnd()>.4?0:1];
           ctx.lineWidth=.78;ctx.beginPath();
           for(let j=0;j<13;j++){
             const u=j/14, l=(.22+rnd()*.26)*len;
@@ -323,7 +273,7 @@ const SeasonalAtmosphere = (() => {
           const y=curve(x/w)+Math.sin(.024*x+k*2.4)*(k===2?5:3);
           if(x) ctx.lineTo(x,y);else ctx.moveTo(x,y);
         }
-        ctx.lineWidth=[2.8,1.2,.68][k];ctx.strokeStyle=["#163d31","#416044","#d0a767"][k];ctx.stroke();
+        ctx.lineWidth=[2.8,1.2,.68][k];ctx.strokeStyle=stems[k];ctx.stroke();
       }
       for(let x=-8;x<w+15;){
         const t=x/w, d=density(t), y=curve(t), dir=Math.sin(23*t+.7)>0?0:Math.PI;
@@ -336,7 +286,7 @@ const SeasonalAtmosphere = (() => {
         if(rnd()<.115*d+.03) {
           for(let j=0;j<3;j++) {
             const bx=x+Math.cos(2.1*j)*2.6, by=y+Math.sin(2.1*j)*2.5;
-            ctx.fillStyle=t>.54?["#6d8eaa","#aec9df","#4b6983"][j]:["#946038","#bc8957","#80512c"][j];
+            ctx.fillStyle=cones[j];
             ctx.beginPath();ctx.arc(bx,by,2.4,0,2*Math.PI);ctx.fill();
             ctx.fillStyle="#fff4db";ctx.fillRect(bx-1,by-1,.98,.98);
           }
@@ -353,23 +303,13 @@ const SeasonalAtmosphere = (() => {
         drawStaticLed(ctx,x,y,r*1.7,1,false);
       }
       const mobile=w<=768;
-      const ornaments=mobile?[.05,.32,.68,.95]:[.027,.064,.21,.316,.456,.59,.674,.815,.94,.976];
-      ornaments.forEach((t,i)=>{
-        const x=w*t,y=curve(t),r=3.5+rnd()*3.8;
-        const end=Math.min(53,y+6+rnd()*9);
+      const stars=mobile?[.12,.68]:[.064,.21,.456,.674,.94];
+      stars.forEach((t,i)=>{
+        const x=w*t,y=curve(t);
+        const end=Math.min(51,y+6+rnd()*9);
         line(x,y,x,end,.7,"#f9cf7e");
-        if(i%2===0) {
-          star(x,end,7);
-          drawStaticLed(layers[1+i%4/2],x,end,13,1.3,false);
-        } else {
-          drawBauble(ctx,x,end,6.6,"orbAurora");
-          for(let j=0;j<3;j++) {
-            const y0=end-3+j*2;
-            line(x,y0,x-1.6-j*.7,y0+2,.6,"#f7cf83");
-            line(x,y0,x+1.6+j*.7,y0+2,.6,"#f7cf83");
-          }
-          drawStaticLed(layers[2],x-2,end-3,6,.7,false);
-        }
+        star(x,end,7);
+        drawStaticLed(layers[1+i%2],x,end,13,1.3,false);
       });
       for(let x=5;x<w;x+=9+27*rnd()){
         const y=curve(x/w)+6*Math.sin(.024*x+4.8),size=3+4*rnd();
@@ -380,8 +320,11 @@ const SeasonalAtmosphere = (() => {
         }
       }
       wrap.replaceChildren(...layers.map(g=>g.canvas));
+      wrap.dataset.foliage = frost ? "frost" : "pine";
     }
 
+    const paletteObserver = new MutationObserver(renderGarland);
+    paletteObserver.observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
     renderGarland();
     let timer = null;
     const onResize = () => {
@@ -394,6 +337,8 @@ const SeasonalAtmosphere = (() => {
       clearTimeout(timer);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("aurora:perfchange", renderGarland);
+      paletteObserver.disconnect();
+      pendants.remove();
       wrap.remove();
     };
   }

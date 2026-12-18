@@ -380,16 +380,13 @@ html:root:root:not([data-theme=dark]) body #seasonalAuroraTopGlow canvas{mix-ble
 html:root:root:not([data-theme=dark]) body :is(.view-title,.greeting-title,.view-subtitle,.live-datetime,.live-clock,.hero-brand-title,.brand-name,.cal-title,.tb-app-name){
  color:var(--text)!important;text-shadow:none!important
 }
-html:root:root:not([data-theme=dark]) body :is(.calendar-board,.day-detail-panel,.settings-card,.summary-card,.ai-hub-shell,.note-editor-card,.note-card,.holiday-card){
- background:#f8fcfff2!important;border-color:#c9dfe9!important;box-shadow:var(--shadow-sm)!important
-}
-html:root:root:not([data-theme=dark]) body .sidebar{background:#edf9fff5!important;border-color:#ffffffa6}
+
 html:root:root:not([data-theme=dark]) body .sidebar :is(.nav-item,#cmdPaletteBtn,.nav-label){color:#17394a!important}
 html:root:root:not([data-theme=dark]) body .sidebar :is(.nav-item.is-active,.nav-item:hover,#northAdd){background:#9df4df!important;color:#062e31!important}
 html:root:root:not([data-theme=dark]) body .sidebar-footer .nav-item[data-view=settings]{background:#c8e9f4;border-color:#bdd8e8}
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
  html:root:root body .sidebar{backdrop-filter:blur(13px) saturate(120%)!important;-webkit-backdrop-filter:blur(13px) saturate(120%)!important}
- html:root:root:not([data-theme=dark]) body .sidebar{background:#ecfaff80!important}
+ 
  html:root:root:is(.perf-lite,.desktop-sleeping) body .sidebar{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 }
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
@@ -454,4 +451,66 @@ html body .aurora-ambient-text{line-height:1.45;text-wrap:pretty}
  #calendarGrid .cal-day-top{justify-content:center}
  #calTimelinePane .day-pin{width:100%;padding:10px;background:var(--ice);border-radius:12px;border:0}
  #calTimelinePane .cal-tl-date-title{font-size:15px}
+}
+
+/* One optical recipe in both palettes. */
+html:root {
+ --glass-opacity: .78;
+ --glass-base:248,252,255;
+ --glass-rim:255,255,255;
+ --glass-depth:19,70,99;
+ --glass-radius:22px;
+ --glass-blur:blur(14px) saturate(135%);
+ --glass-ease:cubic-bezier(.22,.75,.25,1);
+ --glass-fill:rgba(var(--glass-base),var(--glass-opacity));
+ --glass-edge:rgba(var(--glass-rim),.38);
+ --glass-shadow:inset 0 1px 0 rgba(var(--glass-rim),.32),inset 0 -1px 0 rgba(var(--glass-depth),.10),0 8px 25px rgba(var(--glass-depth),.10);
+}
+html:root[data-theme=dark]{
+ --glass-base:12,30,48;
+ --glass-rim:141,195,218;
+ --glass-depth:0,9,20
+}
+html:root:root:root body .sidebar {
+ background:rgba(var(--glass-base),.68)!important;
+ border-color:var(--glass-edge)!important;
+ box-shadow:var(--glass-shadow)
+}
+html:root:root body :is(#calTimelinePane,.calendar-board,.day-detail-panel,.summary-card,.settings-card,.ai-daily-card,.ai-hub-shell,.note-card,.note-editor-card,.holiday-card,.vision-upload-card,.vision-confirm-card,.vision-loading-card,.aurora-ambient-bar,.calendar-controls,.plan-bubble,.aurora-workspace-drawer,.tb-pomo-popover,.tb-opacity-popover,#cmdDialog,.picker-panel,.dropdown-menu,.context-menu,.desktop-update-modal){
+ background:linear-gradient(144deg,rgba(var(--glass-rim),.13),transparent 32%,transparent 72%,rgba(var(--glass-rim),.06)),var(--glass-fill)!important;
+ border:1px solid var(--glass-edge)!important;
+ border-radius:var(--glass-radius)!important;
+ box-shadow:var(--glass-shadow)!important;
+ -webkit-backdrop-filter:var(--card-blur,var(--glass-blur))!important;
+ backdrop-filter:var(--card-blur,var(--glass-blur))!important
+}
+html:root body :is(.aurora-ambient-bar,.calendar-controls,.plan-bubble,.dropdown-menu,.context-menu){--glass-radius:16px}
+html:root body :is(.note-card,.holiday-card,.settings-card,.ai-hub-shell,.plan-bubble,.aurora-ambient-bar),
+html:root body :is(#calTimelinePane,.calendar-board,.day-detail-panel,.summary-card,.settings-card,.ai-daily-card,.ai-hub-shell,.note-card,.note-editor-card,.holiday-card,.vision-upload-card,.vision-confirm-card,.vision-loading-card,.aurora-ambient-bar,.calendar-controls,.plan-bubble,.aurora-workspace-drawer,.tb-pomo-popover,.tb-opacity-popover,#cmdDialog,.picker-panel,.dropdown-menu,.context-menu,.desktop-update-modal) :is(#calTimelinePane,.calendar-board,.day-detail-panel,.summary-card,.settings-card,.ai-daily-card,.ai-hub-shell,.note-card,.note-editor-card,.holiday-card,.vision-upload-card,.vision-confirm-card,.vision-loading-card,.aurora-ambient-bar,.calendar-controls,.plan-bubble,.aurora-workspace-drawer,.tb-pomo-popover,.tb-opacity-popover,#cmdDialog,.picker-panel,.dropdown-menu,.context-menu,.desktop-update-modal){--card-blur:none}
+html:root body :is(.perf-lite,.desktop-sleeping),html:root:is(.perf-lite,.desktop-sleeping){--glass-blur:none}
+@media(prefers-reduced-motion:no-preference){
+ html:root:root body :is(#calTimelinePane,.calendar-board,.day-detail-panel,.summary-card,.settings-card,.ai-daily-card,.ai-hub-shell,.note-card,.note-editor-card,.holiday-card,.vision-upload-card,.vision-confirm-card,.vision-loading-card,.aurora-ambient-bar,.calendar-controls,.plan-bubble,.aurora-workspace-drawer,.tb-pomo-popover,.tb-opacity-popover,#cmdDialog,.picker-panel,.dropdown-menu,.context-menu,.desktop-update-modal),html:root:root:root body .sidebar{
+  transition:background-color .28s var(--glass-ease),border-color .28s var(--glass-ease),opacity .2s var(--glass-ease),transform .24s var(--glass-ease)
+ }
+ html:root body .view.is-active>.view-container{animation:glass-arrive .235s var(--glass-ease)}
+}
+@keyframes glass-arrive{from{opacity:.65;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
+ html:root:root{--glass-blur:none;--glass-opacity:1}
+ html:root:root:root body .sidebar{background:var(--surface)!important}
+}
+@media(prefers-reduced-motion:reduce){
+ html:root:root body :is(#calTimelinePane,.calendar-board,.day-detail-panel,.summary-card,.settings-card,.ai-daily-card,.ai-hub-shell,.note-card,.note-editor-card,.holiday-card,.vision-upload-card,.vision-confirm-card,.vision-loading-card,.aurora-ambient-bar,.calendar-controls,.plan-bubble,.aurora-workspace-drawer,.tb-pomo-popover,.tb-opacity-popover,#cmdDialog,.picker-panel,.dropdown-menu,.context-menu,.desktop-update-modal),html:root:root:root body .sidebar{transition:none!important}
+}
+/* Leave the pendant strings clear of both the logo and the lower branch. */
+#winterPendants{position:fixed;pointer-events:none;top:var(--top);left:5px;z-index:91;width:min(40px,calc((var(--nav) - 18px) * .68));aspect-ratio:96/140;background:url(../pendants.svg) center top / contain no-repeat}
+@media(min-width:769px){
+ html:root:root:root body.season-newyear .sidebar{padding-inline-start:max(46px,4.445vw)!important}
+}
+@media(max-width:768px){
+ #winterPendants{display:none}
+ body.season-newyear :is(.view-title,.greeting-title)::after{content:"";display:inline-block;vertical-align:top;width:25px;height:36px;margin:-7px 0 -4px 9px;background:url(../pendants.svg) center top / contain no-repeat;pointer-events:none}
+}
+@media(prefers-reduced-motion:no-preference){
+ #winterPendants::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 13% 9% at 20% 45%,#fff9,transparent),radial-gradient(ellipse 18% 11% at 48% 59%,#fff9,transparent);animation:lantern 4.8s ease-in-out infinite alternate}
 }

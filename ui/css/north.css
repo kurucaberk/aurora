@@ -417,16 +417,13 @@ html body #view-calendar #calendarGrid .cal-day-cell{
  border-radius:14px;box-shadow:none!important;font-variant-numeric:tabular-nums
 }
 html body #view-calendar #calendarGrid .is-outside{background:transparent!important;opacity:.48}
-html body #view-calendar #calendarGrid .cal-day-cell:is(:hover,.is-selected){background:var(--ice)!important;border-color:var(--accent)!important}
-html body #view-calendar #calendarGrid .cal-day-cell.is-selected{box-shadow:inset 0 0 0 1px var(--accent)!important;opacity:1}
+
+
 #calendarGrid .cal-day-top{display:flex;align-items:center;justify-content:space-between}
 #calendarGrid .day-progress{color:var(--muted);font:600 10px/1 system-ui}
 #calendarGrid .cal-day-num{font:700 14px/1.35 system-ui;letter-spacing:-.03em}
 #calendarGrid .cal-today-dot{display:none}
 #calendarGrid .is-today .cal-day-num{display:grid;place-items:center;border-radius:50%;background:var(--accent);color:var(--on-accent);width:1.55em;height:1.55em}
-#calendarGrid .cal-day-items .cal-pill{border:0;border-inline-start:2px solid currentColor;border-radius:2px 6px 6px 2px;padding-inline:4px;font-size:11px;box-shadow:none}
-#calendarGrid .cal-pill-event{background:var(--accent-soft);color:var(--accent)}
-#calendarGrid .cal-pill-note{background:var(--secondary-soft);color:var(--secondary)}
 #view-calendar #northWeek{gap:clamp(4px,1vw,14px)}
 #view-calendar #northWeek button{position:relative;align-items:center;gap:6px;min-width:0;padding:13px 0;background:var(--surface);color:var(--text);border:1px solid var(--rule);box-shadow:var(--shadow-sm);border-radius:17px}
 #view-calendar #northWeek button[aria-pressed=true]{background:var(--accent);color:var(--on-accent)}
@@ -566,9 +563,7 @@ html.desktop-app:root:root:root body .aurora-titlebar{
  backdrop-filter:blur(13px) saturate(135%)!important
 }
 html.desktop-app:root{--glass-opacity:.56;--glass-blur:blur(9px) saturate(128%)}
-html.desktop-app:root body #view-calendar #calendarGrid .cal-day-cell:not(.is-selected):not(:hover){
- background:rgba(var(--glass-base),.35)!important;border-color:rgba(var(--glass-rim),.14)!important
-}
+
 html.desktop-app:root body .view.is-active>.view-container{animation:none!important;transition:none!important}
 @media(prefers-reduced-motion:no-preference){
 
@@ -674,16 +669,86 @@ html:root:root body .sidebar #cmdPaletteBtn,html:root:root body .view-header .vi
 html:root:root body #view-calendar .view-header .view-subtitle{display:none}
 html:root:root body #view-calendar .calendar-controls{--glass-radius:24px;gap:6px;padding:4px 8px}
 html body #view-calendar .calendar-controls .cal-mode-switcher{background:var(--cell);padding:2px}
-html:root:root body #view-calendar #calendarGrid .cal-day-cell:not(.is-selected):not(:hover){
- border-color:var(--line)!important;background:linear-gradient(150deg,rgba(var(--glass-rim),.085),transparent 58%),var(--cell)!important;box-shadow:inset 0 1px rgba(var(--glass-rim),.17)!important
+/* Month artwork. Grid dimensions and compact mobile markers stay independent. */
+#view-calendar[data-mode=month] {
+ --month-pane:rgba(205,230,249,.56);
+ --day-face:linear-gradient(145deg,#a9cee955,#cee6fa5c);
+ --day-rule:#f8fdffe0;
+ --day-edge:inset 0 0 0 1px #5085ae20;
+ --day-selected:#006956;--day-halo:#00776824;--day-fill:#8ce7dc42;
+ --day-alert:#d9436778;--day-alert-face:linear-gradient(155deg,#ffabc54d,#e788a31a);
+ --chip-event:#38c7ae32;--ink-event:#00554d;--dot-event:#008477;
+ --chip-note:#4599dc2e;--ink-note:#114f88;--dot-note:#2486c8;
+ --chip-critical:#ed567957;--ink-critical:#701732;
+ --chip-holiday:#667e9126;--ink-holiday:#29495e;--dot-holiday:#eb7191;
+ --year-end:#087166;
 }
-html:root:root body #view-calendar #calendarGrid .cal-day-cell.has-critical:not(.is-selected):not(:hover){
- border-color:color-mix(in srgb,var(--danger-ink) 58%,var(--line))!important;background:var(--danger-wash)!important
+html[data-theme=dark] #view-calendar[data-mode=month] {
+ --month-pane:rgba(6,29,42,.56);
+ --day-face:linear-gradient(145deg,#0518258c,#0b293545);
+ --day-rule:#96d0ea27;--day-edge:inset 0 1px #ffffff06;
+ --day-selected:#83ffed;--day-halo:#42efe657;--day-fill:#14435080;
+ --day-alert:#ff5878d9;--day-alert-face:linear-gradient(160deg,#a4234652,#441a312b);
+ --chip-event:#1499814a;--ink-event:#d1fff5;--dot-event:#8af8d5;
+ --chip-note:#9068cb52;--ink-note:#f2e8ff;--dot-note:#c699fe;
+ --chip-critical:#c932596b;--ink-critical:#fff0f4;
+ --chip-holiday:#b2c7d11c;--ink-holiday:#e2eaf2;--dot-holiday:#ffb57e;
+ --year-end:#d59622;
 }
-html:root:root body #view-calendar #calendarGrid .cal-day-cell.is-selected{
- background:color-mix(in srgb,var(--accent) 14%,var(--cell))!important;box-shadow:inset 0 0 0 1px var(--selection),0 2px 6px color-mix(in srgb,var(--selection) 12%,transparent)!important
+#view-calendar[data-mode=month] .calendar-board{--glass-fill:var(--month-pane)}
+html body #view-calendar[data-mode=month] #calendarGrid .cal-day-cell {
+ 
+ background:var(--face,var(--day-face))!important;border-color:var(--stroke,var(--day-rule))!important;box-shadow:var(--rim,var(--day-edge))!important
 }
-#calendarGrid .cal-day-items .cal-pill.is-prio-3{background:var(--danger-wash);color:var(--danger-ink)}
+#calendarGrid .cal-hover-glow{display:none}
+#view-calendar[data-mode=month] #calendarGrid .cal-day-cell:active:not(.is-selected):not(.has-critical){
+ --rim:inset 0 0 0 2px var(--day-selected),inset 0 0 12px var(--day-halo)
+}
+#view-calendar[data-mode=month] #calendarGrid .cal-day-cell.is-outside{opacity:.53}
+#view-calendar[data-mode=month] #calendarGrid .cal-day-cell.has-critical{
+ --stroke:var(--day-alert);--face:var(--day-alert-face);--rim:inset 0 1px var(--day-alert)
+}
+body.season-newyear #view-calendar[data-mode=month] #calendarGrid .cal-day-cell[data-date$="-12-31"]:not(.has-critical){--stroke:var(--year-end)}
+@media(hover:hover){
+ #view-calendar[data-mode=month] #calendarGrid .cal-day-cell:hover:not(.is-selected):not(.has-critical):not(:active){
+  --rim:inset 0 0 0 1px color-mix(in srgb,var(--day-selected) 48%,transparent);
+  --stroke:color-mix(in srgb,var(--day-selected) 42%,var(--day-rule))
+ }
+}
+#view-calendar[data-mode=month] #calendarGrid .cal-day-cell.is-selected{
+ --face:var(--day-fill);--stroke:var(--day-selected)!important;
+ --rim:inset 0 0 0 1px var(--day-selected),0 0 9px var(--day-halo);opacity:1
+}
+#view-calendar[data-mode=month] #calendarGrid .is-today .cal-day-num{
+ background:color-mix(in srgb,var(--dot-event) 40%,var(--surface));
+ color:var(--text);box-shadow:inset 0 0 0 1px var(--dot-event)
+}
+html[data-theme=dark] #view-calendar[data-mode=month] #calendarGrid .is-today .cal-day-num{background:var(--dot-event);color:#04252c}
+#calendarGrid .cal-day-items .cal-pill{
+ align-self:flex-start;max-width:100%;box-sizing:border-box;border:0!important;
+ border-radius:999px;box-shadow:none;gap:3px;line-height:1.24;padding:1px 5px;font-size:11px;flex-shrink:0
+}
+#calendarGrid .cal-pill-event{background:var(--chip-event);color:var(--ink-event)}
+#calendarGrid .cal-pill-note{background:var(--chip-note);color:var(--ink-note)}
+#calendarGrid .cal-pill-holiday{background:var(--chip-holiday);color:var(--ink-holiday)}
+#calendarGrid .cal-day-items .cal-pill.is-prio-3{background:var(--chip-critical)!important;color:var(--ink-critical)!important}
+#calendarGrid .cal-pill-label{padding:0}
+#calendarGrid .cal-pill-more{color:var(--text);font-weight:600}
+#calendarGrid .cal-pill-prio-dot.prio-3{background:#fb4667}
+#calendarGrid .cal-pill-prio-dot.prio-2{background:#f6aa0e}
+#view-calendar[data-mode=month] .calendar-legend{border:0}
+#view-calendar .calendar-legend .dot-accent,#calendarGrid .cal-m-dot.is-event{background:var(--dot-event)}
+#view-calendar .calendar-legend .dot-secondary,#calendarGrid .cal-m-dot.is-note{background:var(--dot-note)}
+#view-calendar .calendar-legend .dot-warm,#calendarGrid .cal-m-dot.is-holiday{background:var(--dot-holiday)}
+@media(min-width:769px){
+ #calendarGrid .cal-day-top .cal-day-num-group .cal-day-num{height:20px;width:20px}
+ #calendarGrid .is-today .cal-day-num-group::after{content:"";width:5px;height:5px;border-radius:50%;background:#27b5db}
+
+ #calendarGrid .cal-day-cell.is-past .cal-pill:not(.is-completed){font-style:italic}
+}
+@media(prefers-contrast:more),(prefers-reduced-transparency:reduce){
+ html:root #view-calendar[data-mode=month] {--month-pane:var(--surface);--day-face:var(--surface);--day-rule:var(--muted);--day-fill:var(--accent-soft)}
+}
 #view-calendar .day-item-card{border:1px solid var(--glass-edge);background:var(--cell);border-radius:12px;padding:11px 13px}
 #view-calendar .day-item-card.redline{border-inline-start:4px solid var(--danger-ink)}
 #view-calendar .day-item-content{color:var(--text);opacity:1}
@@ -714,7 +779,7 @@ html:root:root body #view-calendar #calendarGrid .cal-day-cell.is-selected{
    aspect-ratio:auto!important;width:100%;height:100%;padding:4px 6px;gap:2px;overflow:hidden;border-radius:13px
  }
  #calendarGrid .cal-day-items{gap:2px}
- #calendarGrid .cal-day-items .cal-pill{border-radius:8px;line-height:1.22;padding:1px 5px;font-size:11px;flex-shrink:0}
+
  #calendarGrid .cal-day-num{font-size:13px;line-height:17px}
  #calendarGrid .is-today .cal-day-num{width:21px;height:21px}
 }
@@ -749,7 +814,7 @@ html body #view-settings .settings-container{width:min(100%,760px);max-width:non
 #view-settings .view-subtitle{margin-inline:auto}
 #aiHubMessages{gap:24px;padding-block:8px;flex-shrink:0}
 html body #aiHubMessages .ai-hub-msg .ai-hub-bubble{max-width:min(62ch,92%);padding:17px 21px}
-html body #aiHubMessages .ai-hub-msg-text{font-size:16px;line-height:1.78;letter-spacing:.008em}
+html body #aiHubMessages .ai-hub-msg-text{font-size:16px;line-height:1.78;letter-spacing:.008em;overflow-wrap:anywhere;max-inline-size:68ch}
 #aiHubMessages .chat-author{margin-bottom:8px}
 #aiHubMessages .ai-hub-msg-text > * + *{margin-top:.9em}
 #aiHubMessages .ai-hub-msg-text li+li{margin-top:.55em}
@@ -893,14 +958,14 @@ html body #aiHubMessages .ai-hub-msg-text{font-weight:450}
 #aiHubMessages .ai-hub-msg-text strong{font-weight:720}
 html body #aiHubInput::placeholder{opacity:1;color:var(--muted)}
 @media(prefers-reduced-motion:no-preference){
- html:not(.perf-lite) body .view.is-active :is(.view-header,.hero-header,.ai-hub-topbar){animation:polar-in .21s cubic-bezier(.2,.75,.25,1)}
- html:not(.perf-lite) body .view.is-active :is(.calendar-layout,.settings-stack,.notes-grid,.holidays-grid,.summary-grid,.ai-hub-stage){animation:polar-fade .19s ease-out}
+ html:not(.perf-lite) body .view.is-active :is(.view-header,.hero-header,.ai-hub-topbar){animation:polar-in .17s cubic-bezier(.2,.75,.25,1)}
+ html:not(.perf-lite) body .view.is-active :is(.calendar-layout,.settings-stack,.notes-grid,.holidays-grid,.summary-grid,.ai-hub-stage){animation:polar-fade .17s ease-out}
  html:not(.perf-lite) body #aiHubMessages .ai-hub-msg:last-child{animation:polar-in .2s ease-out}
  html:not(.perf-lite) body #aiHubPrefsBackdrop:not(.is-hidden) #aiHubPrefsDrawer{animation:polar-in .22s ease-out}
  html body .view.is-active{animation:none}
 }
-@keyframes polar-in{from{opacity:.78;transform:translateY(4px)}to{opacity:1;transform:none}}
-@keyframes polar-fade{from{opacity:.82}to{opacity:1}}
+@keyframes polar-in{from{opacity:.88;transform:translateY(2px)}to{opacity:1;transform:none}}
+@keyframes polar-fade{from{opacity:.9}to{opacity:1}}
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
  html:root:root body :is(.settings-card,.ai-hub-shell,.aurora-ambient-bar,.note-card,.summary-card,.holiday-card,.day-detail-panel),html:root body #aiHubPrefsBody .settings-card{--glass-fill:var(--surface)}
 }
@@ -910,10 +975,10 @@ html body #aiHubInput::placeholder{opacity:1;color:var(--muted)}
 #view-calendar[data-mode=month] .calendar-weekdays span{font-weight:650;letter-spacing:.025em}
 #view-calendar[data-mode=month] #calendarGrid .cal-day-cell.is-past:not(.is-outside){opacity:1}
 #calendarGrid .cal-day-cell.is-past:not(.is-selected) .cal-day-num{color:var(--muted)}
-#calendarGrid .cal-day-cell.is-past:not(.is-selected) .cal-day-items{opacity:.74}
+#calendarGrid .cal-day-cell.is-past:not(.is-selected) .cal-day-items{opacity:.94}
 #calendarGrid .cal-day-cell .cal-day-num{box-shadow:none;font-variant-numeric:tabular-nums}
 #view-calendar #calendarGrid .cal-day-cell.is-today .cal-day-num{
-  border-radius:50%;color:var(--on-accent);background:var(--accent);box-shadow:0 1px 3px rgba(var(--glass-depth),.12)
+  border-radius:50%
 }
 html body #view-calendar[data-mode=month] #calendarGrid .cal-day-cell:focus-visible{
   outline:2px solid var(--accent)!important;outline-offset:1px

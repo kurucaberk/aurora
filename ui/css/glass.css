@@ -25,33 +25,29 @@ html body #aiHubSessionList .ai-hub-session-row{
  html body :is(.nav-item,.nav-links a,.btn,.icon-btn,.tb-tool-btn,.tb-win-btn,.icon-action-btn,.download-card,.ai-hub-session-row,.ai-hub-session-del,.cal-mode-btn,.btn-ghost,.btn-soft,.btn-primary){
    transition:box-shadow .18s ease,background-color .18s ease,color .15s ease,border-color .18s ease,opacity .15s ease
  }
- html body [data-glint]:hover{
-   box-shadow:inset 0 1px 0 #ffffff55,inset 0 -1px 0 #76bec933,0 2px 7px #00293f12;
-   background-image:radial-gradient(ellipse 90% 125% at 50% -30%,#ffffff36,transparent 95%)
+ html body [data-glint]:hover{transform:none!important;
+
+   box-shadow:inset 0 1px #ffffff60,inset 0 0 0 1px #83dace50,inset 0 0 16px #80e8ce24;
+
  }
- html body [data-glint="round"]:hover{
-   background-image:radial-gradient(circle closest-side at center,#bafae435 0%,#aff0ef1c 78%,transparent 100%);
-   box-shadow:inset 0 0 0 1px #9ce8df40,inset 0 1px 2px #ffffff50,0 2px 8px #062e4315
- }
+
  html body #aiHubSessionList .ai-hub-session-row:hover{
    background-color:color-mix(in srgb,var(--accent) 11%,transparent);
    box-shadow:inset 0 1px 0 #ffffff2b
  }
  #aiHubSessionList .ai-hub-session-btn:hover{background:none;box-shadow:none}
 }
-@media(prefers-reduced-motion:no-preference) and (hover:hover) and (pointer:fine){
- html body [data-glint="round"]:hover{animation:aurora-orbit .26s ease-out}
- html body [data-glint="pill"]:hover{animation:aurora-rim .2s ease-out}
+/* Inset shadows follow the border radius. Keep the hit target stationary. */
+html body :is(.btn,.nav-item,.cal-mode-btn,.icon-action-btn,.tb-tool-btn,#aiHubToggleSbBtn,#aiHubSendBtn,.ai-hub-session-del,[data-glint]):not(:disabled,[aria-disabled=true]):active{
+ box-shadow:inset 0 2px 6px #06293638,inset 0 0 0 1px #68bfaf75!important;
+ transition-duration:65ms
 }
-@keyframes aurora-orbit{
- from{box-shadow:inset 0 0 0 12px #a0f2e218,0 0 0 0 #a0f2e236}
- to{box-shadow:inset 0 0 0 1px #9ce8df40,0 0 0 5px #a0f2e200}
+@media(hover:hover) and (pointer:fine){
+ html body :is(#aiHubToggleSbBtn,#aiHubSendBtn,#cmdPaletteBtn,#aiHubAttachBtn,.ai-hub-session-del,.aurora-ambient-refresh){
+  transition:box-shadow .16s ease-out,background-color .16s ease-out,opacity .15s ease
+ }
+ html body [data-glint="round"]:hover{border-radius:50%;box-shadow:inset 0 0 0 1px #88ddce80,inset 0 0 12px #83edd447,0 0 0 3px #73d8c71c}
 }
-@keyframes aurora-rim{
- from{box-shadow:inset 0 1px 0 #ffffff12}
- to{box-shadow:inset 0 1px 0 #ffffff55,inset 0 -1px 0 #76bec933,0 2px 7px #00293f12}
-}
-html body [data-glint]:not(:disabled):active{box-shadow:inset 0 2px 5px #03203624}
 @media(prefers-reduced-motion:reduce){
  html body :is(button,a,[role=button],[role=tab],.cal-day-cell,.view,.view-container,.ai-hub-msg,.ai-hub-prefs-drawer,.ai-hub-session-row,.sidebar-brand img,.site-nav .brand img){transition:none!important;animation:none!important}
 }

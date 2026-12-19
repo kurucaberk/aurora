@@ -16,7 +16,7 @@
     if (!next || next.matches(skip)) return;
     const style = getComputedStyle(next);
     const radius = style.borderTopLeftRadius;
-    const w = parseFloat(style.width), h = parseFloat(style.height);
+    const w = next.offsetWidth, h = next.offsetHeight;
     const r = parseFloat(radius);
     if (!r || !w || !h) return;
     const curved = radius.endsWith("%") ? r >= 49 : r >= Math.min(w,h)/2 - 1;
@@ -25,8 +25,9 @@
   }
   document.addEventListener("pointerover", enter, {passive:true});
   document.addEventListener("pointerout", event => {
-    if (current && !current.contains(event.relatedTarget)) clear();
+    if (current && !(event.relatedTarget instanceof Node && current.contains(event.relatedTarget))) clear();
   }, {passive:true});
   for (const name of ["blur","resize","aurora:viewchange"]) window.addEventListener(name,clear);
+  document.addEventListener("pointercancel", clear, {passive:true});
   fine.addEventListener("change",clear);
 })();

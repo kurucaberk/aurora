@@ -2684,11 +2684,6 @@ html[data-glass="off"] body .search-box .search-input {
   }
 
   /* Lightweight animations using fill-mode: backwards (drops GPU layer immediately on finish) */
-  @keyframes auroraHeaderGlide {
-    from { opacity: 0.01; transform: translateY(6px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-
   @keyframes auroraPopIn {
     from { opacity: 0; transform: translateY(8px) scale(0.985); }
     to { opacity: 1; transform: translateY(0) scale(1); }
@@ -2709,8 +2704,21 @@ html[data-glass="off"] body .search-box .search-input {
     to { opacity: 1; transform: translateY(0); }
   }
 
-  html:root:root body .view.is-active :is(.view-header, .hero-header, .ai-hub-topbar) {
-    animation: auroraHeaderGlide var(--dur-view) var(--ease-smooth) backwards !important;
+  /* NEVER animate any container holding backdrop-filter children (prevents 240ms dark flash on tab switch) */
+  html:root:root body .view.is-active :is(
+    .view-header,
+    .hero-header,
+    .ai-hub-topbar,
+    .calendar-layout,
+    .settings-stack,
+    .notes-grid,
+    .holidays-grid,
+    .summary-grid,
+    .ai-hub-stage
+  ) {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
   }
 
   /* Smooth luminous hover lift on small interactive controls */

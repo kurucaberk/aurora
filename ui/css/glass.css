@@ -1,27 +1,58 @@
-/* A soft rim on focus, a local reflection under a fine pointer. */
+/* Follow the control's own silhouette. Never move the hit area. */
 html body :is(button,a[href],[role=button],[role=tab],.cal-day-cell,summary):focus-visible{
-  outline:2px solid var(--accent,currentColor)!important;outline-offset:3px;
+  outline:2px solid var(--accent,currentColor)!important;outline-offset:3px
 }
+html body :is(.sidebar-brand,.site-nav .brand,#sidebarBrandBtn){border-radius:14px}
+html body :is(.nav-links a,.footer-links a){border-radius:12px}
+html body :is(.sidebar .nav-list .nav-item,.ai-hub-session-row,.cal-mode-btn,.tb-tool-btn,.tb-next-event){border-radius:999px}
+html body :is(#cmdPaletteBtn,#aiHubToggleSbBtn,#aiHubClosePrefsBtn,#aiHubAttachBtn,.ai-hub-session-del,.aurora-ambient-refresh,.icon-action-btn,.site-nav .icon-btn){
+  border-radius:50%;aspect-ratio:1;flex-shrink:0
+}
+html body .tb-win-btn{border-radius:12px}
+html body #aiHubSessionList .ai-hub-session-row{
+  align-items:center;gap:2px;padding:3px 5px 3px 10px;border-radius:24px
+}
+#aiHubSessionList .ai-hub-session-btn{background:none;border:0;border-radius:20px;padding:7px 3px}
+#aiHubSessionList .ai-hub-session-del{display:grid;place-items:center;border-radius:50%;padding:0}
+#aiHubSessionList .ai-hub-session-row:focus-within .ai-hub-session-del{opacity:1}
 @media (hover:hover) and (pointer:fine){
- html body :is(button,.btn,.nav-item,.download-card,.nav-links a,.cal-day-cell,[role=button]):not(:disabled):not([aria-disabled=true]):not(.day-pin,.cal-tl-block,.cal-tl-hour-hit,.tour-image,.history-scrim){
-   transition:box-shadow .19s ease,background-color .19s ease,border-color .19s ease,color .16s ease;
+ html body :is(.btn,.sidebar-brand,.nav-item,.download-card,.icon-action-btn,.cal-mode-btn,.ai-hub-starter-chip,.filter-pill,.btn-primary,.btn-soft,.btn-ghost):hover{transform:none!important}
+ html body :is(.sidebar-brand,.site-nav .brand,#sidebarBrandBtn):hover{
+   box-shadow:none!important;background:transparent!important;transform:none!important
  }
- html body :is(button,.nav-item,.btn,.download-card,.nav-links a,.cal-day-cell,[role=button]):not(:disabled):not([aria-disabled=true]):not(.day-pin,.cal-tl-hour-hit,.tour-image,.history-scrim):hover{
-   box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 35%,transparent),inset 0 1px 1px #ffffff88,0 4px 14px #04183219;
+ :is(.sidebar-brand,.site-nav .brand) img{transition:filter .2s ease}
+ :is(.sidebar-brand,.site-nav .brand):hover img{filter:drop-shadow(0 0 5px #5fdad380)}
+ html body :is(.nav-item,.nav-links a,.btn,.icon-btn,.tb-tool-btn,.tb-win-btn,.icon-action-btn,.download-card,.ai-hub-session-row,.ai-hub-session-del,.cal-mode-btn,.btn-ghost,.btn-soft,.btn-primary){
+   transition:box-shadow .18s ease,background-color .18s ease,color .15s ease,border-color .18s ease,opacity .15s ease
  }
- html body :is(.btn,.nav-item,.download-card,.icon-action-btn,.cal-mode-btn,.ai-hub-starter-chip,.filter-pill,.btn-primary,.btn-soft,.btn-ghost):hover{transform:none!important}
- html body :is(.nav-links a,.footer-links a){border-radius:10px}
- html body :is(button,a,.cal-day-cell,[role=button],[role=tab],summary)[data-glint]:hover{
-   background-image:radial-gradient(ellipse 78px 48px at var(--shine-x) var(--shine-y),rgba(255,255,255,.24),rgba(151,239,232,.09) 48%,transparent 100%)!important;
+ html body [data-glint]:hover{
+   box-shadow:inset 0 1px 0 #ffffff55,inset 0 -1px 0 #76bec933,0 2px 7px #00293f12;
+   background-image:radial-gradient(ellipse 90% 125% at 50% -30%,#ffffff36,transparent 95%)
  }
- html body :is(.btn-primary,#northAdd,.nav-item.is-active,.cal-mode-btn.is-active)[data-glint]:hover{
-   background-image:radial-gradient(ellipse 74px 48px at var(--shine-x) var(--shine-y),#ffffff24,transparent)!important
+ html body [data-glint="round"]:hover{
+   background-image:radial-gradient(circle closest-side at center,#bafae435 0%,#aff0ef1c 78%,transparent 100%);
+   box-shadow:inset 0 0 0 1px #9ce8df40,inset 0 1px 2px #ffffff50,0 2px 8px #062e4315
  }
+ html body #aiHubSessionList .ai-hub-session-row:hover{
+   background-color:color-mix(in srgb,var(--accent) 11%,transparent);
+   box-shadow:inset 0 1px 0 #ffffff2b
+ }
+ #aiHubSessionList .ai-hub-session-btn:hover{background:none;box-shadow:none}
 }
-html body :is(.btn,.nav-item,.icon-action-btn,.cal-mode-btn,.ai-hub-starter-chip,button):not(:disabled):not(.day-pin,.cal-tl-hour-hit):active{
- box-shadow:inset 0 2px 6px #03203626,inset 0 0 0 1px #ffffff55
+@media(prefers-reduced-motion:no-preference) and (hover:hover) and (pointer:fine){
+ html body [data-glint="round"]:hover{animation:aurora-orbit .26s ease-out}
+ html body [data-glint="pill"]:hover{animation:aurora-rim .2s ease-out}
 }
+@keyframes aurora-orbit{
+ from{box-shadow:inset 0 0 0 12px #a0f2e218,0 0 0 0 #a0f2e236}
+ to{box-shadow:inset 0 0 0 1px #9ce8df40,0 0 0 5px #a0f2e200}
+}
+@keyframes aurora-rim{
+ from{box-shadow:inset 0 1px 0 #ffffff12}
+ to{box-shadow:inset 0 1px 0 #ffffff55,inset 0 -1px 0 #76bec933,0 2px 7px #00293f12}
+}
+html body [data-glint]:not(:disabled):active{box-shadow:inset 0 2px 5px #03203624}
 @media(prefers-reduced-motion:reduce){
- html body :is(button,a,[role=button],[role=tab],.cal-day-cell,.view,.view-container,.ai-hub-msg,.ai-hub-prefs-drawer){transition:none!important;animation:none!important}
+ html body :is(button,a,[role=button],[role=tab],.cal-day-cell,.view,.view-container,.ai-hub-msg,.ai-hub-prefs-drawer,.ai-hub-session-row,.sidebar-brand img,.site-nav .brand img){transition:none!important;animation:none!important}
 }
-@media(forced-colors:active){html body [data-glint]:hover{background-image:none!important}}
+@media(forced-colors:active){html body [data-glint]:hover{background-image:none!important;outline:1px solid Highlight}}

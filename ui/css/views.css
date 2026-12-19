@@ -166,40 +166,10 @@
   50% { opacity: 0.45; transform: scale(0.76); }
 }
 
-.cal-day-cell.is-today {
-  overflow: hidden;
-  background: linear-gradient(160deg, rgba(56, 189, 248, 0.16), rgba(142, 132, 216, 0.15) 65%, rgba(136, 181, 158, 0.08));
-  border-color: rgba(56, 189, 248, 0.58);
-  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.22), 0 6px 18px -6px rgba(56, 189, 248, 0.34);
-}
-
-.cal-day-cell.is-today::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: linear-gradient(90deg, #38bdf8, #8e84d8, #6ee7b7);
-  pointer-events: none;
-  z-index: 2;
-}
-
-:root:not([data-theme="dark"]) .cal-day-cell.is-today {
-  background: linear-gradient(160deg, rgba(14, 165, 233, 0.13), rgba(142, 132, 216, 0.12) 68%, rgba(136, 181, 158, 0.07));
-  border-color: rgba(2, 132, 199, 0.52);
-  box-shadow: 0 0 0 1px rgba(2, 132, 199, 0.16), 0 6px 16px -6px rgba(2, 132, 199, 0.24);
-}
-
 .cal-day-cell.is-today .cal-day-num {
-  background: linear-gradient(135deg, #38bdf8, #8e84d8);
-  color: #FFFFFF;
-  font-weight: 700;
-  box-shadow: 0 2px 8px rgba(56, 189, 248, 0.38);
-}
-
-[data-theme="dark"] .cal-day-cell.is-today .cal-day-num {
-  color: #0F172A;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 750;
 }
 
 .cal-day-cell.is-selected:not(.is-today) {
@@ -208,15 +178,7 @@
   box-shadow: var(--shadow-focus);
 }
 
-.cal-day-cell.is-today.is-selected {
-  border-color: #38bdf8;
-  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.24), 0 8px 22px -6px rgba(56, 189, 248, 0.42);
-}
 
-:root:not([data-theme="dark"]) .cal-day-cell.is-today.is-selected {
-  border-color: #0284c7;
-  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.2), 0 8px 20px -6px rgba(2, 132, 199, 0.28);
-}
 
 .cal-day-items {
   display: flex;

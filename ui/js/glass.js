@@ -1,5 +1,16 @@
 // Resolve shape only when the pointer enters a control. No per-frame layout reads.
 (() => {
+  // Swap the entire palette before allowing hover transitions again.
+  const root = document.documentElement;
+  let paletteFrame;
+  new MutationObserver(() => {
+    cancelAnimationFrame(paletteFrame);
+    root.classList.add("palette-swap");
+    paletteFrame = requestAnimationFrame(() => {
+      paletteFrame = requestAnimationFrame(() => root.classList.remove("palette-swap"));
+    });
+  }).observe(root,{attributes:true,attributeFilter:["data-theme"]});
+
   const fine = matchMedia("(hover: hover) and (pointer: fine)");
   const controls = "button,a[href],[role=button],[role=tab],summary";
   const skip = ":disabled,[aria-disabled=true],.cal-tl-hour-hit,.history-scrim,.day-pin,.tour-image,.sidebar-brand,#sidebarBrandBtn,.brand,.cal-day-cell,.ai-hub-session-btn,.cal-tl-block,.tb-win-btn.is-close";

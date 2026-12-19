@@ -52,3 +52,8 @@ html body :is(.btn,.nav-item,.cal-mode-btn,.icon-action-btn,.tb-tool-btn,#aiHubT
  html body :is(button,a,[role=button],[role=tab],.cal-day-cell,.view,.view-container,.ai-hub-msg,.ai-hub-prefs-drawer,.ai-hub-session-row,.sidebar-brand img,.site-nav .brand img){transition:none!important;animation:none!important}
 }
 @media(forced-colors:active){html body [data-glint]:hover{background-image:none!important;outline:1px solid Highlight}}
+
+html.palette-swap body,html.palette-swap body *,
+html.palette-swap body *::before,html.palette-swap body *::after{
+ transition-duration:0s!important;transition-delay:0s!important
+}

@@ -433,7 +433,27 @@ html body #view-calendar #calendarGrid .is-outside{background:transparent!import
 #view-calendar #northAgenda button{border:0;border-radius:15px;background:var(--bg);margin-block:6px;gap:12px}
 #view-calendar #northAgenda button:is(:hover,[aria-pressed=true]){background:var(--ice);box-shadow:inset 3px 0 var(--accent)}
 #northAgenda time{font-variant-numeric:tabular-nums;border-color:var(--accent)}
-#calTimelinePane .cal-tl-header{background:transparent;border:0;padding:6px 0 10px;align-items:center;gap:10px;flex-wrap:wrap}
+#calTimelinePane .cal-tl-header{background:transparent;border:0;padding:6px 0;align-items:center;gap:10px;flex-wrap:wrap}
+@media(min-width:769px){
+ #view-calendar #calTimelinePane{
+   --day-inset:clamp(14px,1.25vw,22px);
+   padding:12px var(--day-inset) var(--day-inset);
+   min-width:0;box-sizing:border-box;container-type:inline-size
+ }
+ #calTimelinePane .cal-tl-header{padding-inline:10px;line-height:1.45}
+ #calTimelinePane .cal-tl-header-right{min-width:0;gap:8px}
+ #calTimelinePane .cal-tl-date-title{overflow-wrap:anywhere}
+ #calTimelinePane .cal-tl-summary{font-size:12px;font-variant-numeric:tabular-nums}
+ #calTimelinePane .cal-tl-allday-strip{padding:8px 10px;flex-wrap:wrap;overflow:visible}
+ #calTimelinePane .cal-tl-allday-chip{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+ #calTimelinePane .day-overview{padding-inline:12px}
+ #calTimelinePane .day-scale span{transform:translateX(-50%)}
+ @container (max-width:630px){
+   #calTimelinePane .cal-tl-header{flex-direction:column;align-items:flex-start;gap:6px}
+   #calTimelinePane .cal-tl-header-right{justify-content:flex-start}
+   #calTimelinePane .cal-tl-multi-hint{white-space:normal}
+ }
+}
 #calTimelinePane .cal-tl-date-title{color:var(--text);font-size:17px;letter-spacing:-.035em}
 #calTimelinePane .cal-tl-summary{background:var(--ice);color:var(--accent);padding:6px 10px;border-radius:12px;white-space:normal}
 #calTimelinePane .cal-tl-scroll{background:var(--surface);border-radius:15px;border:1px solid var(--rule)}

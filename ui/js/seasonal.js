@@ -266,17 +266,38 @@ const SeasonalAtmosphere = (() => {
         }
         ctx.restore();
       }
+      // Leave space at each edge for a tapered tip curling back into the foliage.
+      const inset = Math.min(28, w * .063);
+      for (const side of [1,-1]) {
+        const start = side===1 ? inset : w-inset;
+        const y0 = curve(start/w), radius = Math.min(12,inset*.53);
+        const point = a => [start-side*radius*Math.sin(a), y0-8*(1-Math.cos(a))];
+        let prev = point(0);
+        for (let i=1;i<=24;i++) {
+          const u=i/24, a=u*(side===1?3.7:3.98);
+          const tip=point(a);
+          line(...prev,...tip,2.5-1.9*u,stems[0]);
+          if(i%2===0) {
+            const along=Math.atan2(tip[1]-prev[1],tip[0]-prev[0]);
+            sprig(...tip,along+(i%4 ? .48 : -.42), (1-u)*5+3);
+          }
+          prev=tip;
+        }
+        drawStaticLed(ctx,start-side*radius,y0-8,4,.94,false);
+      }
       // Asymmetric swags with two fine winding stems and open spaces.
       for(let k=0;k<3;k++){
         ctx.beginPath();
-        for(let x=0;x<=w+3;x+=3) {
-          const y=curve(x/w)+Math.sin(.024*x+k*2.4)*(k===2?5:3);
-          if(x) ctx.lineTo(x,y);else ctx.moveTo(x,y);
+        for(let x=inset;x<=w-inset;x+=2) {
+          const taper=Math.min(1,(Math.min(x,w-x)-inset)/24);
+          const y=curve(x/w)+taper*Math.sin(.024*x+k*2.4)*(k===2?5:3);
+          if(x>inset) ctx.lineTo(x,y);else ctx.moveTo(x,y);
         }
+        ctx.lineTo(w-inset,curve(1-inset/w));
         ctx.lineWidth=[2.8,1.2,.68][k];ctx.strokeStyle=stems[k];ctx.stroke();
       }
-      for(let x=-8;x<w+15;){
-        const t=x/w, d=density(t), y=curve(t), dir=Math.sin(23*t+.7)>0?0:Math.PI;
+      for(let x=inset;x<w-inset;){
+        const t=x/w, d=density(t), y=curve(t), dir=x<inset+26 ? 0 : x>w-inset-26 ? Math.PI : Math.sin(23*t+.7)>0?0:Math.PI;
         const angle=dir+(rnd()-.5)*1.05;
         if(rnd()<d+.17) sprig(x,y,angle,8+d*10+rnd()*5);
         if(rnd()<.8) {
@@ -311,7 +332,7 @@ const SeasonalAtmosphere = (() => {
         star(x,end,7);
         drawStaticLed(layers[1+i%2],x,end,13,1.3,false);
       });
-      for(let x=5;x<w;x+=9+27*rnd()){
+      for(let x=inset;x<w-inset;x+=9+27*rnd()){
         const y=curve(x/w)+6*Math.sin(.024*x+4.8),size=3+4*rnd();
         drawStaticLed(ctx,x,y,size*.7,.95,false);
         drawStaticLed(layers[rnd()>.52?1:2],x,y,size*1.65,1.18,false);

@@ -773,13 +773,15 @@ const AuroraAiHub = {
       sec.setAttribute("aria-label", "Aurora AI");
       sec.innerHTML = `
         <div class="ai-hub-shell">
+          <button class="history-scrim" id="aiHistoryScrim" type="button" aria-label="Geçmişi kapat" hidden tabindex="-1"></button>
           <aside class="ai-hub-sidebar" id="aiHubSidebar" aria-label="Sohbet geçmişi">
+            <button type="button" id="aiHistoryClose">Sohbete dön <span aria-hidden="true">×</span></button>
             <div class="ai-hub-sb-top">
               <button type="button" class="ai-hub-new-btn" id="aiHubNewChatBtn">
                 ${AURORA_ICONS.plus}<span>Yeni Sohbet</span>
               </button>
               <div class="ai-hub-search-wrap">
-                <input type="text" id="aiHubSearchInput" class="ai-hub-search-input" placeholder="Sohbetlerde ara..." />
+                <input type="text" id="aiHubSearchInput" aria-label="Sohbetlerde ara" class="ai-hub-search-input" placeholder="Sohbetlerde ara..." />
               </div>
             </div>
             <div class="ai-hub-sb-label">Son Sohbetler</div>
@@ -789,7 +791,7 @@ const AuroraAiHub = {
           <div class="ai-hub-main">
             <header class="ai-hub-topbar">
               <div class="ai-hub-topbar-left">
-                <button type="button" class="icon-action-btn" id="aiHubToggleSbBtn" title="Sohbet geçmişini göster / gizle" aria-label="Geçmişi aç/kapat">
+                <button type="button" class="icon-action-btn" id="aiHubToggleSbBtn" aria-controls="aiHubSidebar" title="Sohbet geçmişini göster / gizle" aria-label="Geçmişi aç/kapat">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="9" y1="3" x2="9" y2="21"></line></svg>
                 </button>
                 <span class="ai-hub-chat-title" id="aiHubChatTitle">Yeni Sohbet</span>
@@ -801,7 +803,7 @@ const AuroraAiHub = {
               </div>
             </header>
 
-            <div class="ai-hub-stage" id="aiHubStage">
+            <div class="ai-hub-stage" id="aiHubStage" tabindex="0" role="region" aria-label="Sohbet akışı">
               <div class="ai-hub-welcome" id="aiHubWelcome">
 
                 <h2>Bugün neyi kolaylaştıralım?</h2>
@@ -820,8 +822,8 @@ const AuroraAiHub = {
               <div class="ai-hub-img-strip is-hidden" id="aiHubImgStrip"></div>
               <form class="ai-hub-composer" id="aiHubForm">
                 <input type="file" id="aiHubFileInput" accept="image/*" multiple class="is-hidden" />
-                <button type="button" class="ai-hub-attach-btn" id="aiHubAttachBtn" title="Görsel ekle (en fazla 5 görsel — bilet, ders programı, not)">${AURORA_ICONS.plus}</button>
-                <textarea id="aiHubInput" aria-label="Aurora’ya mesaj yaz" class="ai-hub-input" rows="1" placeholder="Aurora'ya bir şey sor, plan yaz veya görsel yapıştır..."></textarea>
+                <button type="button" class="ai-hub-attach-btn" id="aiHubAttachBtn" aria-label="Görsel ekle" title="Görsel ekle (en fazla 5 görsel — bilet, ders programı, not)">${AURORA_ICONS.plus}</button>
+                <textarea id="aiHubInput" aria-label="Aurora’ya mesaj yaz" class="ai-hub-input" rows="1" placeholder="Mesajını yaz…"></textarea>
                 <button type="submit" class="btn-primary ai-hub-send-btn" id="aiHubSendBtn">Gönder</button>
               </form>
               <div class="ai-hub-footnote">En fazla 5 görsel ekleyebilirsin.</div>
@@ -874,12 +876,46 @@ const AuroraAiHub = {
     $("aiHubOpenPrefsBtn")?.focus({preventScroll:true});
   },
 
+  setHistory(open, moveFocus = false) {
+    const compact = this.compact.matches;
+    this.historyOpen = open;
+    const panel = $("aiHubSidebar");
+    panel.classList.toggle("is-collapsed", !open);
+    panel.inert = !open;
+    $("aiHubToggleSbBtn").setAttribute("aria-expanded", String(open));
+    $("aiHistoryScrim").hidden = !(compact && open);
+    document.querySelector("#view-aurora-ai .ai-hub-main").inert = compact && open;
+    if (moveFocus) $(open && compact ? "aiHistoryClose" : "aiHubToggleSbBtn").focus({preventScroll:true});
+  },
+
   bindEvents() {
-    $("aiHubNewChatBtn")?.addEventListener("click", () => this.startNewChat());
-    $("aiHubToggleSbBtn")?.addEventListener("click", () => {
-      this.historyOpen = !this.historyOpen;
-      $("aiHubSidebar")?.classList.toggle("is-collapsed", !this.historyOpen);
-    });
+    this.compact = matchMedia("(max-width: 768px)");
+    this.setHistory(!this.compact.matches);
+    this.compact.addEventListener("change", e => this.setHistory(!e.matches));
+    $("aiHubNewChatBtn").addEventListener("click", () => this.startNewChat());
+    $("aiHubToggleSbBtn").addEventListener("click", () => this.setHistory(!this.historyOpen, true));
+    for (const id of ["aiHistoryClose", "aiHistoryScrim"]) {
+      $(id).addEventListener("click", () => this.setHistory(false, true));
+    }
+    // iOS and Android shrink the visual viewport differently when the keyboard opens.
+    const viewport = window.visualViewport;
+    if (viewport && document.documentElement.classList.contains("web-app")) {
+      let frame;
+      const resize = () => {
+        if (frame) return;
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          const root = document.documentElement;
+          if (viewport.scale !== 1 || !this.compact.matches) {
+            root.style.removeProperty("--chat-height");
+            return;
+          }
+          root.style.setProperty("--chat-height", Math.round(viewport.height) + "px");
+        });
+      };
+      viewport.addEventListener("resize", resize, {passive:true});
+      resize();
+    }
     $("aiHubOpenPrefsBtn")?.addEventListener("click", () => this.openSettingsDrawer());
     $("aiHubClosePrefsBtn")?.addEventListener("click", () => this.closeSettingsDrawer());
     $("aiHubPrefsBackdrop")?.addEventListener("click", (e) => {
@@ -914,7 +950,7 @@ const AuroraAiHub = {
     };
     inp?.addEventListener("input", autoResize);
     inp?.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing && (!this.compact.matches || e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         this.sendMessage();
       }
@@ -977,8 +1013,20 @@ const AuroraAiHub = {
     });
 
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && this.settingsOpen) {
-        this.closeSettingsDrawer();
+      if (!$("view-aurora-ai")?.classList.contains("is-active")) return;
+      const drawer = this.settingsOpen ? $("aiHubPrefsDrawer") :
+        this.compact.matches && this.historyOpen ? $("aiHubSidebar") : null;
+      if (!drawer) return;
+      if (e.key === "Escape") {
+        if (this.settingsOpen) this.closeSettingsDrawer();
+        else this.setHistory(false, true);
+      } else if (e.key === "Tab") {
+        const stops = [...drawer.querySelectorAll("button,input,textarea,select,a[href],[tabindex]")].filter(el => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length);
+        if (!stops.length) return;
+        if (document.activeElement === (e.shiftKey ? stops[0] : stops.at(-1))) {
+          e.preventDefault();
+          (e.shiftKey ? stops.at(-1) : stops[0]).focus();
+        }
       }
     });
   },
@@ -1036,6 +1084,7 @@ const AuroraAiHub = {
   },
 
   onEnterView() {
+    if (this.compact.matches) this.setHistory(false);
     this.mountPersonalizeIntoDrawer();
     this.loadSessions();
   },
@@ -1086,6 +1135,7 @@ const AuroraAiHub = {
 
   sessionEpoch: 0,
   startNewChat() {
+    if (this.compact.matches) this.setHistory(false);
     this.sessionEpoch++;
     this.activeSessionId = "";
     this.messages = [];
@@ -1104,6 +1154,7 @@ const AuroraAiHub = {
       if (epoch !== this.sessionEpoch) return;
       if (!d || !d.ok || !d.session) return;
       this.activeSessionId = d.session.id;
+      if (this.compact.matches) this.setHistory(false, true);
       this.messages = Array.isArray(d.session.messages) ? d.session.messages : [];
       if ($("aiHubChatTitle")) $("aiHubChatTitle").textContent = d.session.title || "Sohbet";
       this.renderMessages();

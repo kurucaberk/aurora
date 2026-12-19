@@ -895,7 +895,14 @@ Object.assign(CalendarView, {
         hit.innerHTML = `<span class="cal-tl-hour-ghost">${AURORA_ICONS.plus}<span>${hStr}</span></span>`;
         hit.title = `${hStr} için seç (çoklu saat için sürükle veya Shift+Tıkla)`;
 
+        hit.setAttribute("aria-label", hStr + " için plan ekle");
+        hit.addEventListener("click", e => {
+          if (e.detail && !hit.touchInput) return;
+          if (this._isHourSelectable(h)) this.applyTimelineSelection(h,h,{focusTitle:true,silent:false});
+        });
         hit.addEventListener("pointerdown", (e) => {
+          hit.touchInput = e.pointerType === "touch";
+          if (hit.touchInput) return;
           if (e.button !== 0) return;
           if (!this._isHourSelectable(h)) {
             hit.disabled = true;
@@ -955,20 +962,19 @@ Object.assign(CalendarView, {
 
     // Place overlapping timed blocks into parallel side-by-side columns
     const activeSorted = [...blocks].sort((a, b) => a.startMin - b.startMin);
-    const cols = [];
-    const placements = activeSorted.map((b) => {
-      let colIdx = cols.findIndex((endMin) => endMin <= b.startMin);
-      if (colIdx === -1) {
-        colIdx = cols.length;
-        cols.push(b.endMin);
-      } else {
-        cols[colIdx] = b.endMin;
-      }
-      return { block: b, colIdx };
-    });
-    const colCount = Math.max(1, cols.length);
-
-    placements.forEach(({ block, colIdx }) => {
+    // Only simultaneous events need to share width. Account for the minimum label height.
+    const placements = [];
+    let group;
+    for (const block of activeSorted) {
+      if (!group || block.startMin >= group.end) group = { ends: [], end: 0 };
+      let colIdx = group.ends.findIndex(end => end <= block.startMin);
+      if (colIdx < 0) colIdx = group.ends.length;
+      group.ends[colIdx] = Math.max(block.endMin, block.startMin + 38 * 60 / ROW_H);
+      group.end = Math.max(group.end, group.ends[colIdx]);
+      placements.push({ block, colIdx, group });
+    }
+    placements.forEach(({ block, colIdx, group }) => {
+      const colCount = group.ends.length;
       const clampedStart = Math.max(START_HOUR * 60, block.startMin);
       const clampedEnd = Math.min(END_HOUR * 60, Math.max(clampedStart + 30, block.endMin));
       const topPx = ((clampedStart - START_HOUR * 60) / 60) * ROW_H + 2;
@@ -1004,7 +1010,21 @@ Object.assign(CalendarView, {
       `;
       if (!isPastDay) {
         el.title = "Saati değiştirmek için yukarı/aşağı sürükle • Düzenlemek için tıkla";
+        el.tabIndex = 0;
+        el.setAttribute("role","button");
+        el.setAttribute("aria-label", block.time + " " + block.title + " · Düzenle");
+        el.addEventListener("keydown", e => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            this.loadForEdit(block.id);
+          }
+        });
+        el.addEventListener("click", e => {
+          if (el.touchInput || !e.detail) this.loadForEdit(block.id);
+        });
         el.addEventListener("pointerdown", (e) => {
+          el.touchInput = e.pointerType === "touch";
+          if (el.touchInput) return;
           if (e.button !== 0) return;
           e.stopPropagation();
           e.preventDefault();
@@ -1139,7 +1159,7 @@ Object.assign(CalendarView, {
       toggle(keepExpanded);
       expand.onclick = () => toggle(!overview.classList.contains("expanded"));
       const groups = new Map();
-      for (const b of blocks) {
+      for (const b of activeSorted) {
         const key = b.startMin;
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(b);
@@ -1149,12 +1169,22 @@ Object.assign(CalendarView, {
         marker.type = "button";
         marker.className = "day-pin";
         marker.style.left = Math.max(2,Math.min(98,100 * (minute - START_HOUR*60)/((END_HOUR-START_HOUR)*60))) + "%";
-        marker.textContent = records[0].time + " · " + records.map(b => b.title).join(", ");
-        marker.title = marker.textContent;
+        const clock = document.createElement("time");
+        clock.textContent = records[0].time;
+        const lines = document.createElement("span");
+        for (const entry of records) {
+          const line = document.createElement("span");
+          line.textContent = entry.title + (entry.conflict ? " · Çakışma" : "");
+          lines.append(line);
+        }
+        marker.append(clock, lines);
+        marker.title = records[0].time + " · " + records.map(b => b.title).join(", ");
+        marker.setAttribute("aria-label", marker.title + " · Saati göster");
         marker.onclick = () => {
           toggle(true);
-          scrollEl.scrollTop = Math.max(0, (minute/60 - START_HOUR)*ROW_H - 38);
-          if (mobile.matches) scrollEl.scrollIntoView({block:"nearest"});
+          if (mobile.matches) {
+            pane.querySelectorAll(".cal-tl-hour-row")[Math.floor(minute / 60) - START_HOUR]?.scrollIntoView({block:"center"});
+          } else scrollEl.scrollTop = Math.max(0, (minute/60 - START_HOUR)*ROW_H - 38);
         };
         rail.appendChild(marker);
       }
@@ -1169,6 +1199,12 @@ Object.assign(CalendarView, {
       }
       rail.after(scale);
       rail.classList.toggle("empty",!groups.size);
+      if (!groups.size) {
+        const empty = document.createElement("p");
+        empty.className = "day-empty";
+        empty.textContent = "Bu gün için saatli plan yok.";
+        overview.prepend(empty);
+      }
     }
     if (scrollEl) {
       if (sameDate && this._timelineScrollTop !== null) {

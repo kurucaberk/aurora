@@ -746,3 +746,94 @@ body.season-newyear .winter-perch{
 body.season-newyear .winter-perch[hidden]{display:none!important}
 body.season-newyear .winter-perch[data-ornament=gifts]{background-position:right center}
 @media(max-width:768px){body.season-newyear .winter-perch{width:32px;height:19.2px}}
+
+/* Reading width, rhythm and keyboard focus */
+html body #view-settings .settings-container{width:min(100%,760px);max-width:none;margin-inline:auto}
+#view-settings .settings-stack{gap:20px;min-width:0}
+#view-settings .settings-card{min-width:0;overflow-wrap:anywhere}
+#view-settings .settings-label{font-size:15px;line-height:1.45}
+#view-settings .settings-hint{line-height:1.6;color:var(--muted)}
+#view-settings .view-header{text-align:center;align-items:center}
+#view-settings .view-subtitle{margin-inline:auto}
+#aiHubMessages{gap:24px;padding-block:8px;flex-shrink:0}
+html body #aiHubMessages .ai-hub-msg .ai-hub-bubble{max-width:min(62ch,92%);padding:17px 21px}
+html body #aiHubMessages .ai-hub-msg-text{font-size:16px;line-height:1.78;letter-spacing:.008em}
+#aiHubMessages .chat-author{margin-bottom:8px}
+#aiHubMessages .ai-hub-msg-text > * + *{margin-top:.9em}
+#aiHubMessages .ai-hub-msg-text li+li{margin-top:.55em}
+#aiHubMessages .ai-hub-msg-text .chat-heading{font-size:1.07em;line-height:1.5}
+#aiHubMessages .ai-hub-actions{gap:10px;margin-top:16px;flex-wrap:wrap}
+#aiHubMessages .ai-hub-act-btn{white-space:normal;max-width:100%;text-align:left}
+#aiHubMessages .ai-hub-act-btn span{min-width:0;overflow-wrap:anywhere}
+#aiHubInput{min-width:0}
+#aiHubStage{min-height:0;overscroll-behavior:contain;scroll-padding:16px}
+#aiHubWelcome{flex-shrink:0}
+#aiHubSidebar.is-collapsed,#aiHistoryClose,#aiHistoryScrim,.day-empty{display:none}
+#view-aurora-ai :is(button,input,textarea,[tabindex]):focus-visible,#calTimelinePane :focus-visible{
+ outline:2px solid var(--accent)!important;outline-offset:2px
+}
+#aiHubStage:focus-visible{outline-offset:-3px!important}
+@media(pointer:coarse){
+ #calTlScroll .cal-tl-block,#calTlScroll .cal-tl-hour-hit{touch-action:pan-y pinch-zoom;cursor:pointer}
+}
+@media(max-width:768px){
+ html.web-app.is-aurora-ai-view body #mainContent{
+   box-sizing:border-box!important;margin:0!important;
+   height:calc(var(--chat-height,100dvh) - var(--mobile-bar-height,64px) - env(safe-area-inset-bottom,0px))!important;
+   min-height:0!important;padding:calc(var(--demo-bar-h,0px) + 6px) 6px 6px!important
+ }
+ #aiHistoryScrim:not([hidden]){display:block;position:absolute;inset:0;width:100%;background:#03192f70;z-index:24}
+ #aiHubSidebar{width:min(86%,316px);background:var(--surface);z-index:25}
+ #aiHistoryClose{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;color:var(--text);font-size:15px;font-weight:650;min-height:48px;background:transparent;border:0}
+ #aiHistoryClose span{font-size:24px;line-height:1}
+ #aiHubSidebar .ai-hub-session-del{opacity:1;min-width:44px;min-height:44px}
+ #aiHubSidebar .ai-hub-session-btn{min-height:44px}
+ #aiHubSearchInput{font-size:16px}
+ #view-aurora-ai .ai-hub-topbar{height:52px;gap:5px;padding:0 8px}
+ #view-aurora-ai .ai-hub-topbar-left{gap:4px}
+ #view-aurora-ai .ai-hub-topbar-right{flex-shrink:0}
+ #view-aurora-ai :is(#aiHubToggleSbBtn,#aiHubClosePrefsBtn,#aiHubOpenPrefsBtn,#aiHubAttachBtn,#aiHubSendBtn){
+   display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:44px;gap:5px;flex-shrink:0
+ }
+ #view-aurora-ai #aiHubOpenPrefsBtn{padding:0 9px;font-size:13px}
+ #aiHubStage{padding:12px 10px}
+ #aiHubMessages{gap:17px}
+ html body #aiHubMessages .ai-hub-msg .ai-hub-bubble{max-width:98%;padding:13px 15px}
+ #aiHubWelcome h2{font-size:22px;line-height:1.23;letter-spacing:-.03em}
+ #aiHubWelcome p{font-size:15px;line-height:1.55}
+ #aiHubWelcome .ai-hub-starters{display:grid;grid-template-columns:minmax(0,1fr);width:100%;gap:8px}
+ #aiHubWelcome .ai-hub-starter-chip{white-space:normal;min-height:44px}
+ #aiHubDropArea{padding:6px;flex-shrink:0}
+ #aiHubForm{gap:4px;padding:4px;box-sizing:border-box}
+ html body #aiHubInput{min-height:44px;max-height:min(108px,22dvh);padding:10px 3px;line-height:1.45}
+ #aiHubSendBtn{padding:0 10px!important}
+ #aiHubPrefsBody{padding:12px!important;min-width:0;overscroll-behavior:contain}
+ #aiHubPrefsBody .settings-card{min-width:0;padding:14px}
+ #aiHubPrefsBody .ai-tone-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #aiHubPrefsBody .ai-tone-card{min-width:0;white-space:normal;overflow-wrap:anywhere}
+ #aiHubPrefsBody .ai-instr-toolbar,#aiHubPrefsBody .ai-instr-toolbar-left{flex-wrap:wrap}
+ #view-calendar[data-mode=timeline] .calendar-layout{grid-template-columns:minmax(0,1fr)}
+ #view-calendar[data-mode=timeline] .calendar-board{width:100%;min-width:0;padding:9px;overflow:visible}
+ html:root:root body #view-calendar #calTimelinePane{min-width:0;width:100%;padding:4px;background:none!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+ #calTimelinePane .cal-tl-header{align-items:flex-start;gap:8px}
+ #calTimelinePane :is(.cal-tl-header-right,.cal-tl-summary,.cal-tl-allday-chips,.cal-tl-allday-chip){min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+ #calTimelinePane .cal-tl-allday-strip{flex-wrap:wrap;overflow-x:visible}
+ #calTimelinePane .day-rail:not(.empty){display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+ #calTimelinePane .day-pin{display:grid;grid-template-columns:5px auto minmax(0,1fr);align-items:baseline;gap:9px;padding:12px;line-height:1.48;color:var(--text)}
+ #calTimelinePane .day-pin time{font-weight:700;font-variant-numeric:tabular-nums;color:var(--accent)}
+ #calTimelinePane .day-pin span{display:block;min-width:0;overflow-wrap:anywhere}
+ #calTimelinePane .day-pin span+span{margin-top:6px}
+ #calTimelinePane .day-empty{display:block;margin:8px 0;color:var(--muted);font-size:14px}
+ #calTimelinePane .day-expand{justify-content:center;width:100%;font-weight:600}
+ #calTimelinePane .day-expand::after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+ #calTimelinePane .day-expand[aria-expanded=true]::after{transform:rotate(225deg)}
+ #calTimelinePane .day-scale{display:none}
+ #calTimelinePane #calTlScroll{max-height:none;height:auto;overflow:visible;padding:10px 5px 17px}
+ #calTimelinePane #calTlCanvas{grid-template-columns:43px minmax(0,1fr)}
+ #calTlScroll .cal-tl-block{padding:2px 4px;gap:0;touch-action:pan-y pinch-zoom}
+ #calTlScroll .cal-tl-block-head{min-width:0;overflow:hidden}
+ #calTlScroll .cal-tl-block-head>:not(.cal-tl-block-time){display:none}
+ #calTlScroll .cal-tl-block-time,#calTlScroll .cal-tl-block-title{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;line-height:15px}
+ #view-settings .settings-container{padding-inline:0}
+ #view-settings .settings-card{padding:16px}
+}

@@ -75,6 +75,7 @@ jobs:
             [IO.File]::WriteAllText($payload, $version)
             & $compiler /Q installer.iss
             if ($LASTEXITCODE -ne 0) { throw 'Installer compile failed' }
+            if ($version -eq 'previous') { & .\.github\scripts\check-windows-vault.ps1 }
             $argsList = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOCLOSEAPPLICATIONS','/SP-',('/DIR="' + $app + '"'))
             if ($version -eq 'previous') { $argsList += '/TASKS="!desktopicon,!startmenu,!autostart"' }
             $proc = Start-Process -FilePath 'dist\Aurora.exe' -ArgumentList $argsList -Wait -PassThru
@@ -88,7 +89,6 @@ jobs:
 
           $uninstall = Start-Process -FilePath "$app\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
           if ($uninstall.ExitCode -ne 0) { throw 'Custom installation cleanup failed' }
-          & .\.github\scripts\check-windows-vault.ps1
 
       - name: Rust
         uses: dtolnay/rust-toolchain@stable
@@ -97,6 +97,44 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+
+      - name: Compare calendar results against the untouched 3.3.0 source
+        shell: bash
+        run: |
+          set -eu
+          cd src-tauri/src
+          git show 1510aa964c796b1d8f5e578e8a46f78ba8c3af9dc5c0f2e9907db09d8740fe48:src-tauri/src/schedule.rs > baseline.rs
+          cat >> lib.rs <<'RS'
+
+          #[cfg(test)]
+          mod baseline;
+
+          #[test]
+          fn schedule_parity() {
+              use serde_json::json;
+              let mut settings = models::UserSettings::default();
+              settings.role_config = json!({"exams":[{"date":"2099-12-31","course":"Lab"}]});
+              for seed in 0..12 {
+                  let mut all = Vec::new();
+                  for i in 0..36 {
+                      let date = chrono::NaiveDate::from_ymd_opt(2099,12,27).unwrap()
+                          + chrono::TimeDelta::days((i * 7 + seed) % 11);
+                      let time = if i % 8 == 0 {String::new()} else {format!("{:02}:15", (i * seed + 9) % 24)};
+                      all.push(db::sanitize_item(&json!({
+                          "id":format!("t-{i}"), "title":if i%7==0 {"Final"} else if i%5==0 {"Quiz"} else {"Work"},
+                          "date":date.to_string(),"time":time, "durationMin":(i+1)*20, "priority":i%4, "completed":i%9==0
+                      }),None));
+                  }
+                  for day in ["2099-12-30","2099-12-31","2100-01-01"] {
+                      assert_eq!(baseline::analyze_day_schedule(day,&all,&settings),schedule::analyze_day_schedule(day,&all,&settings));
+                      for id in ["","t-10","t-18"] {
+                          assert_eq!(baseline::find_best_free_slot(60,day,&all,&settings,2,id),schedule::find_best_free_slot(60,day,&all,&settings,2,id));
+                      }
+                      assert_eq!(baseline::suggest_conflict_resolutions(day,&all,&settings),schedule::suggest_conflict_resolutions(day,all.clone(),&settings));
+                  }
+              }
+          }
+          RS
 
       - name: Test Aurora
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib

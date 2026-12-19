@@ -137,10 +137,12 @@ impl Database {
         })
     }
 
-    pub fn get_settings(&self, secrets: &SecretStore, mask_secret: bool) -> UserSettings {
+    // Calendar, theme and local inference need preferences only. Never hold the
+    // SQLite lock while calling the OS credential store.
+    pub fn preferences(&self) -> UserSettings {
         let conn = self.conn.lock().unwrap();
         let mut s = UserSettings::default();
-        if let Ok(mut stmt) = conn.prepare("SELECT key, value FROM settings") {
+        if let Ok(mut stmt) = conn.prepare_cached("SELECT key, value FROM settings WHERE key <> 'nvidiaApiKey'") {
             if let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) {
                 for (k, v) in rows.flatten() {
                     match k.as_str() {
@@ -167,6 +169,11 @@ impl Database {
             }
         }
         s.nvidia_model = DEFAULT_MODEL.to_string();
+        s
+    }
+
+    pub fn get_settings(&self, secrets: &SecretStore, mask_secret: bool) -> UserSettings {
+        let mut s = self.preferences();
         let api_key = secrets.get_api_key();
         s.has_api_key = !api_key.is_empty();
         s.ai_key_verified = secrets.is_key_verified(&api_key);
@@ -271,36 +278,54 @@ impl Database {
         Ok((self.get_settings(secrets, true), key_changed))
     }
 
-    pub fn list_items(&self) -> Vec<Item> {
+    fn query_items(&self, clause: &'static str, args: impl rusqlite::Params) -> Vec<Item> {
         let conn = self.conn.lock().unwrap();
-        let mut out = Vec::new();
-        if let Ok(mut stmt) = conn.prepare(
-            "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60)
-             FROM items ORDER BY updated_at DESC",
-        ) {
-            if let Ok(rows) = stmt.query_map([], row_to_item) {
-                for it in rows.flatten() {
-                    out.push(it);
-                }
-            }
-        }
-        out
+        let sql = format!("SELECT id, type, title, content, date, time, tags, source, updated_at,
+            priority, completed, short_label, COALESCE(duration_min, 60) FROM items {clause}");
+        let Ok(mut stmt) = conn.prepare_cached(&sql) else { return Vec::new() };
+        let Ok(rows) = stmt.query_map(args, row_to_item) else { return Vec::new() };
+        rows.flatten().collect()
     }
 
-    pub fn list_items_in_range(&self, start_date: &str, end_date: &str) -> Vec<Item> {
+    pub fn list_items(&self) -> Vec<Item> {
+        self.query_items("ORDER BY updated_at DESC", [])
+    }
+
+    // Keep the same order as list_items, including ties. Conflict resolution can
+    // require a past day plus four upcoming days without loading the gap.
+    pub fn calendar_items(&self, start: &str, end: &str, extra: Option<&str>) -> Vec<Item> {
+        self.query_items(
+            "WHERE date BETWEEN ?1 AND ?2 OR date = ?3 ORDER BY updated_at DESC, rowid ASC",
+            params![start, end, extra],
+        )
+    }
+
+    pub fn active_context(&self) -> Vec<Item> {
+        self.query_items("WHERE COALESCE(completed, 0) = 0 ORDER BY updated_at DESC, rowid ASC LIMIT 28", [])
+    }
+
+    pub fn unscheduled_count(&self) -> usize {
+        self.conn.lock().unwrap().query_row(
+            "SELECT COUNT(*) FROM items WHERE (date = '' OR date IS NULL) AND COALESCE(completed, 0) = 0",
+            [], |row| row.get(0),
+        ).unwrap_or_default()
+    }
+
+    pub fn reminders_at(&self, date: &str, time: &str) -> Vec<(String, String)> {
         let conn = self.conn.lock().unwrap();
-        let mut out = Vec::new();
-        if let Ok(mut stmt) = conn.prepare(
-            "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60)
-             FROM items WHERE date >= ?1 AND date <= ?2 ORDER BY date ASC, time ASC",
-        ) {
-            if let Ok(rows) = stmt.query_map(params![start_date, end_date], row_to_item) {
-                for it in rows.flatten() {
-                    out.push(it);
-                }
-            }
-        }
-        out
+        let Ok(mut stmt) = conn.prepare_cached(
+            "SELECT id, COALESCE(title, 'Başlıksız Kayıt') FROM items
+             WHERE date = ?1 AND time = ?2 AND COALESCE(completed, 0) = 0 ORDER BY rowid"
+        ) else { return Vec::new() };
+        let Ok(rows) = stmt.query_map(params![date, time], |r| Ok((r.get(0)?, r.get(1)?)))
+            else { return Vec::new() };
+        rows.flatten().collect()
+    }
+
+    pub fn item_exists(&self, id: &str) -> bool {
+        self.conn.lock().unwrap().query_row(
+            "SELECT EXISTS(SELECT 1 FROM items WHERE id = ?1)", [id], |r| r.get(0),
+        ).unwrap_or(false)
     }
 
     pub fn get_item(&self, id: &str) -> Option<Item> {
@@ -747,7 +772,9 @@ impl Database {
                 }
             }
         }
-        let total = self.list_items().len();
+        let total = self.conn.lock().unwrap()
+            .query_row("SELECT COUNT(*) FROM items", [], |row| row.get::<_, usize>(0))
+            .map_err(|e| e.to_string())?;
         Ok((imported, total))
     }
 
@@ -1120,7 +1147,7 @@ pub fn parse_ics_calendar(ics_text: &str) -> Vec<Item> {
 #[test]
 fn backup_is_readable_and_retention_is_bounded() {
     let dir = tempfile::tempdir().unwrap();
-    let mut paths = AppPaths::resolve();
+    let mut paths = AppPaths::test_paths(dir.path());
     paths.backup_dir = dir.path().to_owned();
     let conn = Connection::open_in_memory().unwrap();
     conn.execute_batch("CREATE TABLE sample(n INTEGER); INSERT INTO sample VALUES(42);").unwrap();
@@ -1132,4 +1159,56 @@ fn backup_is_readable_and_retention_is_bounded() {
         assert_eq!(n, 42);
     }
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setup() -> (tempfile::TempDir, Database) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::test_paths(dir.path());
+        let secrets = SecretStore::new(paths.clone());
+        let db = Database::open(paths, &secrets).unwrap();
+        (dir, db)
+    }
+
+    #[test]
+    fn bounded_calendar_and_ai_queries_match_full_history() {
+        use crate::schedule::{analyze_day_schedule, week_bounds};
+        let (_dir, db) = setup();
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute_batch("WITH RECURSIVE counter(n) AS (
+                SELECT 1 UNION ALL SELECT n+1 FROM counter WHERE n < 5000
+            ) INSERT INTO items(id,title,date,updated_at,completed)
+              SELECT 'old-'||n, 'note', CASE WHEN n%2=0 THEN '' ELSE '2018-05-10' END,
+                     '2018-05-10', n%5=0 FROM counter").unwrap();
+        }
+        for (id, date, time, done) in [
+            ("Final A","2030-01-06","09:00",false),
+            ("Vize B","2029-12-31","11:00",false),
+            ("Morning","2030-01-01","10:00",false),
+            ("Archive","2030-01-01","10:00",true),
+            ("Lunch","2030-01-01","",false),
+        ] {
+            db.upsert_item(&json!({"title":id,"date":date,"time":time,"completed":done,
+                "updatedAt":"2029-12-01T00:00:00Z"}), Some(id)).unwrap();
+        }
+        let full = db.list_items();
+        let (start,end) = week_bounds("2030-01-01");
+        assert_eq!((&*start, &*end), ("2029-12-31","2030-01-06"));
+        let week = db.calendar_items(&start,&end,None);
+        assert_eq!(week.len(), 5);
+        let settings = db.preferences();
+        assert_eq!(analyze_day_schedule("2030-01-01",&full,&settings),
+                   analyze_day_schedule("2030-01-01",&week,&settings));
+        assert_eq!(db.calendar_items("2030-01-06","2030-01-09",Some("2030-01-01")).len(),4);
+        assert_eq!(db.reminders_at("2030-01-01","10:00"), vec![("Morning".to_string(),"Morning".to_string())]);
+        assert_eq!(db.unscheduled_count(), 2000);
+        let ids = db.active_context().into_iter().map(|i| i.id).collect::<Vec<_>>();
+        assert_eq!(ids,full.iter().filter(|i| !i.completed).take(28).map(|i| i.id.clone()).collect::<Vec<_>>());
+        assert!(db.item_exists("Lunch"));
+        assert!(!db.item_exists("missing"));
+    }
 }

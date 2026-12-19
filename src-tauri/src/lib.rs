@@ -168,7 +168,8 @@ fn spawn_background_services(
     let db_rem = db;
     let cfg_rem = config;
     std::thread::spawn(move || {
-        let mut notified: HashSet<String> = HashSet::new();
+        let mut notified: HashSet<(String, String)> = HashSet::new();
+        let mut notified_date = String::new();
         loop {
             std::thread::sleep(std::time::Duration::from_secs(30));
             if !cfg_rem.lock().unwrap().notify_enabled {
@@ -177,17 +178,17 @@ fn spawn_background_services(
             let now = Local::now();
             let today = now.format("%Y-%m-%d").to_string();
             let now_hm = now.format("%H:%M").to_string();
-            for it in db_rem.list_items_in_range(&today, &today) {
-                if it.completed || it.time.is_empty() {
-                    continue;
-                }
-                let key = format!("{}|{}|{}", it.id, it.date, it.time);
-                if it.time == now_hm && notified.insert(key) {
+            if notified_date != today {
+                notified.clear();
+                notified_date = today;
+            }
+            for (id, title) in db_rem.reminders_at(&notified_date, &now_hm) {
+                if notified.insert((id, now_hm.clone())) {
                     let _ = app_rem
                         .notification()
                         .builder()
                         .title("Aurora Hatırlatma")
-                        .body(&format!("{} — {}", it.time, it.title))
+                        .body(&format!("{now_hm} — {title}"))
                         .show();
                 }
             }

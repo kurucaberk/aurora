@@ -40,6 +40,15 @@ impl AppPaths {
                 }
                 vault_dir
             });
+        Self::from_dirs(data_dir, vault_dir)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_paths(dir: &Path) -> Self {
+        Self::from_dirs(dir.to_path_buf(), dir.join("AuroraKasa"))
+    }
+
+    fn from_dirs(data_dir: PathBuf, vault_dir: PathBuf) -> Self {
         let events_dir = vault_dir.join("Etkinlikler");
         let notes_dir = vault_dir.join("Notlar");
         let drawer_dir = vault_dir.join("Cekmece");

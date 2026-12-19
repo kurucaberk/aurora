@@ -779,7 +779,7 @@ html body #aiHubMessages .ai-hub-msg-text{font-size:16px;line-height:1.78;letter
 @media(max-width:768px){
  html.web-app.is-aurora-ai-view body #mainContent{
    box-sizing:border-box!important;margin:0!important;
-   height:calc(var(--chat-height,100dvh) - var(--mobile-bar-height,64px) - env(safe-area-inset-bottom,0px))!important;
+   height:calc(min(100dvh,var(--chat-height,100dvh)) - var(--mobile-bar-height,64px) - env(safe-area-inset-bottom,0px))!important;
    min-height:0!important;padding:calc(var(--demo-bar-h,0px) + 6px) 6px 6px!important
  }
  #aiHistoryScrim:not([hidden]){display:block;position:absolute;inset:0;width:100%;background:#03192f70;z-index:24}
@@ -872,4 +872,12 @@ html body #view-aurora-ai{margin-inline:auto;max-width:1220px;min-width:0}
  #aiHubPrefsBody .ai-tone-grid{grid-template-columns:minmax(0,1fr)}
  #view-aurora-ai #aiHubOpenPrefsBtn{padding-inline:6px}
  #aiHubPrefsDrawer .ai-hub-prefs-head small{display:none}
+}
+
+@media(max-width:768px){
+ html.web-app.is-aurora-ai-view .app-shell{height:100dvh;min-height:0;overflow:hidden}
+ html.web-app.is-aurora-ai-view #view-aurora-ai .ai-hub-shell{flex:1 1 0;max-height:100%;min-width:0}
+ #aiHubStage{flex:1 1 0}
+ #aiHubForm #aiHubInput{width:0;flex:1 1 0}
+ #aiHubDropArea{min-width:0}
 }

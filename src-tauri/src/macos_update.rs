@@ -338,3 +338,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "update_smoke.rs"]
+mod update_smoke;

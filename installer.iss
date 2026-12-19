@@ -99,6 +99,41 @@ begin
     end;
   end;
 end;
-// The vault belongs to the user. Remove only the local pointer on uninstall.
+// The first button in MB_YESNO is Yes. Silent runs never ask or delete data.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Raw: AnsiString;
+  Dir: String;
+  Shell, Parent, Folder: Variant;
+begin
+  if (CurUninstallStep <> usUninstall) or UninstallSilent then exit;
+  if not LoadStringFromFile(ExpandConstant('{app}\vault.path'), Raw) then exit;
+  Dir := RemoveBackslashUnlessRoot(Trim(Utf8Decode(Raw)));
+  if Dir = '' then exit;
+  if (CompareText(ExtractFileName(Dir), 'AuroraKasa') <> 0) or
+     (CompareText(ExpandFileName(Dir), Dir) <> 0) or
+     (Length(Dir) < 4) or (Copy(Dir, 2, 2) <> ':\') or
+     (not DirExists(Dir)) then exit;
+  if SuppressibleMsgBox('Not ve planlarınızın bulunduğu klasör korunsun mu?' + #13#10 +
+      Dir + #13#10 + #13#10 + 'Evet: Verileri koru (önerilen).' + #13#10 +
+      'Hayır: Silme seçeneklerini aç.', mbConfirmation, MB_YESNO, IDYES) <> IDNO then exit;
+  if not FileExists(Dir + '\.aurora\planner.db') then
+  begin
+    MsgBox('Kasa doğrulanamadı. Dosyalarınız korundu.', mbInformation, MB_OK);
+    exit;
+  end;
+  if SuppressibleMsgBox('Bu klasör ve içindeki tüm dosyalar silinsin mi?' + #13#10 + Dir,
+      mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) <> IDYES then exit;
+  try
+    Shell := CreateOleObject('Shell.Application');
+    Parent := Shell.NameSpace(ExtractFileDir(Dir));
+    Folder := Parent.ParseName(ExtractFileName(Dir));
+    if Folder.IsFolder and (not Folder.IsLink) and
+        (CompareText(Folder.Path, Dir) = 0) then
+      Folder.InvokeVerb('delete');
+  except
+    Log('Windows could not open the vault deletion action.');
+  end;
+end;
 [UninstallDelete]
 Type: files; Name: "{app}\vault.path"

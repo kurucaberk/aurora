@@ -32,7 +32,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled", "backup"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-tokio = { version = "1", features = ["sync", "time", "rt-multi-thread"] }
+tokio = { version = "1", features = ["sync", "time", "rt-multi-thread", "fs", "io-util"] }
 chrono = { version = "0.4", features = ["clock", "serde"] }
 keyring = { version = "3", features = ["windows-native", "apple-native"] }
 arboard = "3"

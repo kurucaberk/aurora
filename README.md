@@ -23,7 +23,7 @@ Sonraki sürümler otomatik güncelleme açıkken başlangıçta ve altı saatte
 
 **macOS** · Sürüm bildirimi geldiğinde DMG’yi açıp Aurora’yı Uygulamalar klasörüne sürükleyin ve **Değiştir** seçin.
 
-Windows’ta Ayarlar → Uygulamalar → Yüklü uygulamalar → Aurora → Kaldır yolunu izleyin veya kurulum klasöründen unins000.exe dosyasını çalıştırın. Kaldırıcı yalnızca uygulamayı, kısayollarını ve konum kaydını kaldırır. AuroraKasa ve içindeki veriler korunur.
+Windows’ta Ayarlar → Uygulamalar → Yüklü uygulamalar → Aurora → Kaldır yolunu izleyin veya kurulum klasöründen unins000.exe dosyasını çalıştırın. Kaldırırken **Evet** varsayılan olarak seçilidir ve AuroraKasa korunur. Silme işlemi için **Hayır** seçildikten sonra ikinci bir onay gerekir. Sessiz kaldırma verileri her zaman korur.
 
 ## Güncellemeden sonra otomatik temizlik
 

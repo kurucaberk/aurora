@@ -3,6 +3,14 @@ $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
     throw 'A fresh hosted runner is required.'
 }
+$source = Get-Content -LiteralPath 'installer.iss' -Raw
+foreach ($task in 'desktopicon','startmenu') {
+    $line = ($source -split '\r?\n' | Where-Object { $_.StartsWith('Name: "' + $task + '";') })
+    if (!$line -or $line -match 'unchecked') { throw "Missing default shortcut: $task" }
+}
+if ($source -notmatch 'MB_YESNO, IDYES\) <> IDNO' -or $source -match 'DelTree\(') {
+    throw 'The uninstaller must preserve user files by default'
+}
 $setup = Join-Path $PWD 'dist\Aurora.exe'
 $app = Join-Path $env:LOCALAPPDATA 'Programs\Aurora'
 $docs = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'AuroraKasa'
@@ -27,6 +35,10 @@ foreach ($vault in $docs, $legacy) {
     }
     Invoke-AuroraSetup $setup
     Assert-AuroraVault $vault
+    foreach ($folder in 'DesktopDirectory','Programs') {
+        $link = Join-Path ([Environment]::GetFolderPath($folder)) 'Aurora.lnk'
+        if (!(Test-Path -LiteralPath $link)) { throw "Missing default shortcut $folder" }
+    }
     $marker = Join-Path $vault 'Örnek not.md'
     [IO.File]::WriteAllText($marker, 'koru')
     Invoke-AuroraSetup $setup

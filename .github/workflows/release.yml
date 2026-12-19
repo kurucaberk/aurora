@@ -196,7 +196,21 @@ jobs:
           }
           & $compiler installer.iss
           if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
-          & .\.github\scripts\check-windows-vault.ps1
+          function Invoke-AuroraSetup($file) {
+            $result = Start-Process -FilePath $file -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru -Wait
+            if ($result.ExitCode -ne 0) { throw "Installer exit $($result.ExitCode)" }
+          }
+          $app = "$env:LOCALAPPDATA\Programs\Aurora"
+          Invoke-AuroraSetup "$PWD\dist\Aurora.exe"
+          $expectedVault = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'AuroraKasa'
+          $vault = (Get-Content "$app\vault.path" -Raw -Encoding utf8).Trim()
+          if ($vault -ne $expectedVault) { throw "Unexpected vault: $vault (expected $expectedVault)" }
+          New-Item -ItemType Directory -Path $vault -Force | Out-Null
+          Set-Content "$vault\test.txt" -Value 'keep'
+          Invoke-AuroraSetup "$PWD\dist\Aurora.exe"
+          if (!(Test-Path "$app\Aurora.exe")) { throw 'Missing application' }
+          Invoke-AuroraSetup "$app\unins000.exe"
+          if ((Test-Path "$app\Aurora.exe") -or (Get-Content "$vault\test.txt") -ne 'keep') { throw 'Uninstall failed' }
 
       - name: Windows dosya özeti
         shell: pwsh

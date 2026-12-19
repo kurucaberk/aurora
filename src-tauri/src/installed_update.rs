@@ -198,3 +198,7 @@ mod tests {
         assert!(!path.exists() && unrelated.exists());
     }
 }
+
+#[cfg(test)]
+#[path = "update_smoke.rs"]
+mod update_smoke;

@@ -1,0 +1,111 @@
+//! Exercise the native exit hook in a disposable copy of the test binary.
+//! Only CI opts in. The fixture contains a text marker, never a downloaded program.
+use super::*;
+use std::{env, thread, time::Duration};
+
+#[cfg(windows)]
+fn fixture(root: &Path, package: &Path) -> PathBuf {
+    let setup = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../dist/Aurora.exe");
+    fs::copy(setup, package).unwrap();
+    let dir = root.join("Programs/Aurora");
+    assert!(Command::new(package).args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"])
+        .arg(format!("/DIR={}", dir.display())).status().unwrap().success());
+    fs::write(dir.join("vault.path"), root.join("AuroraKasa").to_str().unwrap()).unwrap();
+    dir.join("Aurora.exe")
+}
+
+#[cfg(target_os = "macos")]
+fn fixture(root: &Path, package: &Path) -> PathBuf {
+    fs::create_dir_all(root.join("Library/Caches")).unwrap();
+    let image = root.join("image");
+    let applications = root.join("Applications");
+    for folder in [&image, &applications] {
+        let contents = folder.join("Aurora.app/Contents");
+        fs::create_dir_all(contents.join("MacOS")).unwrap();
+        fs::write(contents.join("Info.plist"), r#"<?xml version="1.0" encoding="UTF-8"?>
+            <plist version="1.0"><dict>
+            <key>CFBundleIdentifier</key><string>com.kurucaberk.aurora</string>
+            <key>CFBundleExecutable</key><string>Aurora</string>
+            </dict></plist>"#).unwrap();
+    }
+    fs::write(image.join("Aurora.app/Contents/MacOS/Aurora"), b"next").unwrap();
+    assert!(Command::new("/usr/bin/hdiutil").args(["create","-quiet","-srcfolder"])
+        .arg(image).args(["-format","UDZO","-fs","HFS+"]).arg(package).status().unwrap().success());
+    applications.join("Aurora.app/Contents/MacOS/Aurora")
+}
+
+fn prepare_child(package_path: &Path) {
+    let bytes = fs::read(package_path).unwrap();
+    let digest = hex::encode(Sha256::digest(&bytes));
+    let size = bytes.len() as u64;
+    let asset = if cfg!(windows) { "Aurora.exe" } else { "Aurora-universal.dmg" };
+    let tag = "v99.1.0";
+    let base = format!("https://github.com/{DEFAULT_GITHUB_REPO}/releases/download/{tag}");
+    let url = format!("{base}/{asset}");
+    assert!(updater::matches_release(&url,asset,&format!("{base}/SHA256SUMS.txt")));
+    assert!(updater::is_newer_version(tag, APP_VERSION));
+    let bot = "github-actions[bot]";
+    let release = serde_json::json!({
+        "author":{"login":bot},"tag_name":tag,"draft":false,"prerelease":false,
+        "assets":[{"name":asset,"uploader":{"login":bot},"state":"uploaded",
+        "browser_download_url":url,"size":size,"digest":format!("sha256:{digest}")}]
+    });
+    let next = || package(&release,tag,&url,true,false).unwrap();
+    let dir = cache(true).unwrap();
+    let file = dir.join(if cfg!(windows) { format!("setup-{digest}.exe") }
+                        else { format!("update-{digest}.dmg") });
+    *PENDING.lock().unwrap() = Some(next());
+    cancel_automatic();
+    assert!(!set_relaunch(true));
+    *PENDING.lock().unwrap() = Some(next());
+    assert!(on_exit(false).is_none());
+    tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(async {
+        let r = reqwest::Response::from(tauri::http::Response::new(bytes));
+        updater::stage_package(r, &file, &digest, Some(size)).await.unwrap();
+    });
+    *PENDING.lock().unwrap() = Some(next());
+    assert!(set_relaunch(true));
+    assert!(set_relaunch(false));
+    assert!(on_exit(true).is_some(), "installer did not launch");
+}
+
+#[test]
+#[ignore = "needs a disposable hosted runner and test-only installer"]
+fn installed_auto_update() {
+    assert_eq!(env::var("RUNNER_ENVIRONMENT").as_deref(),Ok("github-hosted"));
+    let name = if cfg!(windows) { "test.exe" } else { "test.dmg" };
+    if let Some(root) = env::var_os("AURORA_TEST_INSTALL") {
+        let root = PathBuf::from(root);
+        assert!(env::current_exe().unwrap().starts_with(&root));
+        return prepare_child(&root.join(name));
+    }
+    let temp = tempfile::Builder::new().prefix("Aurora Test ").tempdir().unwrap();
+    #[cfg(target_os = "macos")]
+    let root = temp.path().canonicalize().unwrap();
+    #[cfg(windows)]
+    let root = temp.path().to_owned(); // Inno uses normal Win32 drive names.
+    let exe = fixture(&root,&root.join(name));
+    let vault = root.join("AuroraKasa");
+    fs::create_dir_all(&vault).unwrap();
+    fs::write(vault.join("plan.md"),"keep").unwrap();
+    fs::copy(env::current_exe().unwrap(),&exe).unwrap();
+    let mut cmd = Command::new(&exe);
+    cmd.env("AURORA_TEST_INSTALL",&root)
+        .env(if cfg!(windows) { "LOCALAPPDATA" } else { "HOME" }, &root);
+    assert!(cmd.args(["--ignored","installed_auto_update","--nocapture"])
+        .status().unwrap().success());
+    for _ in 0..240 {
+        if fs::metadata(&exe).is_ok_and(|m| m.len()==4) && fs::read(&exe).ok().as_deref()==Some(b"next") {
+            break;
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+    assert_eq!(fs::metadata(&exe).expect("missing updated binary").len(),4);
+    assert_eq!(fs::read_to_string(&exe).unwrap(),"next");
+    assert_eq!(fs::read_to_string(vault.join("plan.md")).unwrap(),"keep");
+    #[cfg(windows)]
+    {
+        assert_eq!(fs::read_to_string(exe.with_file_name("vault.path")).unwrap(),vault.to_str().unwrap());
+        assert!(exe.with_file_name("unins000.exe").is_file());
+    }
+}

@@ -693,8 +693,8 @@ html body #view-calendar .calendar-controls .cal-mode-switcher{background:var(--
 #view-calendar[data-mode=month] {
  --month-pane:rgba(205,230,249,.56);
  --day-face:linear-gradient(145deg,#a9cee955,#cee6fa5c);
- --day-rule:#f8fdffe0;
- --day-edge:inset 0 0 0 1px #5085ae20;
+ --day-rule:#5582a443;
+ --day-edge:inset 0 1px #ffffff54;
  --day-selected:#006956;--day-halo:#00776824;--day-fill:#8ce7dc42;
  --day-alert:#d9436778;--day-alert-face:linear-gradient(155deg,#ffabc54d,#e788a31a);
  --chip-event:#38c7ae32;--ink-event:#00554d;--dot-event:#008477;
@@ -706,7 +706,7 @@ html body #view-calendar .calendar-controls .cal-mode-switcher{background:var(--
 html[data-theme=dark] #view-calendar[data-mode=month] {
  --month-pane:rgba(6,29,42,.56);
  --day-face:linear-gradient(145deg,#0518258c,#0b293545);
- --day-rule:#96d0ea27;--day-edge:inset 0 1px #ffffff06;
+ --day-rule:#82b7d533;--day-edge:inset 0 1px #ffffff06;
  --day-selected:#83ffed;--day-halo:#42efe657;--day-fill:#14435080;
  --day-alert:#ff5878d9;--day-alert-face:linear-gradient(160deg,#a4234652,#441a312b);
  --chip-event:#1499814a;--ink-event:#d1fff5;--dot-event:#8af8d5;
@@ -718,26 +718,26 @@ html[data-theme=dark] #view-calendar[data-mode=month] {
 #view-calendar[data-mode=month] .calendar-board{--glass-fill:var(--month-pane)}
 html body #view-calendar[data-mode=month] #calendarGrid .cal-day-cell {
  
- background:var(--face,var(--day-face))!important;border-color:var(--stroke,var(--day-rule))!important;box-shadow:var(--rim,var(--day-edge))!important
+ background:var(--month-face,var(--day-face))!important;border-color:var(--month-stroke,var(--day-rule))!important;box-shadow:var(--month-rim,var(--day-edge))!important
 }
 #calendarGrid .cal-hover-glow{display:none}
 #view-calendar[data-mode=month] #calendarGrid .cal-day-cell:active:not(.is-selected):not(.has-critical){
- --rim:inset 0 0 0 2px var(--day-selected),inset 0 0 12px var(--day-halo)
+ --month-rim:inset 0 0 0 2px var(--day-selected),inset 0 0 12px var(--day-halo)
 }
 #view-calendar[data-mode=month] #calendarGrid .cal-day-cell.is-outside{opacity:.53}
 #view-calendar[data-mode=month] #calendarGrid .cal-day-cell.has-critical{
- --stroke:var(--day-alert);--face:var(--day-alert-face);--rim:inset 0 1px var(--day-alert)
+ --month-stroke:var(--day-alert);--month-face:var(--day-alert-face);--month-rim:inset 0 1px var(--day-alert)
 }
-body.season-newyear #view-calendar[data-mode=month] #calendarGrid .cal-day-cell[data-date$="-12-31"]:not(.has-critical){--stroke:var(--year-end)}
+body.season-newyear #view-calendar[data-mode=month] #calendarGrid .cal-day-cell[data-date$="-12-31"]:not(.has-critical){--month-stroke:var(--year-end)}
 @media(hover:hover){
  #view-calendar[data-mode=month] #calendarGrid .cal-day-cell:hover:not(.is-selected):not(.has-critical):not(:active){
-  --rim:inset 0 0 0 1px color-mix(in srgb,var(--day-selected) 48%,transparent);
-  --stroke:color-mix(in srgb,var(--day-selected) 42%,var(--day-rule))
+  --month-rim:inset 0 0 0 1px color-mix(in srgb,var(--day-selected) 48%,transparent);
+  --month-stroke:color-mix(in srgb,var(--day-selected) 42%,var(--day-rule))
  }
 }
 #view-calendar[data-mode=month] #calendarGrid .cal-day-cell.is-selected{
- --face:var(--day-fill);--stroke:var(--day-selected)!important;
- --rim:inset 0 0 0 1px var(--day-selected),0 0 9px var(--day-halo);opacity:1
+ --month-face:var(--day-fill);--month-stroke:var(--day-selected)!important;
+ --month-rim:inset 0 0 0 1px var(--day-selected),0 0 9px var(--day-halo);opacity:1
 }
 #view-calendar[data-mode=month] #calendarGrid .is-today .cal-day-num{
  background:color-mix(in srgb,var(--dot-event) 40%,var(--surface));
@@ -767,7 +767,13 @@ html[data-theme=dark] #view-calendar[data-mode=month] #calendarGrid .is-today .c
  #calendarGrid .cal-day-cell.is-past .cal-pill:not(.is-completed){font-style:italic}
 }
 @media(prefers-contrast:more),(prefers-reduced-transparency:reduce){
- html:root #view-calendar[data-mode=month] {--month-pane:var(--surface);--day-face:var(--surface);--day-rule:var(--muted);--day-fill:var(--accent-soft)}
+ html:root #view-calendar[data-mode=month] {
+  --month-pane:var(--surface);--day-face:color-mix(in srgb,var(--surface) 94%,var(--accent));
+  --day-fill:color-mix(in srgb,var(--surface) 84%,var(--day-selected))
+ }
+}
+@media(prefers-contrast:more){
+ html:root #view-calendar[data-mode=month]{--day-rule:var(--muted)}
 }
 #view-calendar .day-item-card{border:1px solid var(--glass-edge);background:var(--cell);border-radius:12px;padding:11px 13px}
 #view-calendar .day-item-card.redline{border-inline-start:4px solid var(--danger-ink)}

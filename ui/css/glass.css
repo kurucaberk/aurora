@@ -1,0 +1,27 @@
+/* A soft rim on focus, a local reflection under a fine pointer. */
+html body :is(button,a[href],[role=button],[role=tab],.cal-day-cell,summary):focus-visible{
+  outline:2px solid var(--accent,currentColor)!important;outline-offset:3px;
+}
+@media (hover:hover) and (pointer:fine){
+ html body :is(button,.btn,.nav-item,.download-card,.nav-links a,.cal-day-cell,[role=button]):not(:disabled):not([aria-disabled=true]):not(.day-pin,.cal-tl-block,.cal-tl-hour-hit,.tour-image,.history-scrim){
+   transition:box-shadow .19s ease,background-color .19s ease,border-color .19s ease,color .16s ease;
+ }
+ html body :is(button,.nav-item,.btn,.download-card,.nav-links a,.cal-day-cell,[role=button]):not(:disabled):not([aria-disabled=true]):not(.day-pin,.cal-tl-hour-hit,.tour-image,.history-scrim):hover{
+   box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 35%,transparent),inset 0 1px 1px #ffffff88,0 4px 14px #04183219;
+ }
+ html body :is(.btn,.nav-item,.download-card,.icon-action-btn,.cal-mode-btn,.ai-hub-starter-chip,.filter-pill,.btn-primary,.btn-soft,.btn-ghost):hover{transform:none!important}
+ html body :is(.nav-links a,.footer-links a){border-radius:10px}
+ html body :is(button,a,.cal-day-cell,[role=button],[role=tab],summary)[data-glint]:hover{
+   background-image:radial-gradient(ellipse 78px 48px at var(--shine-x) var(--shine-y),rgba(255,255,255,.24),rgba(151,239,232,.09) 48%,transparent 100%)!important;
+ }
+ html body :is(.btn-primary,#northAdd,.nav-item.is-active,.cal-mode-btn.is-active)[data-glint]:hover{
+   background-image:radial-gradient(ellipse 74px 48px at var(--shine-x) var(--shine-y),#ffffff24,transparent)!important
+ }
+}
+html body :is(.btn,.nav-item,.icon-action-btn,.cal-mode-btn,.ai-hub-starter-chip,button):not(:disabled):not(.day-pin,.cal-tl-hour-hit):active{
+ box-shadow:inset 0 2px 6px #03203626,inset 0 0 0 1px #ffffff55
+}
+@media(prefers-reduced-motion:reduce){
+ html body :is(button,a,[role=button],[role=tab],.cal-day-cell,.view,.view-container,.ai-hub-msg,.ai-hub-prefs-drawer){transition:none!important;animation:none!important}
+}
+@media(forced-colors:active){html body [data-glint]:hover{background-image:none!important}}

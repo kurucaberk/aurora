@@ -449,7 +449,7 @@ html body #view-calendar #calendarGrid .cal-day-cell.is-selected{box-shadow:inse
 #calTimelinePane .cal-tl-block-title{color:var(--text);font-weight:650}
 .day-rail[hidden]{display:none!important}
 html body .aurora-ambient-bar.is-loading .aurora-ambient-left{opacity:1;animation:none}
-html body .aurora-ambient-text{line-height:1.45;text-wrap:pretty}
+html body .aurora-ambient-text{line-height:1.55;text-wrap:pretty}
 @media(max-width:900px),(max-height:740px){#calendarGrid .day-progress,#northWeek .week-count{display:none}}
 @media(max-width:768px){
  html body #view-calendar #calendarGrid .cal-day-cell,#view-calendar #northWeek button{border-radius:11px}
@@ -497,9 +497,9 @@ html:root.perf-lite{--glass-blur:blur(8px) saturate(125%)}
  html:root:root body :is(#calTimelinePane,.calendar-board,.day-detail-panel,.summary-card,.settings-card,.ai-daily-card,.ai-hub-shell,.note-card,.note-editor-card,.holiday-card,.vision-upload-card,.vision-confirm-card,.vision-loading-card,.aurora-ambient-bar,.calendar-controls,.plan-bubble,.aurora-workspace-drawer,.tb-pomo-popover,.tb-opacity-popover,#cmdDialog,.picker-panel,.dropdown-menu,.context-menu,.desktop-update-modal),html:root:root:root body .sidebar{
   transition:background-color .28s var(--glass-ease),border-color .28s var(--glass-ease),opacity .2s var(--glass-ease),transform .24s var(--glass-ease)
  }
- html:root body .view.is-active>.view-container{animation:glass-arrive .235s var(--glass-ease)}
+ html:root body .view.is-active>.view-container{animation:none}
 }
-@keyframes glass-arrive{from{opacity:.65;transform:translateY(4px)}to{opacity:1;transform:none}}
+
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
  html:root:root{--glass-blur:none;--glass-opacity:1}
  html:root:root:root body .sidebar{background:var(--surface)!important}
@@ -571,7 +571,7 @@ html.desktop-app:root body #view-calendar #calendarGrid .cal-day-cell:not(.is-se
 }
 html.desktop-app:root body .view.is-active>.view-container{animation:none!important;transition:none!important}
 @media(prefers-reduced-motion:no-preference){
- html.desktop-app:not(.perf-lite) .view.is-active .view-title{animation:glass-arrive .14s ease-out}
+
 }
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
  html.desktop-app:root{--glass-opacity:1;--glass-blur:none}
@@ -610,14 +610,6 @@ html.desktop-app #tbUpdate svg{width:16px;height:16px}
  html.desktop-app.platform-macos #winterPendants{left:269px}
 }
 
-/* Keep the glass highlight inside the existing hit area. */
-@media (hover:hover) and (pointer:fine) {
-  html body :is(button,.nav-item,[role=button]):not(:disabled):not([aria-disabled=true]):hover {
-    background-image:linear-gradient(160deg,rgba(255,255,255,.19),transparent 54%,rgba(136,219,237,.13));
-    box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 32%,transparent),inset 0 1px 1px #ffffff5c,0 3px 10px #04183212;
-  }
-  html body .sidebar .nav-list .nav-item:hover {transform:none!important}
-}
 .portrait-letter{display:grid;place-items:center;width:62px;height:62px;border-radius:50%;background:var(--accent);color:var(--on-accent);font:650 26px system-ui}
 html body #aiHubMessages .ai-hub-msg .ai-hub-bubble{
   white-space:normal;max-width:min(66ch,94%);min-width:0;padding:14px 18px;
@@ -653,14 +645,14 @@ html.desktop-app #tbUpdate[aria-busy=true]{opacity:.9}
 /* Fjord panorama and shared glass surfaces */
 html:root:root {
  --glass-radius:17px;--glass-base:214,235,251;--glass-rim:255,255,255;
- --text:#062446;--muted:#33546d;--accent:#006453;--on-accent:#fff;
+ --text:#062446;--muted:#1d415a;--accent:#006453;--on-accent:#fff;
  --cell:rgba(190,218,240,.34);--line:rgba(49,103,145,.38);
  --danger-ink:#a31e44;--danger-wash:#fa8da92b;--selection:#006453;
  --rail-active:#006453;--rail-ink:#fff;--glass-edge:#ffffffae;
 }
 html:root:root[data-theme=dark]{
  --glass-base:9,35,49;--glass-rim:141,195,218;
- --text:#f4fbff;--muted:#c0d6e4;--accent:#94f6d7;--on-accent:#042728;
+ --text:#f4fbff;--muted:#d8eaf5;--accent:#94f6d7;--on-accent:#042728;
  --cell:rgba(3,21,34,.38);--line:rgba(161,211,231,.23);
  --danger-ink:#ff96ad;--danger-wash:#cd345636;--selection:#94f6d7;
  --rail-active:#17625a88;--rail-ink:#a2ffdf;--glass-edge:#a1deff50
@@ -694,7 +686,7 @@ html:root:root body #view-calendar #calendarGrid .cal-day-cell.is-selected{
 #calendarGrid .cal-day-items .cal-pill.is-prio-3{background:var(--danger-wash);color:var(--danger-ink)}
 #view-calendar .day-item-card{border:1px solid var(--glass-edge);background:var(--cell);border-radius:12px;padding:11px 13px}
 #view-calendar .day-item-card.redline{border-inline-start:4px solid var(--danger-ink)}
-#view-calendar .day-item-content{color:var(--text);opacity:.9}
+#view-calendar .day-item-content{color:var(--text);opacity:1}
 #view-calendar .day-items-list{gap:9px}
 #view-calendar .detail-date-title{font-size:17px;letter-spacing:-.03em}
 #view-calendar .calendar-legend{margin:10px 0 0;padding:0;gap:18px;justify-content:start}
@@ -880,4 +872,35 @@ html body #view-aurora-ai{margin-inline:auto;max-width:1220px;min-width:0}
  #aiHubStage{flex:1 1 0}
  #aiHubForm #aiHubInput{width:0;flex:1 1 0}
  #aiHubDropArea{min-width:0}
+}
+
+/* Keep secondary text legible where snow and bright aurora cross the glass. */
+html:root body :is(.settings-hint,.ai-tone-card-sub,.ai-hub-welcome p,.day-item-content,.note-card-content,.cal-tl-summary,.cal-tl-date-title,.detail-eyebrow,.ai-hub-prefs-head small,.ai-hub-footnote,.aurora-ambient-text,.legend-item,.note-date-meta,.meta-label,.ai-hub-sb-label,.field-hint){
+ color:var(--text);font-weight:520;opacity:1;
+ text-shadow:0 1px 2px rgba(var(--glass-base),.8)
+}
+html:root body :is(.settings-hint,.ai-tone-card-sub,.day-item-content,.ai-hub-prefs-head small,.note-card-content){font-size:14px;line-height:1.6}
+html:root body :is(.detail-eyebrow,.legend-item,.note-date-meta,.ai-hub-footnote,.meta-label,.ai-hub-sb-label){font-size:12.5px;font-weight:600}
+html:root body :is(.view-subtitle,.hero-meta-row,.live-datetime){
+ color:var(--text);font-weight:550;text-shadow:0 1px 3px rgba(var(--glass-base),.94)
+}
+html:root body :is(.settings-card,.ai-hub-shell,.aurora-ambient-bar,.note-card,.summary-card,.holiday-card,.day-detail-panel){
+ --glass-fill:rgba(var(--glass-base),.72)
+}
+html:root body #aiHubPrefsBody .settings-card{--glass-fill:rgba(var(--glass-base),.76)}
+html body #aiHubMessages .ai-hub-msg-text{font-weight:450}
+#aiHubMessages .chat-author{font-weight:700}
+#aiHubMessages .ai-hub-msg-text strong{font-weight:720}
+html body #aiHubInput::placeholder{opacity:1;color:var(--muted)}
+@media(prefers-reduced-motion:no-preference){
+ html:not(.perf-lite) body .view.is-active :is(.view-header,.hero-header,.ai-hub-topbar){animation:polar-in .21s cubic-bezier(.2,.75,.25,1)}
+ html:not(.perf-lite) body .view.is-active :is(.calendar-layout,.settings-stack,.notes-grid,.holidays-grid,.summary-grid,.ai-hub-stage){animation:polar-fade .19s ease-out}
+ html:not(.perf-lite) body #aiHubMessages .ai-hub-msg:last-child{animation:polar-in .2s ease-out}
+ html:not(.perf-lite) body #aiHubPrefsBackdrop:not(.is-hidden) #aiHubPrefsDrawer{animation:polar-in .22s ease-out}
+ html body .view.is-active{animation:none}
+}
+@keyframes polar-in{from{opacity:.78;transform:translateY(4px)}to{opacity:1;transform:none}}
+@keyframes polar-fade{from{opacity:.82}to{opacity:1}}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
+ html:root:root body :is(.settings-card,.ai-hub-shell,.aurora-ambient-bar,.note-card,.summary-card,.holiday-card,.day-detail-panel),html:root body #aiHubPrefsBody .settings-card{--glass-fill:var(--surface)}
 }

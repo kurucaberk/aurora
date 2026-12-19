@@ -7,14 +7,14 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Yayınlanacak sürüm etiketi (mevcut etiket, örn. v3.1.0)"
+        description: "Yayınlanacak sürüm (örn. v3.3.0 veya 3.3 — otomatik vX.Y.Z yapılır)"
         required: true
         type: string
       create_tag:
-        description: "Etiket yoksa doğrulanmış sürüm dalından oluştur ve yayımla"
+        description: "Sürüm dosyalarını otomatik güncelleyip etiketi oluştur ve yayımla"
         required: false
         type: boolean
-        default: false
+        default: true
       windows_only:
         description: "Yalnızca Windows için ayrı sürüm yayımla, ortak Latest sürümünü koru"
         type: boolean
@@ -42,40 +42,100 @@ jobs:
       sha: ${{ steps.meta.outputs.sha }}
       tag: ${{ steps.meta.outputs.tag }}
     steps:
-      - name: Etiketi doğrula veya açık istekle oluştur
+      - name: Sürüm etiketini normalize et
+        id: norm
+        shell: bash
+        env:
+          RAW_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          cleaned="${RAW_TAG#v}"
+          if [[ "$cleaned" =~ ^[0-9]+\.[0-9]+$ ]]; then
+            cleaned="${cleaned}.0"
+          fi
+          if [[ ! "$cleaned" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Geçersiz sürüm formatı: $RAW_TAG (örnek: v3.3.0 veya 3.3)"
+            exit 1
+          fi
+          echo "version=${cleaned}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${cleaned}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository (otomatik sürüm güncelleme için)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Dosyaları otomatik güncelle ve etiketi oluştur
         if: github.event_name == 'workflow_dispatch'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ steps.norm.outputs.tag }}
+          VER: ${{ steps.norm.outputs.version }}
           CREATE_TAG: ${{ inputs.create_tag }}
         run: |
           set -euo pipefail
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Örnek etiket v3.1.0"; exit 1; }
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent 2>/dev/null; then
-            echo "Mevcut etiket kullanılacak."
-          elif [[ "$CREATE_TAG" == true && ( "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == "refs/heads/release/${TAG#v}" ) ]]; then
-            sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)"
-            test "$sha" = "$GITHUB_SHA"
-            version="$(gh api "repos/$GITHUB_REPOSITORY/contents/src-tauri/Cargo.toml?ref=$sha" --jq .content | base64 -d | python3 -c 'import sys,tomllib; print(tomllib.loads(sys.stdin.read())["package"]["version"])')"
-            [[ "v$version" == "$TAG" ]] || { echo "::error::Sürüm dal ile uyuşmuyor."; exit 1; }
-            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$sha" --silent
-          else
-            echo "::error::Etiket bulunamadı. main veya eşleşen sürüm dalı üzerinden çalıştırıp etiket oluşturma seçeneğini işaretleyin."
+            echo "Mevcut etiket kullanılacak: $TAG"
+            exit 0
+          fi
+
+          if [[ "$CREATE_TAG" != "true" || ( "$GITHUB_REF" != "refs/heads/main" && "$GITHUB_REF" != "refs/heads/release/$VER" ) ]]; then
+            echo "::error::Etiket bulunamadı. main veya release/$VER dalından create_tag=true ile çalıştırın."
             exit 1
           fi
 
-      - name: Checkout repository
+          python3 - "$VER" << 'PY'
+          import re, sys
+          ver = sys.argv[1]
+
+          # 1. src-tauri/Cargo.toml
+          p = "src-tauri/Cargo.toml"
+          txt = open(p, encoding="utf-8").read()
+          new_txt, n = re.subn(r'^(version\s*=\s*")[^"]+(")', rf'\g<1>{ver}\g<2>', txt, count=1, flags=re.M)
+          assert n == 1, "Cargo.toml version satırı bulunamadı"
+          open(p, "w", encoding="utf-8").write(new_txt)
+
+          # 2. src-tauri/tauri.conf.json
+          p = "src-tauri/tauri.conf.json"
+          txt = open(p, encoding="utf-8").read()
+          new_txt, n = re.subn(r'("version"\s*:\s*")[^"]+(")', rf'\g<1>{ver}\g<2>', txt, count=1)
+          assert n == 1, "tauri.conf.json version satırı bulunamadı"
+          open(p, "w", encoding="utf-8").write(new_txt)
+
+          # 3. installer.iss
+          p = "installer.iss"
+          txt = open(p, encoding="utf-8").read()
+          new_txt, n = re.subn(r'^(AppVersion=)[^\r\n]+', rf'\g<1>{ver}', txt, count=1, flags=re.M)
+          assert n == 1, "installer.iss AppVersion satırı bulunamadı"
+          open(p, "w", encoding="utf-8").write(new_txt)
+          PY
+
+          if ! git diff --quiet src-tauri/Cargo.toml src-tauri/tauri.conf.json installer.iss; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add src-tauri/Cargo.toml src-tauri/tauri.conf.json installer.iss
+            git commit -m "chore(release): bump version to $TAG"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+          sha="$(git rev-parse HEAD)"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$sha" --silent
+          echo "Otomatik sürüm güncellendi ve etiket oluşturuldu: $TAG ($sha)"
+
+      - name: Checkout release tag
         uses: actions/checkout@v6
         with:
-          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          ref: refs/tags/${{ steps.norm.outputs.tag }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Sürüm ve etiket doğrulama
         id: meta
         env:
-          TAG: ${{ inputs.tag || github.ref_name }}
+          TAG: ${{ steps.norm.outputs.tag }}
         shell: bash
         run: |
           CARGO_VER="$(sed -nE 's/^version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' src-tauri/Cargo.toml | head -n 1)"
@@ -105,7 +165,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
         with:
-          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
           fetch-depth: 0
           persist-credentials: false
       - name: Verify source revision
@@ -175,7 +235,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
         with:
-          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
           fetch-depth: 0
           persist-credentials: false
       - name: Verify source revision

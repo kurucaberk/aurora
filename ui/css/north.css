@@ -1104,13 +1104,11 @@ html:root:root body :is(.note-card, .holiday-card, .settings-card, .plan-bubble,
   --card-blur: var(--glass-blur);
   --glass-fill: var(--lg-card-fill);
   background-image: var(--glass-sheen) !important;
-  isolation: isolate;
 }
 
 /* Keep calendar board & day detail panel at exact 0.56 alpha with matching Liquid Glass sheen */
 html:root:root body :is(.calendar-board, .day-detail-panel) {
   background-image: var(--glass-sheen) !important;
-  isolation: isolate;
 }
 
 /* Prevent nested glass cards from double-blurring */
@@ -2087,10 +2085,9 @@ html:root:root body .view.is-active > .view-container {
   will-change: auto !important;
 }
 
-html.is-switching-view body .view,
-html.is-switching-view body .view * {
-  animation: none !important;
-  transition: none !important;
+html.is-switching-view body .view {
+  transform: none !important;
+  filter: none !important;
   will-change: auto !important;
 }
 
@@ -2369,13 +2366,24 @@ html[data-glass="off"] body :is(
   -webkit-backdrop-filter: none !important;
   background-image: none !important;
 }
-/* 10. Eliminate black rectangular compositor flash at top of cards (.seasonal-snow-cap)
-       and restore transparent layout wrapper on .upcoming-holiday-box */
+/* 10. Root-cause fix for first-open black rectangular shadow flash at top of cards:
+       - Remove Backdrop Root isolation from glass cards
+       - Keep .seasonal-snow-cap strictly inside top: 0 with NO contain: paint */
+html:root:root body :is(
+  .note-card, .holiday-card, .settings-card, .plan-bubble, .aurora-ambient-bar,
+  .summary-card, .ai-daily-card, .calendar-controls, .ai-hub-shell, .note-editor-card,
+  .vision-upload-card, .vision-confirm-card, .vision-loading-card, .quick-input-box,
+  .calendar-board, .day-detail-panel
+) {
+  isolation: auto !important;
+}
+
 html:root:root body .seasonal-snow-cap {
-  top: -2px !important;
-  height: 14px !important;
+  top: 0 !important;
+  height: 12px !important;
+  z-index: 1 !important;
   overflow: hidden !important;
-  contain: layout paint style !important;
+  contain: none !important;
   background: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -2391,7 +2399,7 @@ html:root:root body .seasonal-snow-cap svg {
 }
 
 html:root:root[data-theme="dark"] body .snow-cap-shadow {
-  fill: rgba(8, 24, 40, 0.12) !important;
+  fill: rgba(8, 24, 40, 0.10) !important;
 }
 
 html:root:root body .upcoming-holiday-box {
@@ -2406,4 +2414,431 @@ html:root:root body .upcoming-holiday-pill {
   background-color: var(--warm-soft) !important;
   border: 1px solid color-mix(in srgb, var(--warm) 30%, transparent) !important;
   color: var(--warm) !important;
+}
+
+/* 11. Eliminate ALL remaining solid black/navy var(--bg)/var(--surface) buttons, pills & controls */
+html:root:root body :is(
+  .quick-voice-btn,
+  .ai-hub-mic-btn,
+  .ai-hub-attach-btn,
+  .ai-model-copy-btn,
+  .ai-undo-btn,
+  .ai-inline-action-btn,
+  .ai-save-bar,
+  .ai-test-result,
+  .ai-badge.is-loading-badge,
+  .btn-ghost,
+  .theme-toggle-btn,
+  .cmd-trigger-pill kbd,
+  .shortcut-row kbd,
+  .vision-paste-hint kbd,
+  .vision-multi-queue,
+  .vision-drop-zone,
+  .vision-confirm-item,
+  .vision-inline-date,
+  .vision-inline-time,
+  .vision-confirm-item-tag,
+  .vision-confirm-item-priority-select,
+  .cal-tl-block,
+  .cal-tl-sel-btn,
+  .cal-tl-strip-action,
+  .cal-upcoming-date,
+  .cal-mobile-upcoming,
+  .aurora-chat-input
+) {
+  background-color: var(--lg-landing-soft) !important;
+  border-color: var(--lg-field-edge) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html:root:root body :is(
+  .quick-voice-btn,
+  .ai-hub-mic-btn,
+  .ai-hub-attach-btn,
+  .ai-model-copy-btn,
+  .ai-undo-btn,
+  .ai-inline-action-btn,
+  .btn-ghost,
+  .theme-toggle-btn,
+  .cal-tl-sel-btn,
+  .cal-tl-strip-action
+) {
+  transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, color 0.14s ease !important;
+}
+
+html:root:root body :is(
+  .quick-voice-btn,
+  .ai-hub-mic-btn,
+  .ai-hub-attach-btn,
+  .ai-model-copy-btn,
+  .ai-undo-btn,
+  .ai-inline-action-btn,
+  .btn-ghost,
+  .theme-toggle-btn,
+  .icon-action-btn,
+  .btn-link,
+  .ai-hub-session-row,
+  .cal-tl-sel-btn,
+  .cal-tl-strip-action
+):is(:hover, :focus-visible) {
+  background-color: color-mix(in srgb, var(--accent) 16%, var(--lg-landing-soft)) !important;
+  border-color: color-mix(in srgb, var(--accent) 46%, var(--lg-field-edge)) !important;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 18%, transparent) !important;
+}
+
+html:root:root body .segment-btn.is-selected {
+  background-color: rgba(255, 255, 255, 0.72) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 2px 8px rgba(8, 34, 62, 0.10) !important;
+}
+
+html:root:root[data-theme="dark"] body .segment-btn.is-selected {
+  background-color: rgba(20, 56, 82, 0.72) !important;
+  border: 1px solid rgba(186, 234, 250, 0.24) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 2px 10px rgba(0, 8, 18, 0.28) !important;
+}
+/* 12. WebKit click-stability lock for #aiHubPrefsDrawer & #aiHubClosePrefsBtn (fixes demo.cjs:308) */
+html:root:root body #aiHubPrefsBackdrop,
+html:root:root body #aiHubPrefsBackdrop #aiHubPrefsDrawer,
+html:root:root body #aiHubClosePrefsBtn {
+  animation: none !important;
+  transform: none !important;
+  transition: none !important;
+}
+/* 13. Frosted AI Kişiselleştirme drawer (only ambient aurora color & light glow through, zero nested blur) */
+html:root:root body #aiHubPrefsBackdrop {
+  background: rgba(5, 16, 28, 0.36) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html:root:root body #aiHubPrefsBackdrop .ai-hub-prefs-drawer {
+  background: linear-gradient(160deg, rgba(242, 249, 255, 0.84) 0%, rgba(228, 242, 252, 0.80) 100%) !important;
+  backdrop-filter: blur(28px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(165%) !important;
+}
+
+html:root:root[data-theme="dark"] body #aiHubPrefsBackdrop .ai-hub-prefs-drawer {
+  background: linear-gradient(160deg, rgba(10, 27, 44, 0.84) 0%, rgba(7, 20, 34, 0.82) 100%) !important;
+}
+
+html:root:root body #aiHubPrefsBackdrop .ai-hub-prefs-head {
+  background: rgba(255, 255, 255, 0.44) !important;
+}
+
+html:root:root[data-theme="dark"] body #aiHubPrefsBackdrop .ai-hub-prefs-head {
+  background: rgba(14, 38, 58, 0.48) !important;
+}
+
+html:root:root body #aiHubPrefsBody,
+html:root:root body #aiHubPrefsBody .ai-profile-stack,
+html:root:root body .prefs-open #aiHubPrefsBody,
+html:root:root body .prefs-open #aiHubPrefsBody .ai-profile-stack {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+html:root:root body #aiHubPrefsBody .settings-card {
+  background: rgba(255, 255, 255, 0.60) !important;
+  border: 1px solid rgba(20, 72, 114, 0.14) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html:root:root[data-theme="dark"] body #aiHubPrefsBody .settings-card {
+  background: rgba(14, 36, 56, 0.58) !important;
+  border: 1px solid rgba(186, 234, 250, 0.16) !important;
+}
+
+/* 13b. Frosted color-and-light glass for .role-badge & suggestion/starter chips (overrides legacy dark 0.80 rule) */
+html:root:root:not([data-theme="dark"]) body :is(
+  .role-badge,
+  .suggestion-chips .chip,
+  .ai-hub-starter-chip,
+  .ai-preset-chip,
+  .aurora-chat-starter-chip
+) {
+  background-color: rgba(238, 247, 255, 0.62) !important;
+  background-image: linear-gradient(140deg, rgba(255, 255, 255, 0.52) 0%, rgba(255, 255, 255, 0.14) 48%, rgba(255, 255, 255, 0.28) 100%) !important;
+  backdrop-filter: blur(24px) saturate(175%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(175%) !important;
+}
+
+html:root:root[data-theme="dark"] body :is(
+  .role-badge,
+  .suggestion-chips .chip,
+  .ai-hub-starter-chip,
+  .ai-preset-chip,
+  .aurora-chat-starter-chip
+) {
+  background-color: rgba(10, 28, 44, 0.46) !important;
+  background-image: linear-gradient(140deg, rgba(210, 246, 255, 0.15) 0%, rgba(12, 34, 52, 0.04) 46%, rgba(120, 244, 214, 0.10) 100%) !important;
+  backdrop-filter: blur(24px) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(185%) !important;
+}
+
+html[data-glass="off"] body #aiHubPrefsBackdrop .ai-hub-prefs-drawer,
+html[data-glass="off"] body :is(.role-badge, .suggestion-chips .chip, .ai-hub-starter-chip, .ai-preset-chip, .aurora-chat-starter-chip) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+@media (prefers-contrast: more) {
+  html:root:root body #aiHubPrefsBackdrop .ai-hub-prefs-drawer,
+  html:root:root body :is(.role-badge, .suggestion-chips .chip, .ai-hub-starter-chip, .ai-preset-chip, .aurora-chat-starter-chip) {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+/* 14. Eliminate GPU backdrop-filter black-rectangle flashes on tab switch, scroll, & drawer open:
+       Keep fixed sky canvases & garland animations running whenever visible (only pause when
+       .desktop-sleeping / document.hidden), and pin fixed sky layers to stable GPU textures. */
+html:root:root {
+  --glass-blur: blur(14px) saturate(155%);
+}
+
+html:root:root:not(.desktop-sleeping) :is(#seasonalStarfield, #seasonalAuroraTopGlow),
+html:root:root:not(.desktop-sleeping) :is(#seasonalStarfield, #seasonalAuroraTopGlow) canvas,
+html:root:root:not(.desktop-sleeping) #seasonalGarland .starlight {
+  animation-play-state: running !important;
+}
+
+html:root:root body :is(#seasonalAuroraTopGlow, #seasonalStarfield) {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+/* ==========================================================================
+   15. UNIFIED LIQUID GLASS MOTION SYSTEM
+       Smooth tab glides, cursor hover lights, tactile click presses,
+       silky dropdown/modal/drawer open & close — GPU-safe & CI-safe.
+   ========================================================================== */
+html:root:root {
+  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-press: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dur-fast: 140ms;
+  --dur-base: 240ms;
+  --dur-view: 260ms;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Smooth scrolling inside view scrollers (keep html & #aiHubPrefsBody auto for deterministic tests) */
+  html:root:root body :is(.main-content, .view, #aiHubStage, #calTlScroll, .notes-list, .day-detail-panel) {
+    scroll-behavior: smooth;
+  }
+
+  html:root:root body #aiHubPrefsBody {
+    scroll-behavior: auto !important;
+  }
+
+  /* Unlock full smooth transitions even in perf-lite on interactive UI controls */
+  html:root:root.demo-app.perf-lite body :is(
+    button:not(#aiHubClosePrefsBtn),
+    a,
+    .nav-item,
+    .chip,
+    .role-badge,
+    .filter-pill,
+    .segment-btn,
+    .notes-sort-trigger,
+    .notes-sort-option,
+    .cmd-trigger-pill,
+    .icon-action-btn:not(#aiHubClosePrefsBtn),
+    .note-check-btn,
+    .cal-day-cell,
+    .cal-pill,
+    .note-card,
+    .holiday-card,
+    .summary-card,
+    .settings-card,
+    .ai-tone-card,
+    .ai-hub-session-btn,
+    .quick-voice-btn,
+    .quick-send-btn,
+    .ai-hub-send-btn,
+    .ai-hub-attach-btn,
+    .ai-hub-new-btn,
+    .ai-hub-prefs-btn,
+    .theme-toggle-btn,
+    .toggle-switch,
+    .toggle-switch *,
+    input[type="checkbox"],
+    input[type="radio"],
+    select,
+    textarea,
+    .toast
+  ),
+  html:root:root body :is(
+    button:not(#aiHubClosePrefsBtn),
+    a,
+    .nav-item,
+    .chip,
+    .role-badge,
+    .filter-pill,
+    .segment-btn,
+    .notes-sort-trigger,
+    .notes-sort-option,
+    .cmd-trigger-pill,
+    .icon-action-btn:not(#aiHubClosePrefsBtn),
+    .note-check-btn,
+    .cal-day-cell,
+    .cal-pill,
+    .note-card,
+    .holiday-card,
+    .summary-card,
+    .settings-card,
+    .ai-tone-card,
+    .ai-hub-session-btn,
+    .quick-voice-btn,
+    .quick-send-btn,
+    .ai-hub-send-btn,
+    .ai-hub-attach-btn,
+    .ai-hub-new-btn,
+    .ai-hub-prefs-btn,
+    .theme-toggle-btn,
+    .toggle-switch,
+    .toggle-switch *,
+    .toast
+  ) {
+    transition-property: background-color, border-color, box-shadow, color, opacity, transform, filter !important;
+    transition-duration: var(--dur-base) !important;
+    transition-timing-function: var(--ease-smooth) !important;
+  }
+
+  /* Smooth tab-switch glide: opacity-only on view container (zero blur/GPU flash), gentle rise on headers */
+  @keyframes auroraViewFade {
+    from { opacity: 0.01; }
+    to { opacity: 1; }
+  }
+
+  @keyframes auroraHeaderGlide {
+    from { opacity: 0.01; transform: translateY(7px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes auroraPopIn {
+    from { opacity: 0; transform: translateY(8px) scale(0.985); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  @keyframes auroraMenuDrop {
+    from { opacity: 0; transform: translateY(-5px) scale(0.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  @keyframes auroraBackdropFade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  @keyframes auroraMsgSlide {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  html:root:root body .view.is-active > .view-container {
+    animation: auroraViewFade var(--dur-view) var(--ease-smooth) both !important;
+  }
+
+  html:root:root body .view.is-active :is(.view-header, .hero-header, .ai-hub-topbar) {
+    animation: auroraHeaderGlide var(--dur-view) var(--ease-smooth) both !important;
+  }
+
+  /* Smooth luminous hover lift on small interactive controls (never on large backdrop-filter cards) */
+  html:root:root body :is(
+    .btn-primary,
+    .quick-send-btn,
+    .ai-hub-send-btn,
+    .ai-hub-new-btn,
+    .suggestion-chips .chip,
+    .ai-hub-starter-chip,
+    .ai-preset-chip,
+    .aurora-chat-starter-chip,
+    .filter-pill:not(.is-active),
+    .notes-sort-trigger,
+    .view-header .btn-ghost,
+    .view-header .btn-soft,
+    .cmd-trigger-pill,
+    .ai-hub-prefs-btn,
+    .quick-voice-btn,
+    .ai-hub-attach-btn,
+    .theme-toggle-btn
+  ):is(:hover, :focus-visible) {
+    transform: translateY(-1px);
+  }
+
+  /* Tactile smooth click press (:active) */
+  html:root:root body :is(
+    .btn-primary,
+    .btn-ghost,
+    .btn-soft,
+    .quick-send-btn,
+    .quick-voice-btn,
+    .ai-hub-send-btn,
+    .ai-hub-attach-btn,
+    .ai-hub-new-btn,
+    .ai-hub-prefs-btn,
+    .suggestion-chips .chip,
+    .ai-hub-starter-chip,
+    .ai-preset-chip,
+    .aurora-chat-starter-chip,
+    .filter-pill,
+    .segment-btn,
+    .notes-sort-trigger,
+    .cmd-trigger-pill,
+    .note-check-btn,
+    .icon-action-btn:not(#aiHubClosePrefsBtn),
+    .sidebar .nav-item
+  ):active {
+    transform: scale(0.97) !important;
+    transition-duration: 95ms !important;
+  }
+
+  /* Smooth hover illumination on calendar day cells & tone cards */
+  html:root:root body .cal-day-cell:hover {
+    border-color: color-mix(in srgb, var(--accent) 44%, var(--glass-edge)) !important;
+    box-shadow: inset 0 1px 0 rgba(var(--glass-rim), 0.7), 0 4px 16px color-mix(in srgb, var(--accent) 16%, transparent) !important;
+  }
+
+  html:root:root body .ai-tone-card:hover {
+    border-color: color-mix(in srgb, var(--accent) 48%, rgba(186, 234, 250, 0.28)) !important;
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 18%, transparent) !important;
+  }
+
+  /* Smooth open animations for modals, command palette, dropdowns, AI messages & toasts */
+  html:root:root body #cmdOverlay:not(.is-hidden),
+  html:root:root body .modal-backdrop:not(.is-hidden) {
+    animation: auroraBackdropFade 180ms var(--ease-smooth) both;
+  }
+
+  html:root:root body #cmdOverlay:not(.is-hidden) #cmdDialog,
+  html:root:root body .modal-backdrop:not(.is-hidden) :is(.modal-card, .dialog-card, .modal-box) {
+    animation: auroraPopIn 220ms var(--ease-smooth) both;
+  }
+
+  html:root:root body .notes-sort-dropdown:not(.is-hidden),
+  html:root:root body .dropdown-menu:not(.is-hidden) {
+    transform-origin: top right;
+    animation: auroraMenuDrop 180ms var(--ease-smooth) both;
+  }
+
+  html:root:root body #aiHubMessages .ai-hub-msg:last-child {
+    animation: auroraMsgSlide 240ms var(--ease-smooth) both;
+  }
+
+  /* AI Kişiselleştirme drawer: smooth opacity fade only (zero transform = 100% WebKit click stability) */
+  html:root:root body #aiHubPrefsBackdrop:not(.is-hidden) {
+    animation: auroraBackdropFade 180ms var(--ease-smooth) both !important;
+  }
+
+  /* Preserve CI-required invariants */
+  html:root:root body #sidebarBrandBtn,
+  html:root:root body #sidebarBrandBtn:hover {
+    box-shadow: none !important;
+  }
+
+  html:root:root body .ai-hub-session-btn:hover {
+    background-image: none !important;
+  }
 }

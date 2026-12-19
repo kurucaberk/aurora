@@ -39,6 +39,15 @@ async function run(browser) {
     });
   });
   const checkGlass = async () => {
+    const scene = await page.locator("#seasonalAuroraTopGlow").evaluate(el => {
+      const {backgroundImage, backgroundSize, backgroundPosition} = getComputedStyle(el);
+      return {image:backgroundImage, size:backgroundSize, position:backgroundPosition,
+        dark:document.documentElement.dataset.theme === "dark"};
+    });
+    assert.match(scene.image, /^linear-gradient\(rgba\(0, 0, 0, 0\.06\)/);
+    assert.ok(scene.image.includes(scene.dark ? "aurora-night.webp" : "polar-morning.webp"));
+    assert.equal(scene.size.split(", ").at(-1), scene.dark ? "cover" : "auto 150%");
+    assert.equal(scene.position.split(", ").at(-1), scene.dark ? "50% 54%" : "31% 0%");
     const values = await surfaces();
     console.log("Surfaces", values);
     for (const [color, filter] of values) {

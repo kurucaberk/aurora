@@ -99,29 +99,6 @@ begin
     end;
   end;
 end;
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-var VaultFile: String;
-    VaultRaw: AnsiString;
-    VaultDir: String;
-begin
-  if (CurUninstallStep = usUninstall) and (not UninstallSilent) then
-  begin
-    VaultFile := ExpandConstant('{app}\vault.path');
-    if FileExists(VaultFile) and LoadStringFromFile(VaultFile, VaultRaw) then
-    begin
-      VaultDir := Trim(String(VaultRaw));
-      if (VaultDir <> '') and DirExists(VaultDir) then
-      begin
-        if MsgBox('Aurora kaldırılıyor.' + #13#10 + #13#10 +
-          'Not ve planlarınızın bulunduğu "' + VaultDir + '" klasörü korunsun mu?' + #13#10 +
-          '(Evet = Verileriniz güvende kalır, Hayır = Kasa klasörü de silinir)',
-          mbConfirmation, MB_YESNO) = IDNO then
-        begin
-          DelTree(VaultDir, True, True, True);
-        end;
-      end;
-    end;
-  end;
-end;
+// The vault belongs to the user. Remove only the local pointer on uninstall.
 [UninstallDelete]
 Type: files; Name: "{app}\vault.path"

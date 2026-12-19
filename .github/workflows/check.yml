@@ -86,6 +86,10 @@ jobs:
           if ((Get-ChildItem $app -Filter 'unins*.exe').Count -ne 1) { throw 'Unexpected uninstaller count' }
           if (Test-Path ([IO.Path]::Combine([Environment]::GetFolderPath('DesktopDirectory'),'Aurora.lnk'))) { throw 'Shortcut preference lost' }
 
+          $uninstall = Start-Process -FilePath "$app\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw 'Custom installation cleanup failed' }
+          & .\.github\scripts\check-windows-vault.ps1
+
       - name: Rust
         uses: dtolnay/rust-toolchain@stable
 

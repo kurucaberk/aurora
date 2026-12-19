@@ -1126,7 +1126,7 @@ html:root:root body .holiday-card {
   transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
 }
 
-html.demo-app.perf-lite :is(.view-header, .sidebar, .calendar-board, .day-detail-panel, .ai-daily-card, .summary-card, .note-card, .holiday-card, .ai-hub-shell) {
+html.demo-app.perf-lite :is(.sidebar, .calendar-board, .day-detail-panel, .ai-daily-card, .summary-card, .note-card, .holiday-card, .ai-hub-shell) {
   -webkit-backdrop-filter: blur(16px) saturate(155%) !important;
   backdrop-filter: blur(16px) saturate(155%) !important;
 }
@@ -1947,4 +1947,427 @@ html[data-glass="off"] body :is(
     -webkit-backdrop-filter: none !important;
     background: var(--surface) !important;
   }
+}
+/* ==========================================================================
+   AURORA — PERMANENT AI KİŞİSELLEŞTİRME DRAWER FIX (ZERO NESTED BACKDROP-FILTER)
+   ========================================================================== */
+html:root:root body #aiHubPrefsBackdrop {
+  position: absolute !important;
+  inset: 0 !important;
+  top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  padding: 0 !important;
+  z-index: 60 !important;
+  background: rgba(6, 18, 32, 0.42) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-radius: inherit !important;
+  overflow: hidden !important;
+}
+
+html:root:root body #aiHubPrefsBackdrop .ai-hub-prefs-drawer {
+  width: min(540px, 100%) !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-inline-start: 1px solid var(--glass-edge) !important;
+  border-radius: 20px 0 0 20px !important;
+  background: linear-gradient(160deg, #f6fbff 0%, #eaf4fc 100%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: -14px 0 38px rgba(8, 30, 54, 0.20) !important;
+  overflow: hidden !important;
+}
+
+html:root:root[data-theme="dark"] body #aiHubPrefsBackdrop .ai-hub-prefs-drawer {
+  background: linear-gradient(160deg, #0d2236 0%, #091827 100%) !important;
+  border-inline-start: 1px solid rgba(186, 234, 250, 0.22) !important;
+  box-shadow: -16px 0 42px rgba(0, 6, 16, 0.52) !important;
+}
+
+html:root:root body #aiHubPrefsBackdrop .ai-hub-prefs-head {
+  background: rgba(255, 255, 255, 0.65) !important;
+  border-bottom: 1px solid rgba(20, 72, 114, 0.14) !important;
+  padding: 16px 20px !important;
+}
+
+html:root:root[data-theme="dark"] body #aiHubPrefsBackdrop .ai-hub-prefs-head {
+  background: rgba(14, 38, 58, 0.72) !important;
+  border-bottom: 1px solid rgba(186, 234, 250, 0.16) !important;
+}
+
+html:root:root body #aiHubPrefsBody .settings-card {
+  background: rgba(255, 255, 255, 0.78) !important;
+  border: 1px solid rgba(20, 72, 114, 0.14) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html:root:root[data-theme="dark"] body #aiHubPrefsBody .settings-card {
+  background: rgba(16, 40, 62, 0.76) !important;
+  border: 1px solid rgba(186, 234, 250, 0.16) !important;
+}
+
+@media (max-width: 768px) {
+  html:root:root body #aiHubPrefsBackdrop .ai-hub-prefs-drawer {
+    width: 100% !important;
+    border-inline-start: 0 !important;
+    border-radius: 0 !important;
+  }
+}
+/* ==========================================================================
+   AURORA — LIQUID GLASS FINAL POLISH v4 (LANDING-PARITY GLASS + INTERACTIONS)
+   Fixes:
+   1. Remove blur box behind .view-header (Ayarlar / Notlar / Tatiller / Takvim)
+   2. Eliminate dark-mode tab-switch full-text blur flash (zero .view transform/opacity animation)
+   3. Landing-parity Liquid Glass tokens (--lg-surface / --lg-surface-soft / --lg-sheen)
+      across .role-badge, .suggestion-chips, .notes-sort-trigger, .notes-sort-dropdown,
+      .holidays-summary-bubble, .settings-season-info & all leftover solid pills/cards
+   4. Clean full-green hover fill on .note-check-btn (no pale fill or white top bar)
+   5. Landing-parity mouse hover interactions & luminous button/card lighting
+   ========================================================================== */
+
+html:root:root {
+  --lg-landing-surface: rgba(226, 240, 252, 0.50);
+  --lg-landing-soft: rgba(232, 244, 255, 0.44);
+  --lg-landing-sheen: linear-gradient(
+    140deg,
+    rgba(255, 255, 255, 0.50) 0%,
+    rgba(255, 255, 255, 0.12) 40%,
+    rgba(255, 255, 255, 0.04) 68%,
+    rgba(255, 255, 255, 0.24) 100%
+  );
+  --lg-landing-border: rgba(255, 255, 255, 0.74);
+  --lg-landing-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 6px 18px rgba(8, 34, 62, 0.09);
+  --lg-hover-glow: 0 6px 20px rgba(0, 100, 80, 0.20);
+  --lg-primary-glow: 0 6px 18px rgba(0, 48, 42, 0.22);
+  --lg-primary-glow-hover: 0 8px 24px rgba(0, 96, 78, 0.34);
+}
+
+html:root:root[data-theme="dark"] {
+  --lg-landing-surface: rgba(9, 24, 38, 0.52);
+  --lg-landing-soft: rgba(9, 24, 38, 0.46);
+  --lg-landing-sheen: linear-gradient(
+    140deg,
+    rgba(210, 244, 255, 0.14) 0%,
+    rgba(12, 34, 52, 0.04) 46%,
+    rgba(120, 244, 214, 0.08) 100%
+  );
+  --lg-landing-border: rgba(186, 234, 250, 0.26);
+  --lg-landing-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 8px 22px rgba(0, 8, 18, 0.34);
+  --lg-hover-glow: 0 6px 22px rgba(130, 246, 212, 0.20);
+  --lg-primary-glow: 0 6px 22px rgba(100, 244, 200, 0.22);
+  --lg-primary-glow-hover: 0 8px 28px rgba(130, 246, 212, 0.36);
+}
+
+/* 1. .view-header MUST NEVER have a blurred background box */
+html:root:root body .view-header,
+html.demo-app.perf-lite body .view-header,
+html.perf-lite body .view-header {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  border: none !important;
+}
+
+/* 2. Kill dark-mode tab-switch text-blur flash (prevent compositor rasterization of .view) */
+html:root:root body .view,
+html:root:root body .view.is-active,
+html:root:root body .view > .view-container,
+html:root:root body .view.is-active > .view-container {
+  animation: none !important;
+  transform: none !important;
+  filter: none !important;
+  will-change: auto !important;
+}
+
+html.is-switching-view body .view,
+html.is-switching-view body .view * {
+  animation: none !important;
+  transition: none !important;
+  will-change: auto !important;
+}
+
+/* 3. Clean full-green hover & checked fill on .note-check-btn (no pale fill or white top bar) */
+html:root:root body .note-check-btn {
+  width: 21px;
+  height: 21px;
+  border-radius: 7px;
+  border: 1.75px solid rgba(14, 72, 114, 0.46) !important;
+  background-color: rgba(255, 255, 255, 0.52) !important;
+  background-image: none !important;
+  box-shadow: 0 1px 3px rgba(8, 34, 62, 0.10) !important;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease !important;
+}
+
+html:root:root[data-theme="dark"] body .note-check-btn {
+  border: 1.75px solid rgba(186, 234, 250, 0.62) !important;
+  background-color: rgba(14, 38, 58, 0.46) !important;
+  background-image: none !important;
+  box-shadow: 0 1px 4px rgba(0, 8, 18, 0.28) !important;
+}
+
+html:root:root body .note-check-btn:hover,
+html:root:root[data-theme="dark"] body .note-check-btn:hover {
+  background-color: var(--accent) !important;
+  background-image: none !important;
+  border-color: var(--accent) !important;
+  color: var(--on-accent) !important;
+  box-shadow: 0 2px 12px color-mix(in srgb, var(--accent) 42%, transparent) !important;
+}
+
+html:root:root body .note-check-btn.checked,
+html:root:root[data-theme="dark"] body .note-check-btn.checked {
+  background-color: var(--accent) !important;
+  background-image: none !important;
+  border-color: var(--accent) !important;
+  color: var(--on-accent) !important;
+  box-shadow: 0 2px 12px color-mix(in srgb, var(--accent) 44%, transparent) !important;
+}
+
+/* 4. Landing-parity Liquid Glass: .role-badge, suggestion chips, sort trigger, header pills */
+html:root:root body :is(
+  .role-badge,
+  .suggestion-chips .chip,
+  .ai-hub-starter-chip,
+  .ai-preset-chip,
+  .aurora-chat-starter-chip,
+  .notes-sort-trigger,
+  .view-header .btn-ghost,
+  .view-header .btn-soft,
+  .cmd-trigger-pill,
+  .view-header .filter-group,
+  .detect-chip
+) {
+  background-color: var(--lg-landing-surface) !important;
+  background-image: var(--lg-landing-sheen) !important;
+  border: 1px solid var(--lg-landing-border) !important;
+  box-shadow: var(--lg-landing-shadow) !important;
+  backdrop-filter: blur(18px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
+  transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.18s ease, color 0.14s ease !important;
+}
+
+html:root:root body .role-badge {
+  color: #005c4b !important;
+  text-shadow: none !important;
+}
+
+html:root:root[data-theme="dark"] body .role-badge {
+  color: #8bf5d4 !important;
+  border-color: rgba(154, 238, 224, 0.30) !important;
+}
+
+html:root:root body :is(.suggestion-chips .chip, .ai-hub-starter-chip, .ai-preset-chip, .aurora-chat-starter-chip) {
+  font-weight: 600;
+}
+
+html:root:root:not([data-theme="dark"]) body .suggestion-chips .chip-accent {
+  color: #004f40 !important;
+  border-color: rgba(0, 120, 98, 0.28) !important;
+}
+
+html:root:root:not([data-theme="dark"]) body .suggestion-chips .chip-secondary {
+  color: #362da8 !important;
+  border-color: rgba(79, 70, 229, 0.28) !important;
+}
+
+html:root:root:not([data-theme="dark"]) body .suggestion-chips .chip-warm {
+  color: #8c4104 !important;
+  border-color: rgba(194, 100, 16, 0.30) !important;
+}
+
+html:root:root[data-theme="dark"] body .suggestion-chips .chip-accent {
+  color: #b8ffea !important;
+  border-color: rgba(132, 246, 214, 0.36) !important;
+}
+
+html:root:root[data-theme="dark"] body .suggestion-chips .chip-secondary {
+  color: #d9deff !important;
+  border-color: rgba(176, 184, 255, 0.38) !important;
+}
+
+html:root:root[data-theme="dark"] body .suggestion-chips .chip-warm {
+  color: #ffe0ba !important;
+  border-color: rgba(255, 200, 140, 0.38) !important;
+}
+
+/* 5. Notes sort dropdown (glass panel, legible over cards) */
+html:root:root body .notes-sort-dropdown {
+  background-color: rgba(242, 250, 255, 0.84) !important;
+  background-image: var(--lg-landing-sheen) !important;
+  border: 1px solid var(--lg-landing-border) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 14px 32px rgba(8, 34, 62, 0.18) !important;
+  backdrop-filter: blur(20px) saturate(170%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(170%) !important;
+}
+
+html:root:root[data-theme="dark"] body .notes-sort-dropdown {
+  background-color: rgba(9, 24, 38, 0.86) !important;
+  border-color: rgba(186, 234, 250, 0.26) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 14px 34px rgba(0, 6, 16, 0.52) !important;
+}
+
+/* 6. Translucent Liquid Glass: Holidays yearly summary banner & empty/plan/error states */
+html:root:root body .holidays-summary-bubble {
+  background-color: rgba(224, 248, 242, 0.50) !important;
+  background-image: var(--lg-landing-sheen) !important;
+  border: 1px solid rgba(0, 140, 114, 0.26) !important;
+  box-shadow: var(--lg-landing-shadow) !important;
+  backdrop-filter: blur(18px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
+}
+
+html:root:root[data-theme="dark"] body .holidays-summary-bubble {
+  background-color: rgba(9, 36, 44, 0.52) !important;
+  border-color: rgba(116, 242, 210, 0.28) !important;
+}
+
+html:root:root body .holidays-summary-bubble .holiday-overlap-note {
+  background-color: rgba(255, 255, 255, 0.42) !important;
+  border: 1px solid rgba(0, 120, 98, 0.18) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html:root:root[data-theme="dark"] body .holidays-summary-bubble .holiday-overlap-note {
+  background-color: rgba(10, 30, 44, 0.46) !important;
+  border-color: rgba(154, 238, 224, 0.20) !important;
+}
+
+html:root:root body :is(.empty-state, .ai-plan-card, .vision-error-card) {
+  background-color: var(--lg-landing-surface) !important;
+  background-image: var(--lg-landing-sheen) !important;
+  border-color: var(--lg-landing-border) !important;
+  box-shadow: var(--lg-landing-shadow) !important;
+  backdrop-filter: blur(18px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
+}
+
+/* 7. Recessed Liquid Glass inside cards (zero nested backdrop-filter) */
+html:root:root body :is(
+  .settings-season-info,
+  .day-item-card,
+  .ai-tone-card,
+  .ai-hub-search-input,
+  .vision-thumb-card,
+  .vision-confirm-preview,
+  .upcoming-holiday-box,
+  .upcoming-holiday-pill,
+  .time-pill.is-allday,
+  .plan-mini-time.is-time-passed,
+  .time-pill.is-time-passed,
+  .calendar-grid .cal-pill.is-time-passed,
+  .holiday-action-btn.is-disabled-clash
+) {
+  background-color: var(--lg-landing-soft) !important;
+  border-color: var(--lg-field-edge) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html:root:root body .settings-season-info {
+  background-color: rgba(232, 244, 255, 0.44) !important;
+  border: 1px dashed rgba(20, 72, 114, 0.26) !important;
+}
+
+html:root:root[data-theme="dark"] body .settings-season-info {
+  background-color: rgba(9, 28, 44, 0.44) !important;
+  border: 1px dashed rgba(186, 234, 250, 0.28) !important;
+}
+
+/* 8. Landing-parity mouse hover interactions & luminous button/card lighting */
+html:root:root body :is(
+  .btn-primary,
+  .quick-send-btn,
+  .ai-hub-send-btn,
+  .ai-hub-new-btn
+) {
+  box-shadow: var(--lg-primary-glow) !important;
+  transition: box-shadow 0.18s ease, filter 0.16s ease, background-color 0.16s ease !important;
+}
+
+html:root:root body :is(
+  .btn-primary,
+  .quick-send-btn,
+  .ai-hub-send-btn,
+  .ai-hub-new-btn
+):is(:hover, :focus-visible) {
+  filter: brightness(1.06);
+  box-shadow: var(--lg-primary-glow-hover) !important;
+}
+
+html:root:root body :is(
+  .suggestion-chips .chip,
+  .ai-hub-starter-chip,
+  .ai-preset-chip,
+  .aurora-chat-starter-chip,
+  .filter-pill:not(.is-active),
+  .notes-sort-trigger,
+  .view-header .btn-ghost,
+  .view-header .btn-soft,
+  .cmd-trigger-pill,
+  .ai-hub-prefs-btn
+):is(:hover, :focus-visible) {
+  background-color: rgba(244, 251, 255, 0.72) !important;
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--lg-landing-border)) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.90), var(--lg-hover-glow) !important;
+}
+
+html:root:root[data-theme="dark"] body :is(
+  .suggestion-chips .chip,
+  .ai-hub-starter-chip,
+  .ai-preset-chip,
+  .aurora-chat-starter-chip,
+  .filter-pill:not(.is-active),
+  .notes-sort-trigger,
+  .view-header .btn-ghost,
+  .view-header .btn-soft,
+  .cmd-trigger-pill,
+  .ai-hub-prefs-btn
+):is(:hover, :focus-visible) {
+  background-color: rgba(14, 38, 58, 0.70) !important;
+  border-color: color-mix(in srgb, var(--accent) 52%, rgba(186, 234, 250, 0.32)) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20), var(--lg-hover-glow) !important;
+}
+
+/* Nav link luminous hover ring (matches landing .site-nav .nav-links a:hover) */
+html:root:root body .sidebar .nav-item:not(.is-active):is(:hover, :focus-visible) {
+  background-color: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent) !important;
+}
+
+/* Subtle luminous edge on glass cards on hover (no transform = zero text blur) */
+html:root:root body :is(.note-card, .holiday-card, .summary-card):hover {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--glass-edge)) !important;
+  box-shadow: inset 0 1px 0 rgba(var(--glass-rim), 0.76), var(--lg-hover-glow) !important;
+}
+
+/* 9. Respect data-glass="off" on all newly glassified elements */
+html[data-glass="off"] body :is(
+  .role-badge,
+  .suggestion-chips .chip,
+  .ai-hub-starter-chip,
+  .ai-preset-chip,
+  .aurora-chat-starter-chip,
+  .notes-sort-trigger,
+  .notes-sort-dropdown,
+  .holidays-summary-bubble,
+  .empty-state,
+  .ai-plan-card,
+  .vision-error-card,
+  .view-header .btn-ghost,
+  .view-header .btn-soft,
+  .cmd-trigger-pill,
+  .view-header .filter-group
+) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background-image: none !important;
 }

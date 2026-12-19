@@ -244,7 +244,7 @@ const SeasonalAtmosphere = (() => {
       const frost=document.documentElement.dataset.theme!=="dark";
       const needles=frost?["#ffffff","#dbedf8"]:["#398568","#195545"];
       const stems=frost?["#9cbdd4","#edf8ff","#ffe1ab"]:["#163d31","#436449","#d0a767"];
-      const cones=frost?["#bad6e9","#fff","#d9eefa"]:["#946038","#bc8957","#80512c"];
+      const cones=frost?["#bad6e9","#fff","#d9eefa"]:["#b51939","#ff4250","#8e1325"];
       let seed=3707;
       const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
       const curve=t=>29+3.1*Math.sin(16*t-.55)+2.7*Math.sin(29*t+.4)+1.5*Math.cos(7*t);
@@ -304,7 +304,7 @@ const SeasonalAtmosphere = (() => {
           const a=dir+(rnd()>.48?1:-1)*(.34+rnd()*.65);
           sprig(x,y,a,6+d*7+rnd()*4);
         }
-        if(rnd()<.115*d+.03) {
+        if(rnd()<.095*d+.028) {
           for(let j=0;j<3;j++) {
             const bx=x+Math.cos(2.1*j)*2.6, by=y+Math.sin(2.1*j)*2.5;
             ctx.fillStyle=cones[j];
@@ -312,7 +312,7 @@ const SeasonalAtmosphere = (() => {
             ctx.fillStyle="#fff4db";ctx.fillRect(bx-1,by-1,.98,.98);
           }
         }
-        x+=(3+rnd()*5)/(.52+d);
+        x+=(2.8+rnd()*4.3)/(.63+d);
       }
       function star(x,y,r) {
         ctx.beginPath();
@@ -327,12 +327,12 @@ const SeasonalAtmosphere = (() => {
       const stars=mobile?[.12,.68]:[.064,.21,.456,.674,.94];
       stars.forEach((t,i)=>{
         const x=w*t,y=curve(t);
-        const end=Math.min(51,y+6+rnd()*9);
+        const end=Math.min(47,y+3+rnd()*5);
         line(x,y,x,end,.7,"#f9cf7e");
-        star(x,end,7);
+        star(x,end,4.6);
         drawStaticLed(layers[1+i%2],x,end,13,1.3,false);
       });
-      for(let x=inset;x<w-inset;x+=9+27*rnd()){
+      for(let x=inset;x<w-inset;x+=9+19*rnd()){
         const y=curve(x/w)+6*Math.sin(.024*x+4.8),size=3+4*rnd();
         drawStaticLed(ctx,x,y,size*.7,.95,false);
         drawStaticLed(layers[rnd()>.52?1:2],x,y,size*1.65,1.18,false);

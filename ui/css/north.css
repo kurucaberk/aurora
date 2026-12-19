@@ -17,7 +17,7 @@ html:root[data-theme=dark] {
 html body .main-content {background:none;margin-left:0}
 html:root body #seasonalAuroraTopGlow {
   top:var(--start);left:0;right:0;height:clamp(230px,34vh,420px);
-  background:linear-gradient(90deg,#021327bd,transparent 85%),url(../aurora-night.webp) center 54% /cover;
+  background:linear-gradient(90deg,#021327bd,transparent 85%),url(../aurora-night.webp?v=fjord1) center 54% /cover;
   mask-image:linear-gradient(black 12%,transparent 99%);
   -webkit-mask-image:linear-gradient(black 12%,transparent 99%);opacity:1;animation:none;
 }
@@ -170,7 +170,7 @@ body .ai-hub-msg.is-user .ai-hub-bubble {background:var(--accent)}
 }
 html:is(.is-switching-view,.is-aurora-ai-view,.prefs-open,.desktop-sleeping) :is(#seasonalStarfield,#seasonalAuroraTopGlow) canvas,
 html.demo-scrolling :is(#seasonalStarfield,#seasonalAuroraTopGlow) canvas {animation-play-state:paused}
-html:root:root body #seasonalAuroraTopGlow {opacity:1!important;background:linear-gradient(90deg,#021327bd,transparent 82%),url(../aurora-night.webp) center 45% /cover!important;mask-image:linear-gradient(black 27%,transparent);-webkit-mask-image:linear-gradient(black 27%,transparent)}
+html:root:root body #seasonalAuroraTopGlow {opacity:1!important;background:linear-gradient(90deg,#021327bd,transparent 82%),url(../aurora-night.webp?v=fjord1) center 45% /cover!important;mask-image:linear-gradient(black 27%,transparent);-webkit-mask-image:linear-gradient(black 27%,transparent)}
 html:root body #seasonalAuroraTopGlow canvas {opacity:.36}
 #northWeek .week-short {display:none}
 html:root body .view-header .view-subtitle {color:#f0faff}
@@ -223,7 +223,7 @@ html:root body #aiHubPrefsBackdrop {top:var(--start)!important;bottom:var(--bott
 .profile-initials {display:none}
 html:root:root body #seasonalAuroraTopGlow {
  top:var(--top);height:clamp(330px,53vh,530px);
- background:linear-gradient(90deg,#02102252,transparent 65%),url(../aurora-night.webp) center 63% /cover!important;
+ background:linear-gradient(90deg,#02102252,transparent 65%),url(../aurora-night.webp?v=fjord1) center 63% /cover!important;
  -webkit-mask-image:linear-gradient(black 38%,transparent 99%);mask-image:linear-gradient(black 38%,transparent 99%);
 }
 html:root body #seasonalAuroraTopGlow canvas {opacity:.45;left:32%;width:51%;height:74%;transform-origin:50% 42%}
@@ -369,7 +369,7 @@ html:root:not([data-theme=dark]){
  --shadow-md:0 10px 28px #24547812;--shadow-sm:0 3px 12px #2454780b
 }
 html:root:root:not([data-theme=dark]) body #seasonalAuroraTopGlow {
- background:linear-gradient(100deg,#f1f8ff54,transparent 62%),url(../polar-morning.webp) 54% 50% / cover no-repeat!important;
+ background:linear-gradient(100deg,#f1f8ff54,transparent 62%),url(../polar-morning.webp?v=fjord1) 54% 50% / cover no-repeat!important;
  -webkit-mask-image:linear-gradient(#000 38%,#000d 64%,transparent 100%);
  mask-image:linear-gradient(#000 38%,#000d 64%,transparent 100%)
 }
@@ -387,7 +387,8 @@ html:root:root:not([data-theme=dark]) body :is(.view-title,.greeting-title,.view
 html:root:root:not([data-theme=dark]) body .sidebar :is(.nav-item,#cmdPaletteBtn,.nav-label){color:#17394a!important}
 html:root:root:not([data-theme=dark]) body .sidebar .nav-item:hover{background:#9df4df;color:#062e31}
 html:root:root:not([data-theme=dark]) body .sidebar :is(.nav-item.is-active,#northAdd){background:var(--accent)!important;color:var(--on-accent)!important}
-html:root:root:not([data-theme=dark]) body .sidebar .nav-item.is-active .nav-label{color:inherit!important}
+html:root:root:not([data-theme=dark]) body .sidebar .nav-list .nav-item.is-active :is(.nav-label,.nav-icon){color:var(--on-accent)!important}
+html:root:root:not([data-theme=dark]) body .sidebar .nav-item:not(.is-active):hover{background:var(--accent-soft-hover)!important;color:var(--text)!important}
 html:root:root:not([data-theme=dark]) body .sidebar-footer .nav-item[data-view=settings]{background:#c8e9f4;border-color:#bdd8e8}
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
  html:root:root body .sidebar{backdrop-filter:blur(13px) saturate(120%)!important;-webkit-backdrop-filter:blur(13px) saturate(120%)!important}
@@ -494,7 +495,7 @@ html:root[data-theme=dark]{
  --glass-depth:0,9,20
 }
 html:root:root:root body .sidebar {
- background:rgba(var(--glass-base),.68)!important;
+ background:rgba(var(--glass-base),.56)!important;
  border-color:var(--glass-edge)!important;
  box-shadow:var(--glass-shadow)
 }
@@ -659,7 +660,7 @@ html.desktop-app #tbUpdate[aria-busy=true]{opacity:.9}
 
 /* Fjord panorama and shared glass surfaces */
 html:root:root {
- --glass-radius:17px;--glass-base:214,235,251;--glass-rim:255,255,255;
+ --glass-radius:17px;--glass-base:209,232,251;--glass-rim:255,255,255;
  --text:#062446;--muted:#1d415a;--accent:#006453;--on-accent:#fff;
  --cell:rgba(190,218,240,.34);--line:rgba(34,80,114,.235);
  --danger-ink:#a31e44;--danger-wash:#fa8da92b;--selection:#006453;
@@ -674,7 +675,7 @@ html:root:root[data-theme=dark]{
 }
 html:root:root:root body #seasonalAuroraTopGlow{
  inset:0!important;width:100%;height:100vh!important;height:100dvh!important;
- background-size:cover,cover!important;background-position:center,center 54%!important;
+ background-size:cover,cover!important;background-position:center,54% 55%!important;
  -webkit-mask-image:none!important;mask-image:none!important
 }
 html:root:root:root body .sidebar .nav-list .nav-item{color:var(--text);border-radius:999px}
@@ -688,12 +689,31 @@ html:root:root body .sidebar #northAdd,html:root:root body .calendar-controls .c
 html:root:root body .sidebar #cmdPaletteBtn,html:root:root body .view-header .view-title{color:var(--text)}
 html:root:root body #view-calendar .view-header .view-subtitle{display:none}
 html:root:root body #view-calendar .calendar-controls{--glass-radius:24px;gap:6px;padding:4px 8px}
-html body #view-calendar .calendar-controls .cal-mode-switcher{background:var(--cell);padding:2px}
+html body #view-calendar .calendar-controls .cal-mode-switcher{background:var(--cell);padding:2px;border:0;border-radius:99px}
+html body #view-calendar #calModeSwitcher .cal-mode-btn{border-radius:99px;min-height:32px}
+html body #view-calendar :is(#calPrevBtn,#calNextBtn){background:transparent;border-color:transparent;border-radius:50%}
+html body #view-calendar #calTodayBtn{background:transparent;color:var(--text);border:0;border-radius:99px}
+@media(min-width:1024px){
+ #view-calendar .aurora-ambient-bar{width:min(100%,710px);align-self:flex-start}
+ #view-calendar .detail-panel-header{padding-bottom:0;border:0}
+ #view-calendar .cal-conflict-banner{padding:7px 10px;margin-bottom:0;gap:6px}
+ #view-calendar .cal-conflict-info small{font-size:11px;line-height:1.35}
+ #view-calendar .cal-conflict-info strong{color:var(--danger-ink)}
+ #view-calendar #dayDetailPanel .day-items-list{max-height:none;min-height:0;gap:8px;overflow-y:auto}
+ #view-calendar #dayDetailPanel .day-item-card{flex:none;padding:7px 11px;gap:3px}
+ #view-calendar #dayDetailPanel :is(.day-item-title,.day-item-content){margin:0;line-height:1.35;font-size:13px}
+ #view-calendar #dayDetailPanel .day-item-title{font-size:14px}
+ #view-calendar #calendarGrid .cal-day-cell:has(.cal-pill-more){position:relative}
+ #view-calendar #calendarGrid .cal-day-cell:has(.cal-pill-more) .day-progress{display:none}
+ #view-calendar #calendarGrid .cal-day-cell .cal-pill-more{
+   position:absolute;right:5px;top:5px;font-size:10px;line-height:15px;white-space:nowrap
+ }
+}
 /* Month artwork. Grid dimensions and compact mobile markers stay independent. */
 #view-calendar[data-mode=month] {
  --month-pane:rgba(205,230,249,.56);
  --day-face:linear-gradient(145deg,#a9cee955,#cee6fa5c);
- --day-rule:#5582a443;
+ --day-rule:#6096b638;
  --day-edge:inset 0 1px #ffffff54;
  --day-selected:#006956;--day-halo:#00776824;--day-fill:#8ce7dc42;
  --day-alert:#d9436778;--day-alert-face:linear-gradient(155deg,#ffabc54d,#e788a31a);
@@ -706,7 +726,7 @@ html body #view-calendar .calendar-controls .cal-mode-switcher{background:var(--
 html[data-theme=dark] #view-calendar[data-mode=month] {
  --month-pane:rgba(6,29,42,.56);
  --day-face:linear-gradient(145deg,#0518258c,#0b293545);
- --day-rule:#82b7d533;--day-edge:inset 0 1px #ffffff06;
+ --day-rule:#80c0dd30;--day-edge:inset 0 1px #ffffff06;
  --day-selected:#83ffed;--day-halo:#42efe657;--day-fill:#14435080;
  --day-alert:#ff5878d9;--day-alert-face:linear-gradient(160deg,#a4234652,#441a312b);
  --chip-event:#1499814a;--ink-event:#d1fff5;--dot-event:#8af8d5;
@@ -715,7 +735,15 @@ html[data-theme=dark] #view-calendar[data-mode=month] {
  --chip-holiday:#b2c7d11c;--ink-holiday:#e2eaf2;--dot-holiday:#ffb57e;
  --year-end:#d59622;
 }
-#view-calendar[data-mode=month] .calendar-board{--glass-fill:var(--month-pane)}
+/* The desktop night view uses the sky above the lake. */
+html:root:root:root[data-theme=dark] body #seasonalAuroraTopGlow{
+ background-size:cover,auto 169%!important;background-position:center,33% top!important;
+ background-image:linear-gradient(115deg,#001225a8 5%,#00122548 53%,#00122527 80%),url(../aurora-night.webp?v=fjord1)!important;
+ background-color:#001225!important
+}
+html:root:root:root body #seasonalAuroraTopGlow canvas{opacity:.19}
+html:root:root:root:not([data-theme=dark]) body #seasonalAuroraTopGlow canvas{opacity:.07}
+#view-calendar[data-mode=month] :is(.calendar-board,.day-detail-panel){--glass-fill:var(--month-pane)}
 html body #view-calendar[data-mode=month] #calendarGrid .cal-day-cell {
  
  background:var(--month-face,var(--day-face))!important;border-color:var(--month-stroke,var(--day-rule))!important;box-shadow:var(--month-rim,var(--day-edge))!important
@@ -786,7 +814,7 @@ html[data-theme=dark] #view-calendar[data-mode=month] #calendarGrid .is-today .c
  html body #view-calendar .view-container{gap:10px}
  html body #view-calendar .view-title{font-size:30px;letter-spacing:-.045em}
  html body #view-calendar[data-mode=month] .calendar-layout{
-   --board-height:clamp(410px,calc(100dvh - var(--start) - var(--bottom) - 186px),min(38vw,615px));
+   --board-height:clamp(410px,calc(100dvh - var(--start) - var(--bottom) - 162px),min(34vw,492px));
    width:100%;max-width:none;grid-template-columns:minmax(0,1.54fr) minmax(340px,1fr);gap:20px
  }
  html body #view-calendar[data-mode=month] .calendar-board{
@@ -794,15 +822,15 @@ html[data-theme=dark] #view-calendar[data-mode=month] #calendarGrid .is-today .c
    box-sizing:border-box;height:var(--board-height)
  }
  html body #view-calendar[data-mode=month] .day-detail-panel{
-   box-sizing:border-box;max-height:var(--board-height);padding:14px 19px;gap:12px;overflow-y:auto
+   box-sizing:border-box;height:var(--board-height);max-height:var(--board-height);padding:14px 19px;gap:12px;overflow-y:auto
  }
  #view-calendar .calendar-weekdays{margin-bottom:6px}
  #view-calendar .calendar-weekdays span{padding:0;color:var(--text)}
  html body #view-calendar[data-mode=month] #calendarGrid{
-   min-height:0;flex:1;grid-template-rows:repeat(var(--weeks,6),minmax(0,1fr));gap:6px
+   min-height:0;flex:1;grid-template-rows:repeat(var(--weeks,6),minmax(0,1fr));gap:4px
  }
  html body #view-calendar[data-mode=month] #calendarGrid .cal-day-cell{
-   aspect-ratio:auto!important;width:100%;height:100%;padding:4px 6px;gap:2px;overflow:hidden;border-radius:13px
+   aspect-ratio:auto!important;width:100%;height:100%;padding:3px 6px;gap:1px;overflow:hidden;border-radius:9px
  }
  #calendarGrid .cal-day-items{gap:2px}
 

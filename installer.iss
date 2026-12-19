@@ -105,6 +105,8 @@ var
   Raw: AnsiString;
   Dir: String;
   Shell, Parent, Folder: Variant;
+  IsDirectory, IsLink: Boolean;
+  ResolvedPath: String;
 begin
   if (CurUninstallStep <> usUninstall) or UninstallSilent then exit;
   if not LoadStringFromFile(ExpandConstant('{app}\vault.path'), Raw) then exit;
@@ -128,8 +130,10 @@ begin
     Shell := CreateOleObject('Shell.Application');
     Parent := Shell.NameSpace(ExtractFileDir(Dir));
     Folder := Parent.ParseName(ExtractFileName(Dir));
-    if Folder.IsFolder and (not Folder.IsLink) and
-        (CompareText(Folder.Path, Dir) = 0) then
+    IsDirectory := Folder.IsFolder;
+    IsLink := Folder.IsLink;
+    ResolvedPath := Folder.Path;
+    if IsDirectory and (not IsLink) and (CompareText(ResolvedPath, Dir) = 0) then
       Folder.InvokeVerb('delete');
   except
     Log('Windows could not open the vault deletion action.');

@@ -554,7 +554,7 @@ const SeasonalAtmosphere = (() => {
       document.body.classList.add("season-newyear");
       mountSnowLayers();
       mountSidebarGarland();
-      decorateCardsWithSnow(document.querySelector(".view.is-active"));
+      decorateCardsWithSnow(document);
       observeDynamicCards();
     } else {
       document.body.classList.remove("season-newyear");

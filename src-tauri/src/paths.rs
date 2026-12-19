@@ -28,7 +28,18 @@ impl AppPaths {
         let vault_dir = fs::read_to_string(data_dir.join("vault.path")).ok()
             .map(|value| PathBuf::from(value.trim_start_matches('\u{feff}').trim()))
             .filter(|p| p.is_absolute() && p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("AuroraKasa")))
-            .unwrap_or(vault_dir);
+            .unwrap_or_else(|| {
+                if vault_dir.exists() {
+                    return vault_dir;
+                }
+                if let Ok(profile) = std::env::var("USERPROFILE") {
+                    let docs = PathBuf::from(profile).join("Documents");
+                    if docs.exists() {
+                        return docs.join("AuroraKasa");
+                    }
+                }
+                vault_dir
+            });
         let events_dir = vault_dir.join("Etkinlikler");
         let notes_dir = vault_dir.join("Notlar");
         let drawer_dir = vault_dir.join("Cekmece");

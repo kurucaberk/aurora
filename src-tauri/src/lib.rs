@@ -65,8 +65,9 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let show_i = MenuItem::with_id(app, "show", "Aurora'yı Göster", true, None::<&str>)?;
     let quick_i = MenuItem::with_id(app, "quick", quick_lbl, true, None::<&str>)?;
     let drawer_i = MenuItem::with_id(app, "drawer", drawer_lbl, true, None::<&str>)?;
+    let vault_i = MenuItem::with_id(app, "vault", "AuroraKasa Klasörünü Aç", true, None::<&str>)?;
     let quit_i = MenuItem::with_id(app, "quit", "Çıkış", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show_i, &quick_i, &drawer_i, &quit_i])?;
+    let menu = Menu::with_items(app, &[&show_i, &quick_i, &drawer_i, &vault_i, &quit_i])?;
 
     let mut builder = TrayIconBuilder::with_id("aurora-tray")
         .tooltip("Aurora — Kişisel Planlama")
@@ -81,6 +82,11 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             "drawer" => {
                 show_and_focus(app);
                 let _ = app.emit("aurora:open-drawer", ());
+            }
+            "vault" => {
+                let state = app.state::<AppState>();
+                let _ = tauri_plugin_opener::OpenerExt::opener(app)
+                    .open_path(state.paths.vault_dir.to_string_lossy(), None::<&str>);
             }
             "quit" => app.exit(0),
             _ => {}

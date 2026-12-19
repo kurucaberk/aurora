@@ -1706,3 +1706,226 @@ html:root:root[data-theme="dark"] body .ai-hub-composer {
     max-width: 92% !important;
   }
 }
+/* 7. Eliminate tab-switch broken pop-up / glass-snap glitch (note-editor-card & all views) */
+html:root:root body .view.is-active :is(.view-header, .hero-header, .ai-hub-topbar, .calendar-layout, .settings-stack, .notes-grid, .holidays-grid, .summary-grid, .ai-hub-stage, .note-editor-card) {
+  animation: none !important;
+}
+
+html:root:root body :is(.note-editor-card, .note-card, .holiday-card, .summary-card, .settings-card, .calendar-board, .day-detail-panel, .ai-daily-card, .plan-bubble, .ai-hub-shell) {
+  transition: border-color 0.18s ease, box-shadow 0.18s ease !important;
+}
+
+html.is-switching-view :is(.note-editor-card, .note-card, .holiday-card, .summary-card, .settings-card, .calendar-board, .day-detail-panel, .ai-daily-card, .plan-bubble, .ai-hub-shell) {
+  animation: none !important;
+  transition: none !important;
+  opacity: 1 !important;
+}
+/* ==========================================================================
+   AURORA — FULL AUDIT POLISH v3 (CHECKS, NO SOLID BLACK, CHAT ALIGN/FONT, HEADER PARITY)
+   ========================================================================== */
+
+html:root:root {
+  --font-read: "Inter", "Segoe UI Variable Text", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --lg-field: rgba(255, 255, 255, 0.64);
+  --lg-field-hover: rgba(255, 255, 255, 0.80);
+  --lg-field-edge: rgba(20, 72, 114, 0.22);
+  --lg-subsurface: rgba(242, 249, 255, 0.56);
+}
+
+html:root:root[data-theme="dark"] {
+  --lg-field: rgba(12, 34, 54, 0.54);
+  --lg-field-hover: rgba(16, 44, 68, 0.68);
+  --lg-field-edge: rgba(186, 234, 250, 0.26);
+  --lg-subsurface: rgba(12, 32, 50, 0.54);
+}
+
+/* A. Open, legible body & UI typography (fixes tight negative tracking) */
+html:root:root body {
+  font-family: var(--font-read) !important;
+  letter-spacing: 0.008em !important;
+  word-spacing: 0.02em;
+}
+
+html:root:root body :is(.view-title, .greeting-title, .brand-name, .card-title) {
+  font-family: var(--font-sans) !important;
+}
+
+/* B. Consistent page title size & full-width AI ambient bar across ALL views (Takvim == Notlar == Tatiller == Ayarlar) */
+html:root:root body .view .view-header .view-title,
+html:root:root body #view-calendar .view-title {
+  font-size: clamp(28px, 2.2vw, 34px) !important;
+  line-height: 1.18 !important;
+  letter-spacing: -0.028em !important;
+}
+
+html:root:root body .aurora-ambient-bar,
+html:root:root body #view-calendar .aurora-ambient-bar {
+  width: 100% !important;
+  max-width: 100% !important;
+  align-self: stretch !important;
+}
+
+/* C. High-visibility checkboxes & radio checks across Notes, Home, Calendar & AI Prefs */
+html:root:root body .note-check-btn {
+  width: 21px;
+  height: 21px;
+  border-radius: 7px;
+  border: 1.75px solid rgba(14, 72, 114, 0.46) !important;
+  background-color: rgba(255, 255, 255, 0.72) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 1px 3px rgba(8, 34, 62, 0.10);
+}
+
+html:root:root[data-theme="dark"] body .note-check-btn {
+  border: 1.75px solid rgba(186, 234, 250, 0.62) !important;
+  background-color: rgba(14, 38, 58, 0.52) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 4px rgba(0, 8, 18, 0.30);
+}
+
+html:root:root body .note-check-btn:hover {
+  border-color: var(--accent) !important;
+  background-color: color-mix(in srgb, var(--accent) 22%, transparent) !important;
+}
+
+html:root:root body .note-check-btn.checked {
+  background-color: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: var(--on-accent) !important;
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 36%, transparent);
+}
+
+html:root:root body .note-check-btn svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.6;
+}
+
+html:root:root body .ai-tone-card-check {
+  border: 1.75px solid rgba(14, 72, 114, 0.42);
+}
+
+html:root:root[data-theme="dark"] body .ai-tone-card-check {
+  border: 1.75px solid rgba(186, 234, 250, 0.55);
+}
+
+/* D. Replace ALL leftover solid var(--bg) / near-black surfaces with recessed Liquid Glass */
+html:root:root body :is(
+  .field-input,
+  .text-input,
+  .search-box,
+  #dayDetailPanel input,
+  #dayDetailPanel select,
+  #dayDetailPanel textarea,
+  #noteForm input,
+  #noteForm select,
+  #noteForm textarea,
+  #aiHubPrefsBody input,
+  #aiHubPrefsBody select,
+  #aiHubPrefsBody textarea
+) {
+  background-color: var(--lg-field) !important;
+  border: 1px solid var(--lg-field-edge) !important;
+  color: var(--text) !important;
+  box-shadow: inset 0 1px 0 rgba(var(--glass-rim), 0.18);
+}
+
+html:root:root body :is(.field-input, .text-input, #dayDetailPanel select, #dayDetailPanel input, #dayDetailPanel textarea):focus {
+  background-color: var(--lg-field-hover) !important;
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+html:root:root body select option {
+  background-color: var(--surface);
+  color: var(--text);
+}
+
+html:root:root body :is(
+  .tag-chip,
+  .card-badge,
+  .notes-past-count,
+  .time-passed-badge,
+  .holiday-countdown,
+  .holiday-overlap-note,
+  .cmd-esc,
+  .cmd-kind-pill,
+  .ai-model-readonly-pill,
+  .ai-key-info-banner,
+  .cal-readonly-notice,
+  .cal-tl-allday-strip,
+  .cal-tl-multi-hint,
+  .pp-nav-btn,
+  .pp-preset-chip,
+  .pp-time-list,
+  .ai-hub-mic-btn
+) {
+  background-color: var(--lg-subsurface) !important;
+  border: 1px solid var(--lg-field-edge) !important;
+  color: var(--text) !important;
+  box-shadow: inset 0 1px 0 rgba(var(--glass-rim), 0.20);
+}
+
+html:root:root body :is(
+  .plan-mini-item,
+  .theme-option,
+  .segmented-control,
+  .weekday-chip,
+  .role-sub-item,
+  .shortcut-row,
+  .desktop-toggle-row,
+  .desktop-vault-path,
+  .cal-upcoming-item,
+  .ai-plan-item,
+  .portrait-list button,
+  .maintenance-row button,
+  #view-calendar #northAgenda button
+) {
+  background-color: var(--lg-subsurface) !important;
+  border-color: var(--lg-field-edge) !important;
+}
+
+html:root:root body .today-progress-bar {
+  background-color: rgba(var(--glass-rim), 0.18) !important;
+}
+
+html:root:root body .cal-tl-scroll {
+  background-color: transparent !important;
+}
+
+/* E. AI Chat: Flush right (User) & Flush left (Aurora AI) + airy, readable font */
+html:root:root body #aiHubMessages {
+  max-width: 100% !important;
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 20px 26px 28px !important;
+  gap: 18px !important;
+  box-sizing: border-box;
+}
+
+html:root:root body #aiHubMessages .ai-hub-msg.is-user {
+  align-items: flex-end !important;
+  justify-content: flex-end !important;
+}
+
+html:root:root body #aiHubMessages .ai-hub-msg.is-assistant {
+  align-items: flex-start !important;
+  justify-content: flex-start !important;
+}
+
+html:root:root body #aiHubMessages .ai-hub-msg-text {
+  font-family: var(--font-read) !important;
+  font-size: 15.5px !important;
+  line-height: 1.82 !important;
+  letter-spacing: 0.015em !important;
+  word-spacing: 0.04em !important;
+  font-weight: 450 !important;
+}
+
+html:root:root body .ai-hub-composer {
+  max-width: 100% !important;
+}
+
+html:root:root body .ai-hub-input {
+  font-family: var(--font-read) !important;
+  font-size: 15px !important;
+  letter-spacing: 0.012em !important;
+}

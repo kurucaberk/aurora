@@ -3,7 +3,7 @@ AppId=com.kurucaberk.aurora
 AppName=Aurora
 AppVersion=3.2.4
 DefaultDirName={localappdata}\Programs\Aurora
-DisableDirPage=yes
+DisableDirPage=no
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -36,6 +36,15 @@ Type: files; Name: "{userprograms}\Aurora.lnk"; Check: RemoveShortcut('startmenu
 Filename: "{app}\Aurora.exe"; Description: "Aurora’yı aç"; Flags: postinstall nowait; Check: ShouldLaunchAfterInstall
 [Code]
 var Vault: TInputDirWizardPage;
+function DefaultVaultDir(): String;
+var LegacyDir: String;
+begin
+  LegacyDir := ExpandConstant('{localappdata}\Aurora\AuroraKasa');
+  if DirExists(LegacyDir) then
+    Result := LegacyDir
+  else
+    Result := ExpandConstant('{userdocs}\AuroraKasa');
+end;
 function RemoveShortcut(TaskName, LinkName: String): Boolean;
 var Shell, Link: Variant;
 begin
@@ -51,10 +60,10 @@ begin
 end;
 procedure InitializeWizard();
 begin
-  Vault := CreateInputDirPage(wpWelcome,'Planlarım ve notlarım','Eski verilerinizi kullanmak için önce Aurora’yı kapatın.',
-    'Önceki sürümden geçiyorsanız AuroraKasa klasörünüzü seçin. Dosyalar taşınmaz. Yeni kurulumda önerilen konumu kullanın.',False,'');
+  Vault := CreateInputDirPage(wpWelcome,'Planlarım ve notlarım','Verileriniz varsayılan olarak Belgeler\AuroraKasa klasöründe saklanır.',
+    'Önceki sürümden geçiyorsanız mevcut AuroraKasa klasörünüz otomatik korunur. İsterseniz başka bir AuroraKasa klasörü seçebilirsiniz.',False,'');
   Vault.Add('AuroraKasa klasörü');
-  Vault.Values[0] := GetPreviousData('Vault',ExpandConstant('{localappdata}\Aurora\AuroraKasa'));
+  Vault.Values[0] := GetPreviousData('Vault', DefaultVaultDir());
 end;
 function NextButtonClick(CurPageID: Integer): Boolean;
 var Path: String;
@@ -63,7 +72,7 @@ begin
   if CurPageID <> Vault.ID then exit;
   Path := RemoveBackslashUnlessRoot(Vault.Values[0]);
   Result := (CompareText(ExtractFileName(Path),'AuroraKasa')=0) and
-    (DirExists(Path) or (CompareText(Path,ExpandConstant('{localappdata}\Aurora\AuroraKasa'))=0));
+    (DirExists(Path) or (CompareText(Path,DefaultVaultDir())=0) or (CompareText(Path,ExpandConstant('{userdocs}\AuroraKasa'))=0) or (CompareText(Path,ExpandConstant('{localappdata}\Aurora\AuroraKasa'))=0));
   if not Result then MsgBox('AuroraKasa adlı klasörü seçin.',mbError,MB_OK);
 end;
 procedure RegisterPreviousData(PreviousDataKey: Integer);
@@ -75,14 +84,43 @@ begin
   Result := (not WizardSilent) or (ExpandConstant('{param:RELAUNCH|0}') = '1');
 end;
 procedure CurStepChanged(CurStep: TSetupStep);
+var ChosenVault: String;
 begin
   if CurStep = ssPostInstall then
   begin
     // Remove legacy portable autostart entry to prevent duplicate launches after upgrade
     RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'AuroraPlanner');
+    ChosenVault := RemoveBackslashUnlessRoot(Vault.Values[0]);
     if not (WizardSilent and FileExists(ExpandConstant('{app}\vault.path'))) then
-      if not SaveStringToFile(ExpandConstant('{app}\vault.path'),Utf8Encode(RemoveBackslashUnlessRoot(Vault.Values[0])),False) then
+    begin
+      ForceDirectories(ChosenVault);
+      if not SaveStringToFile(ExpandConstant('{app}\vault.path'),Utf8Encode(ChosenVault),False) then
         RaiseException('Kasa konumu kaydedilemedi.');
+    end;
+  end;
+end;
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var VaultFile: String;
+    VaultRaw: AnsiString;
+    VaultDir: String;
+begin
+  if (CurUninstallStep = usUninstall) and (not UninstallSilent) then
+  begin
+    VaultFile := ExpandConstant('{app}\vault.path');
+    if FileExists(VaultFile) and LoadStringFromFile(VaultFile, VaultRaw) then
+    begin
+      VaultDir := Trim(String(VaultRaw));
+      if (VaultDir <> '') and DirExists(VaultDir) then
+      begin
+        if MsgBox('Aurora kaldırılıyor.' + #13#10 + #13#10 +
+          'Not ve planlarınızın bulunduğu "' + VaultDir + '" klasörü korunsun mu?' + #13#10 +
+          '(Evet = Verileriniz güvende kalır, Hayır = Kasa klasörü de silinir)',
+          mbConfirmation, MB_YESNO) = IDNO then
+        begin
+          DelTree(VaultDir, True, True, True);
+        end;
+      end;
+    end;
   end;
 end;
 [UninstallDelete]

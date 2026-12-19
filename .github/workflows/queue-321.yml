@@ -1,0 +1,57 @@
+name: Queue Aurora 3.2.1
+on:
+  push:
+    branches: ['queue/aurora-3.2.1']
+permissions:
+  contents: read
+  actions: write
+jobs:
+  installer-options:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test shortcut defaults, selection persistence and uninstall in a disposable installation
+        shell: pwsh
+        run: |
+          $compiler = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $compiler)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          }
+          New-Item -ItemType Directory -Force -Path dist,src-tauri\target\release | Out-Null
+          Copy-Item "$env:SystemRoot\System32\where.exe" 'src-tauri\target\release\Aurora.exe'
+          & $compiler installer.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
+          function Test-AuroraInstall($file, $tasks, $desktop, $programs, $startup) {
+            $options = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART')
+            if ($tasks) { $options += "/TASKS=$tasks" }
+            $result = Start-Process -FilePath $file -ArgumentList $options -PassThru -Wait
+            if ($result.ExitCode -ne 0) { throw "Installer exit $($result.ExitCode)" }
+            foreach ($folder in @('DesktopDirectory','Programs','Startup')) {
+              $want = @{DesktopDirectory=$desktop; Programs=$programs; Startup=$startup}
+              $link = Join-Path ([Environment]::GetFolderPath($folder)) 'Aurora.lnk'
+              if ((Test-Path $link) -ne $want[$folder]) { throw "Unexpected shortcut in $folder" }
+            }
+          }
+          $setup = "$PWD\dist\Aurora.exe"
+          Test-AuroraInstall $setup '' $true $true $false
+          Test-AuroraInstall $setup 'autostart' $false $false $true
+          Test-AuroraInstall $setup '' $false $false $true
+          Test-AuroraInstall "$env:LOCALAPPDATA\Programs\Aurora\unins000.exe" '' $false $false $false
+  dispatch:
+    needs: installer-options
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Confirm source revision and start installer builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/3.2.1" --jq .object.sha)" = "c006b658e8c67df194a6d93af0d6de23267cefedb2f501d930329e4d228faf7c"
+          gh run watch 50489514997 --repo "$GITHUB_REPOSITORY" --exit-status --interval 15
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref release/3.2.1 -f tag=v3.2.1 -f create_tag=true -f windows_only=false -f use_intel_runner=true

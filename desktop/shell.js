@@ -331,6 +331,68 @@
     syncDeferredUpdateButton();
   }
 
+
+  const RESUME_STATE_KEY = "aurora_update_resume_v1";
+
+  function saveUpdateResumeState(targetVersion) {
+    try {
+      const activeViewEl = document.querySelector(".view.is-active");
+      const activeView = activeViewEl ? activeViewEl.id.replace(/^view-/, "") : "home";
+      const calEl = document.getElementById("view-calendar");
+      const calendarMode = calEl?.getAttribute("data-mode") || "month";
+      const selectedDate = document.querySelector("#calendarGrid .cal-day-cell.is-selected")?.getAttribute("data-date") || "";
+      const aiDraft = document.getElementById("aiHubInput")?.value || "";
+      const quickDraft = document.getElementById("quickInput")?.value || "";
+      localStorage.setItem(RESUME_STATE_KEY, JSON.stringify({
+        fromVersion: ctx.status.version || "",
+        toVersion: String(targetVersion || ""),
+        activeView,
+        calendarMode,
+        selectedDate,
+        aiDraft,
+        quickDraft,
+        savedAt: Date.now(),
+      }));
+    } catch (_) {}
+  }
+
+  function restoreUpdateResumeState() {
+    let raw = null;
+    try {
+      raw = localStorage.getItem(RESUME_STATE_KEY);
+      if (raw) localStorage.removeItem(RESUME_STATE_KEY);
+    } catch (_) {
+      return;
+    }
+    if (!raw) return;
+    try {
+      const st = JSON.parse(raw);
+      if (!st || (Date.now() - Number(st.savedAt || 0)) > 30 * 60 * 1000) return;
+      setTimeout(() => {
+        if (st.activeView && typeof Router !== "undefined" && typeof Router.navigate === "function") {
+          Router.navigate(st.activeView);
+        }
+        if (st.selectedDate && typeof CalendarView !== "undefined" && typeof CalendarView.focusDate === "function") {
+          CalendarView.focusDate(st.selectedDate);
+        }
+        if (st.calendarMode) {
+          document.querySelector(`[data-cal-mode="${st.calendarMode}"]`)?.click();
+        }
+        if (st.aiDraft) {
+          const inp = document.getElementById("aiHubInput");
+          if (inp && !inp.value) inp.value = st.aiDraft;
+        }
+        if (st.quickDraft) {
+          const qinp = document.getElementById("quickInput");
+          if (qinp && !qinp.value) qinp.value = st.quickDraft;
+        }
+        if (ctx.status.version && st.fromVersion && ctx.status.version !== st.fromVersion) {
+          showToast("Aurora v" + ctx.status.version + " sürümüne güncellendi — kaldığın yerden devam edebilirsin.");
+        }
+      }, 320);
+    } catch (_) {}
+  }
+
   async function checkUpdates(background) {
     if (ctx.isUpdating || ctx.checking || (background && (!ctx.status.autoUpdateCheck || (ctx.deferredUpdateInfo && !ctx.deferredUpdateInfo.retry)))) return;
     ctx.checking = true;
@@ -346,7 +408,7 @@
       ctx.checking = false;
       if (info.hasUpdate) {
         setDeferredUpdateBadge(info);
-        if (background && !isMac) await startDirectUpdate(info, true);
+        if (background) await startDirectUpdate(info, true, false);
         else showStartupUpdatePopup(info);
       } else {
         setUpToDate();
@@ -360,39 +422,55 @@
     }
   }
 
-  async function startDirectUpdate(info, background=false) {
+  async function startDirectUpdate(info, background = false, relaunchNow = false) {
     if (ctx.isUpdating) return;
-    if (info.pending) return showToast("Güncelleme hazır. Aurora’dan tamamen çıktığında kurulacak.");
-    ctx.isUpdating=true;
-    const action=document.getElementById("updModalInstallBtn");
+    if (info.pending && !relaunchNow) {
+      showStartupUpdatePopup(info);
+      return;
+    }
+    ctx.isUpdating = true;
+    const action = document.getElementById("updModalInstallBtn");
+    const laterInstall = document.getElementById("updModalExitInstallBtn");
     syncDeferredUpdateButton();
-    if(action)action.disabled=true;
-    try{
-      if (!isMac) {
-        const result = await desktopBridge().prepareUpdate(info.downloadUrl, info.assetName, background);
-        if (!result?.pending) throw new Error("Güncelleme hazırlanamadı.");
-        if (background && !ctx.status.autoUpdateCheck) return;
-        info.pending = true;
-        info.automatic = background;
-        if (!background) {
-          document.getElementById("updModalCloseBtn")?.click();
-          showToast("Hazır. Aurora’dan çıktığında otomatik kurulacak.");
-        }
+    if (action) action.disabled = true;
+    if (laterInstall) laterInstall.disabled = true;
+    try {
+      const targetUrl = info.pending ? "" : info.downloadUrl;
+      const result = await desktopBridge().prepareUpdate(targetUrl, info.assetName, background, relaunchNow);
+      if (!result?.pending) throw new Error("Güncelleme hazırlanamadı.");
+      if (background && !ctx.status.autoUpdateCheck) return;
+      info.pending = true;
+      info.automatic = background;
+      if (relaunchNow) {
+        saveUpdateResumeState(info.latestVersion);
+        document.getElementById("updModalCloseBtn")?.click();
+        showToast("Güncelleme kuruluyor, Aurora kaldığın yerden yeniden açılacak…");
+        setTimeout(() => { desktopBridge()?.quitApp(); }, 350);
         return;
       }
-      const result=await desktopBridge().downloadUpdate(info.downloadUrl,info.assetName,true);
-      if(!result?.ok)throw new Error("Paket indirilemedi.");
-      info.downloaded=result.file;
-      if(!background){
+      if (!background) {
         document.getElementById("updModalCloseBtn")?.click();
-        showToast("İndirilenler açıldı. Aurora’yı kapatıp "+result.file+" dosyasını aç.");
+        showToast("Hazır. Aurora’dan tamamen çıktığında otomatik kurulacak.");
       }
-    }catch(error){
-      if (!background) showToast(String(error?.message||error||"İndirme başarısız."));
+      return;
+    } catch (error) {
+      if (isMac && !background) {
+        try {
+          const dl = await desktopBridge().downloadUpdate(info.downloadUrl, info.assetName, true);
+          if (dl?.ok) {
+            info.downloaded = dl.file;
+            document.getElementById("updModalCloseBtn")?.click();
+            showToast("İndirilenler açıldı. Aurora’yı kapatıp " + dl.file + " dosyasını aç.");
+            return;
+          }
+        } catch (_) {}
+      }
+      if (!background) showToast(String(error?.message || error || "İndirme başarısız."));
       else info.retry = true;
-    }finally{
-      ctx.isUpdating=false;
-      if(action)action.disabled=false;
+    } finally {
+      ctx.isUpdating = false;
+      if (action) action.disabled = false;
+      if (laterInstall) laterInstall.disabled = false;
       setDeferredUpdateBadge(background && !ctx.status.autoUpdateCheck ? null : info);
     }
   }
@@ -402,7 +480,7 @@
     const busy = Boolean(ctx.checking || ctx.isUpdating);
     const [label, title] = ctx.checking ? ["Denetleniyor…", "Yeni sürüm aranıyor"] :
       ctx.isUpdating ? (info?.downloaded ? ["Açılıyor…", "İndirilenler açılıyor"] : ["İndiriliyor…", "Yeni sürüm indiriliyor"]) :
-      info?.pending ? ["Çıkışta kurulacak", "Aurora’dan tamamen çıktığında yeni sürüm kurulacak"] :
+      info?.pending ? ["Yeniden başlat", "Aurora v" + info.latestVersion + " hazır — şimdi kur ve kaldığın yerden devam et"] :
       info?.downloaded ? ["Klasörü aç", "İndirilen kurulumu göster"] :
       info ? [isMac ? "İndir" : "Güncelle", "Aurora v" + info.latestVersion + " sürümünü indir"] :
       ctx.updateUpToDate ? ["Güncelsiniz", "Aurora v" + ctx.status.version + " güncel. Tekrar denetle"] :
@@ -1166,12 +1244,13 @@
           <button type="button" class="icon-action-btn" id="updModalCloseBtn" aria-label="Kapat">${SVG_CLOSE}</button>
         </div>
         <p class="upd-modal-meta">Mevcut sürüm: v${esc(info.currentVersion)}${pubDateTr ? " • " + esc(pubDateTr) : ""}</p>
-        <p class="upd-modal-desc">${!isMac ? "Yeni sürüm arka planda hazırlanır ve Aurora’dan çıktığında kurulur." : info.downloaded?"İndirildi ve dosya özeti doğrulandı. Aurora’yı kapatıp "+esc(info.downloaded)+" dosyasını aç.": "Yeni sürüm İndirilenler’e kaydedilecek."} Yayıncı imzası yok.</p>
+        <p class="upd-modal-desc">${info.pending ? "Yeni sürüm indirildi ve SHA-256 ile doğrulandı. Kurulduğunda eski paket otomatik temizlenir ve kaldığın yerden devam edersin." : "Yeni sürüm doğrulanarak indirilir, eski paket temizlenir ve kurulum sonrası kaldığın yerden otomatik açılır."} Yayıncı imzası yok.</p>
         ${cleanedNotes ? `<div class="desktop-update-notes">${esc(cleanedNotes)}</div>` : ""}
         <div class="upd-modal-actions">
           <button type="button" class="btn-soft" id="updModalLaterBtn">Daha Sonra</button>
+          <button type="button" class="btn-soft" id="updModalExitInstallBtn">Çıkışta Kur</button>
           <button type="button" class="btn-soft" id="updModalGithubBtn">GitHub'da Gör</button>
-          <button type="button" class="btn-primary" id="updModalInstallBtn">${SVG_DOWNLOAD}<span>${!isMac ? "Çıkışta kur" : info.downloaded ? "Klasörü aç" : "İndir"}</span></button>
+          <button type="button" class="btn-primary" id="updModalInstallBtn">${SVG_DOWNLOAD}<span>Şimdi Kur ve Yeniden Başlat</span></button>
         </div>
       </div>
     `;
@@ -1200,7 +1279,10 @@
 
     const installBtn = document.getElementById("updModalInstallBtn");
     installBtn?.addEventListener("click", () => {
-      startDirectUpdate(info);
+      startDirectUpdate(info, false, true);
+    });
+    document.getElementById("updModalExitInstallBtn")?.addEventListener("click", () => {
+      startDirectUpdate(info, false, false);
     });
   }
 
@@ -1226,6 +1308,7 @@
     } catch (_) {
     } finally {
       revealWindowPainted();
+      restoreUpdateResumeState();
       scheduleStartupUpdateCheck();
     }
   }

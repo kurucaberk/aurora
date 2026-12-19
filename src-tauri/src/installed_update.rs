@@ -15,6 +15,7 @@ struct Package {
     digest: String,
     size: u64,
     automatic: bool,
+    relaunch: bool,
 }
 
 fn installed_dir() -> Option<PathBuf> {
@@ -62,7 +63,7 @@ pub fn after_start() {
 
 // Pin the release and uploader independently of the URLs supplied by the webview.
 // This is GitHub release integrity, not a Windows publisher certificate.
-fn package(release: &Value, tag: &str, url: &str, automatic: bool) -> Option<Package> {
+fn package(release: &Value, tag: &str, url: &str, automatic: bool, relaunch: bool) -> Option<Package> {
     let bot = "github-actions[bot]";
     if release["tag_name"] != tag || release["draft"] != false || release["prerelease"] != false
         || release["author"]["login"] != bot { return None; }
@@ -73,10 +74,10 @@ fn package(release: &Value, tag: &str, url: &str, automatic: bool) -> Option<Pac
     let size = asset["size"].as_u64()?;
     if digest.len() != 64 || !digest.bytes().all(|c| c.is_ascii_hexdigit())
         || !(1..=MAX_SIZE).contains(&size) { return None; }
-    Some(Package { digest: digest.to_ascii_lowercase(), size, automatic })
+    Some(Package { digest: digest.to_ascii_lowercase(), size, automatic, relaunch })
 }
 
-pub async fn prepare(url: &str, asset: &str, sums: &str, automatic: bool,
+pub async fn prepare(url: &str, asset: &str, sums: &str, automatic: bool, relaunch: bool,
                      state: &crate::AppState) -> Result<(), String> {
     let _lock = FETCH.lock().await;
     let tag = sums.split('/').rev().nth(1).ok_or(INVALID)?;
@@ -97,13 +98,22 @@ pub async fn prepare(url: &str, asset: &str, sums: &str, automatic: bool,
         .send().await.map_err(|_| "GitHub bağlantısı kurulamadı.")?;
     if !response.status().is_success() { return Err(INVALID.into()); }
     let release = response.json::<Value>().await.map_err(|_| INVALID)?;
-    let next = package(&release, tag, url, automatic).ok_or(INVALID)?;
+    let next = package(&release, tag, url, automatic, relaunch).ok_or(INVALID)?;
     let dir = cache(true).ok_or("Güncelleme klasörü açılamadı.")?;
     updater::fetch_release(url, asset, sums, &dir, Some((&next.digest, next.size))).await?;
     if !enabled() { return Err("Güncelleme iptal edildi.".into()); }
     prune(&dir, Some(&next.digest));
     *PENDING.lock().unwrap() = Some(next);
     Ok(())
+}
+
+pub fn set_relaunch(relaunch: bool) -> bool {
+    let mut pending = PENDING.lock().unwrap();
+    if let Some(p) = pending.as_mut() {
+        p.relaunch = relaunch;
+        return true;
+    }
+    false
 }
 
 pub fn cancel_automatic() {
@@ -134,9 +144,14 @@ pub fn on_exit(auto_enabled: bool) -> Option<()> {
     let dir = installed_dir()?;
     let path = cache(false)?.join(format!("setup-{}.exe", next.digest));
     let _guard = verified_handle(&path, &next)?;
-    Command::new(path).current_dir(&dir)
-        .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/NOCLOSEAPPLICATIONS", "/SP-"])
-        .arg(format!("/DIR={}", dir.display())).spawn().ok()?;
+    let mut cmd = Command::new(path);
+    cmd.current_dir(&dir)
+        .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/SP-"])
+        .arg(format!("/DIR={}", dir.display()));
+    if next.relaunch {
+        cmd.arg("/RELAUNCH=1");
+    }
+    cmd.spawn().ok()?;
     Some(())
 }
 
@@ -151,7 +166,7 @@ mod tests {
         let r = json!({"author":{"login":bot},"tag_name":"v4.0.0","draft":false,"prerelease":false,
             "assets":[{"name":"Aurora.exe","uploader":{"login":bot},"state":"uploaded",
             "browser_download_url":"url","size":14,"digest":format!("sha256:{}", "ab".repeat(32))}]});
-        let eligible = |v: &Value| package(v, "v4.0.0", "url", true).is_some();
+        let eligible = |v: &Value| package(v, "v4.0.0", "url", true, true).is_some();
         assert!(eligible(&r));
         for field in ["/author/login","/tag_name","/draft","/prerelease","/assets/0/uploader/login",
                       "/assets/0/digest","/assets/0/browser_download_url","/assets/0/size","/assets/0/state"] {
@@ -169,7 +184,7 @@ mod tests {
         let unrelated = dir.path().join("notes");
         fs::write(&unrelated, "mine").unwrap();
         fs::write(&path, "next").unwrap();
-        let p = Package { digest, size: 4, automatic: true };
+        let p = Package { digest, size: 4, automatic: true, relaunch: false };
         prune(dir.path(), Some(&p.digest));
         let guard = verified_handle(&path, &p).unwrap();
         assert!(fs::write(&path, "evil").is_err());

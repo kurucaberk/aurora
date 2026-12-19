@@ -433,7 +433,7 @@ pub(crate) async fn fetch_release(url: &str, asset: &str, sums: &str, dir: &Path
     }
     let valid_size = |size| (1..=100_000_000).contains(&size)
         && pinned.map_or(true, |(_, expected)| size == expected);
-    let name = if pinned.is_some() {format!("setup-{hash}.exe")} else if asset=="Aurora.exe" {format!("Aurora-{tag}-Setup.exe")} else {format!("Aurora-{tag}.dmg")};
+    let name = if pinned.is_some() { if asset == "Aurora.exe" { format!("setup-{hash}.exe") } else { format!("update-{hash}.dmg") } } else if asset == "Aurora.exe" { format!("Aurora-{tag}-Setup.exe") } else { format!("Aurora-{tag}.dmg") };
     let dest = dir.join(&name);
     if let Some(meta) = crate::cleanup::ordinary(&dest) {
         if meta.is_file() && valid_size(meta.len()) && compute_sha256(&dest).as_deref()==Ok(hash.as_str()) {

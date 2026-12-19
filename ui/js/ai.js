@@ -258,12 +258,7 @@ const AIEngine = {
     try {
       res = await this.fetchDailySuggestion(force);
       clearTimeout(waiting);
-      const card = container.querySelector(".ai-daily-card");
-      if (card?.animate && Router.currentView === "home" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        const fade = card.animate([{opacity:1},{opacity:0}],{duration:135,fill:"forwards"});
-        await fade.finished.catch(()=>{});
-        fade.cancel();
-      }
+      // Keep Liquid Glass backdrop stable (no opacity fade that snaps backdrop-filter)
     } finally {
       clearTimeout(waiting);
       container.removeAttribute("aria-busy");
@@ -281,9 +276,7 @@ const AIEngine = {
     const container = $("homeAiContainer");
     if (!container) return;
     const restoreFocus = document.activeElement?.id === "aiRefreshBtn";
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      container.animate?.([{opacity:0,transform:"translateY(3px)"},{opacity:1,transform:"none"}],{duration:260,easing:"ease-out"});
-    }
+    // Avoid animating container opacity/transform so .ai-daily-card backdrop-filter never flashes
     const data = res?.data || {};
     const quickActions = this._fixPastDates(Array.isArray(data.quickActions) ? data.quickActions : []);
     const matchedItems = quickActions.map((act) => this._findMatchingExistingItem(act));

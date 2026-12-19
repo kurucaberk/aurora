@@ -14,6 +14,8 @@ mod secrets;
 mod updater;
 #[cfg(windows)]
 mod installed_update;
+#[cfg(target_os = "macos")]
+mod macos_update;
 mod vault;
 
 use crate::ai::AiClient;
@@ -286,6 +288,8 @@ pub fn run() {
             }
             #[cfg(windows)]
             installed_update::after_start();
+            #[cfg(target_os = "macos")]
+            macos_update::after_start();
             let _ = setup_tray(app);
             setup_global_shortcuts(app);
             spawn_background_services(app.handle().clone(), db_bg, cfg_bg);
@@ -383,6 +387,11 @@ pub fn run() {
             if matches!(&event, tauri::RunEvent::Exit) {
                 let enabled = app.state::<AppState>().config.lock().unwrap().auto_update_check;
                 let _ = installed_update::on_exit(enabled);
+            }
+            #[cfg(target_os = "macos")]
+            if matches!(&event, tauri::RunEvent::Exit) {
+                let enabled = app.state::<AppState>().config.lock().unwrap().auto_update_check;
+                let _ = macos_update::on_exit(enabled);
             }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { has_visible_windows, .. } = event {

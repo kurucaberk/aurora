@@ -559,6 +559,8 @@ pub fn desktop_set_pref(key: String, value: Value, app: AppHandle, state: State<
                     cfg.auto_update_check = want;
                     #[cfg(windows)]
                     if !want { crate::installed_update::cancel_automatic(); }
+                    #[cfg(target_os = "macos")]
+                    if !want { crate::macos_update::cancel_automatic(); }
                 },
                 _ => {}
             }
@@ -778,17 +780,34 @@ pub async fn desktop_check_updates(repo_override: String, state: State<'_, AppSt
 
 #[tauri::command]
 pub async fn desktop_prepare_update(
-    download_url: String, asset_name: String, automatic: bool, state: State<'_, AppState>,
+    download_url: String,
+    asset_name: String,
+    automatic: bool,
+    relaunch: Option<bool>,
+    state: State<'_, AppState>,
 ) -> Result<Value, String> {
+    let want_relaunch = relaunch.unwrap_or(false);
     #[cfg(windows)]
     {
+        if download_url.is_empty() && crate::installed_update::set_relaunch(want_relaunch) {
+            return Ok(json!({"ok":true, "pending":true, "relaunch":want_relaunch}));
+        }
         let sums = state.last_checksum_url.lock().unwrap().clone();
-        crate::installed_update::prepare(&download_url, &asset_name, &sums, automatic, &state).await?;
-        Ok(json!({"ok":true, "pending":true}))
+        crate::installed_update::prepare(&download_url, &asset_name, &sums, automatic, want_relaunch, &state).await?;
+        Ok(json!({"ok":true, "pending":true, "relaunch":want_relaunch}))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     {
-        let _ = (download_url, asset_name, automatic, state);
+        if download_url.is_empty() && crate::macos_update::set_relaunch(want_relaunch) {
+            return Ok(json!({"ok":true, "pending":true, "relaunch":want_relaunch}));
+        }
+        let sums = state.last_checksum_url.lock().unwrap().clone();
+        crate::macos_update::prepare(&download_url, &asset_name, &sums, automatic, want_relaunch, &state).await?;
+        Ok(json!({"ok":true, "pending":true, "relaunch":want_relaunch}))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = (download_url, asset_name, automatic, want_relaunch, state);
         Err("Bu platformda otomatik kurulum desteklenmiyor.".into())
     }
 }

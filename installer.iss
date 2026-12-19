@@ -33,7 +33,7 @@ Type: files; Name: "{userstartup}\Aurora.lnk"; Check: RemoveShortcut('autostart'
 Type: files; Name: "{userdesktop}\Aurora.lnk"; Check: RemoveShortcut('desktopicon', '{userdesktop}\Aurora.lnk')
 Type: files; Name: "{userprograms}\Aurora.lnk"; Check: RemoveShortcut('startmenu', '{userprograms}\Aurora.lnk')
 [Run]
-Filename: "{app}\Aurora.exe"; Description: "Aurora’yı aç"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\Aurora.exe"; Description: "Aurora’yı aç"; Flags: postinstall nowait; Check: ShouldLaunchAfterInstall
 [Code]
 var Vault: TInputDirWizardPage;
 function RemoveShortcut(TaskName, LinkName: String): Boolean;
@@ -70,12 +70,20 @@ procedure RegisterPreviousData(PreviousDataKey: Integer);
 begin
   SetPreviousData(PreviousDataKey,'Vault',Vault.Values[0]);
 end;
+function ShouldLaunchAfterInstall(): Boolean;
+begin
+  Result := (not WizardSilent) or (ExpandConstant('{param:RELAUNCH|0}') = '1');
+end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if WizardSilent and FileExists(ExpandConstant('{app}\vault.path')) then exit;
   if CurStep = ssPostInstall then
-    if not SaveStringToFile(ExpandConstant('{app}\vault.path'),Utf8Encode(RemoveBackslashUnlessRoot(Vault.Values[0])),False) then
-      RaiseException('Kasa konumu kaydedilemedi.');
+  begin
+    // Remove legacy portable autostart entry to prevent duplicate launches after upgrade
+    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'AuroraPlanner');
+    if not (WizardSilent and FileExists(ExpandConstant('{app}\vault.path'))) then
+      if not SaveStringToFile(ExpandConstant('{app}\vault.path'),Utf8Encode(RemoveBackslashUnlessRoot(Vault.Values[0])),False) then
+        RaiseException('Kasa konumu kaydedilemedi.');
+  end;
 end;
 [UninstallDelete]
 Type: files; Name: "{app}\vault.path"

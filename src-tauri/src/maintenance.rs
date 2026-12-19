@@ -124,7 +124,10 @@ pub async fn desktop_uninstall(app: tauri::AppHandle) -> Result<bool, String> {
         #[cfg(windows)]
         windows_job(&exe,None)?;
         #[cfg(target_os="macos")]
-        remove_bundle(&path,&exe)?;
+        {
+            crate::macos_update::uninstalling();
+            remove_bundle(&path,&exe)?;
+        }
         app.exit(0);
         Ok(true)
     }).await.map_err(|e| e.to_string())?

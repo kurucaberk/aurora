@@ -480,7 +480,7 @@
     const busy = Boolean(ctx.checking || ctx.isUpdating);
     const [label, title] = ctx.checking ? ["Denetleniyor…", "Yeni sürüm aranıyor"] :
       ctx.isUpdating ? (info?.downloaded ? ["Açılıyor…", "İndirilenler açılıyor"] : ["İndiriliyor…", "Yeni sürüm indiriliyor"]) :
-      info?.pending ? ["Yeniden başlat", "Aurora v" + info.latestVersion + " hazır — şimdi kur ve kaldığın yerden devam et"] :
+      info?.pending ? ["Yeniden başlat", "Aurora v" + info.latestVersion + " hazır — Çıkışta kurulacak veya şimdi yeniden başlat"] :
       info?.downloaded ? ["Klasörü aç", "İndirilen kurulumu göster"] :
       info ? [isMac ? "İndir" : "Güncelle", "Aurora v" + info.latestVersion + " sürümünü indir"] :
       ctx.updateUpToDate ? ["Güncelsiniz", "Aurora v" + ctx.status.version + " güncel. Tekrar denetle"] :

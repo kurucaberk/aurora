@@ -384,7 +384,8 @@ html:root:root:not([data-theme=dark]) body :is(.view-title,.greeting-title,.view
  color:var(--text)!important;text-shadow:none!important
 }
 
-html:root:root:not([data-theme=dark]) body .sidebar :is(.nav-item,#cmdPaletteBtn,.nav-label){color:#17394a!important}
+html:root:root:not([data-theme=dark]) body .sidebar :is(.nav-item,.nav-label){color:#17394a!important}
+html:root:root:not([data-theme=dark]) body .sidebar #cmdPaletteBtn{color:#17394a!important}
 html:root:root:not([data-theme=dark]) body .sidebar .nav-item:hover{background:#9df4df;color:#062e31}
 html:root:root:not([data-theme=dark]) body .sidebar :is(.nav-item.is-active,#northAdd){background:var(--accent)!important;color:var(--on-accent)!important}
 html:root:root:not([data-theme=dark]) body .sidebar .nav-list .nav-item.is-active :is(.nav-label,.nav-icon){color:var(--on-accent)!important}
@@ -704,6 +705,8 @@ html body #view-calendar #calTodayBtn{background:transparent;color:var(--text);b
  #view-calendar #dayDetailPanel :is(.day-item-title,.day-item-content){margin:0;line-height:1.35;font-size:13px}
  #view-calendar #dayDetailPanel .day-item-title{font-size:14px}
  #view-calendar #calendarGrid .cal-day-cell:has(.cal-pill-more){position:relative}
+ #view-calendar #calendarGrid .cal-day-cell .cal-day-items{position:static}
+ #view-calendar #calendarGrid .cal-day-cell .cal-pill-more{z-index:2;padding-left:0;pointer-events:none}
  #view-calendar #calendarGrid .cal-day-cell:has(.cal-pill-more) .day-progress{display:none}
  #view-calendar #calendarGrid .cal-day-cell .cal-pill-more{
    position:absolute;right:5px;top:5px;font-size:10px;line-height:15px;white-space:nowrap
@@ -737,8 +740,8 @@ html[data-theme=dark] #view-calendar[data-mode=month] {
 }
 /* The desktop night view uses the sky above the lake. */
 html:root:root:root[data-theme=dark] body #seasonalAuroraTopGlow{
- background-size:cover,auto 169%!important;background-position:center,33% top!important;
- background-image:linear-gradient(115deg,#001225a8 5%,#00122548 53%,#00122527 80%),url(../aurora-night.webp?v=fjord1)!important;
+ background-size:cover,auto 151%!important;background-position:center,31% top!important;
+ background-image:linear-gradient(110deg,#001225b3 5%,#00122545 56%,#00122510 80%),url(../aurora-night.webp?v=fjord1)!important;
  background-color:#001225!important
 }
 html:root:root:root body #seasonalAuroraTopGlow canvas{opacity:.19}

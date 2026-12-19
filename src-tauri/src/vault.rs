@@ -4,6 +4,7 @@ use crate::paths::{atomic_write_text, AppPaths};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -78,23 +79,37 @@ pub fn item_to_markdown(item: &Item) -> String {
     lines.join("\n")
 }
 
-fn find_vault_file_by_id(paths: &AppPaths, item_id: &str) -> Option<PathBuf> {
-    if item_id.is_empty() {
-        return None;
+// Match only a complete front-matter ID, never prefixes or text in the note.
+// Aurora writes the ID on the second line. Ignore large or malformed headers.
+fn owns_file(path: &Path, id: &str) -> bool {
+    if id.is_empty() || !crate::cleanup::ordinary(path).is_some_and(|m| m.is_file()) {
+        return false;
     }
-    let marker = format!("id: {item_id}");
+    let Ok(file) = fs::File::open(path) else { return false };
+    let mut lines = BufReader::with_capacity(1024, file.take(65536)).lines();
+    let Some(Ok(first)) = lines.next() else { return false };
+    if first.trim_start_matches('\u{feff}').trim() != "---" { return false; }
+    let mut matched = false;
+    for line in lines {
+        let Ok(line) = line else { return false };
+        if line.trim() == "---" { return matched; }
+        if let Some((k,v)) = line.split_once(':') {
+            if k.trim().eq_ignore_ascii_case("id") {
+                if matched || v.trim().trim_matches(['"', '\'']) != id { return false; }
+                matched = true;
+            }
+        }
+    }
+    false
+}
+
+fn find_vault_file_by_id(paths: &AppPaths, item_id: &str) -> Option<PathBuf> {
     for folder in [&paths.events_dir, &paths.notes_dir] {
         let Ok(entries) = fs::read_dir(folder) else { continue };
         for entry in entries.flatten() {
             let p = entry.path();
-            if p.extension().and_then(|s| s.to_str()) != Some("md") {
-                continue;
-            }
-            if let Ok(text) = fs::read_to_string(&p) {
-                let head: String = text.chars().take(500).collect();
-                if head.contains(&marker) {
-                    return Some(p);
-                }
+            if p.extension().is_some_and(|s| s == "md") && owns_file(&p, item_id) {
+                return Some(p);
             }
         }
     }
@@ -102,43 +117,43 @@ fn find_vault_file_by_id(paths: &AppPaths, item_id: &str) -> Option<PathBuf> {
 }
 
 pub fn sync_item_to_vault(paths: &AppPaths, item: &Item) -> Option<PathBuf> {
-    let _ = paths.ensure_structure();
-    let old_path = find_vault_file_by_id(paths, &item.id);
-    let target_dir = if item.item_type == "event" {
-        &paths.events_dir
-    } else {
-        &paths.notes_dir
-    };
-    let prefix = if item.date.is_empty() {
-        String::new()
-    } else {
-        format!("{} - ", item.date)
-    };
-    let base_name = safe_filename(&format!("{prefix}{}", item.title), 68);
-    let mut target = target_dir.join(format!("{base_name}.md"));
+    paths.ensure_structure().ok()?;
+    let old = find_vault_file_by_id(paths, &item.id);
+    write_item(paths, item, old.as_deref())
+}
 
-    if target.exists() && old_path.as_ref() != Some(&target) {
-        if let Ok(text) = fs::read_to_string(&target) {
-            let head: String = text.chars().take(400).collect();
-            if !head.contains(&format!("id: {}", item.id)) {
-                let alnum: String = item.id.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-                let suffix: String = alnum.chars().rev().take(4).collect::<String>().chars().rev().collect();
-                target = target_dir.join(format!("{base_name} ({}).md", if suffix.is_empty() { "2" } else { &suffix }));
-            }
-        }
-    }
-
+fn write_item(paths: &AppPaths, item: &Item, old: Option<&Path>) -> Option<PathBuf> {
+    let dir = if item.item_type == "event" { &paths.events_dir } else { &paths.notes_dir };
+    if !crate::cleanup::directory(dir) { return None; }
+    let prefix = if item.date.is_empty() { String::new() } else { format!("{} - ", item.date) };
+    let base = safe_filename(&format!("{prefix}{}", item.title), 68);
+    let mut target = dir.join(format!("{base}.md"));
     let md = item_to_markdown(item);
-    if atomic_write_text(&target, &md).is_ok() {
-        if let Some(old) = old_path {
-            if old != target && old.exists() {
-                let _ = fs::remove_file(old);
-            }
+    // Keep the existing suffix convention. A suffix collision is not permission
+    // to overwrite another note, even if the titles and last four digits match.
+    let suffix = item.id.chars().rev().filter(|c| c.is_ascii_alphanumeric())
+        .take(4).collect::<Vec<_>>().into_iter().rev().collect::<String>();
+    let suffix = if suffix.is_empty() { "2" } else { &suffix };
+    let mut counter = 0u32;
+    loop {
+        if !target.try_exists().ok()? { break; }
+        if owns_file(&target, &item.id) {
+            atomic_write_text(&target, &md).ok()?;
+            // Two differently cased paths can identify the same Windows file.
+            return Some(target);
         }
-        Some(target)
-    } else {
-        None
+        counter += 1;
+        let label = if counter == 1 { suffix.to_string() } else { format!("{suffix}-{counter}") };
+        target = dir.join(format!("{base} ({label}).md"));
     }
+    let mut tmp = tempfile::NamedTempFile::new_in(dir).ok()?;
+    tmp.write_all(md.as_bytes()).ok()?;
+    tmp.as_file().sync_all().ok()?;
+    tmp.persist_noclobber(&target).ok()?;
+    if let Some(previous) = old.filter(|path| owns_file(path, &item.id)) {
+        let _ = fs::remove_file(previous);
+    }
+    Some(target)
 }
 
 pub fn remove_item_from_vault(paths: &AppPaths, item_id: &str) {
@@ -173,10 +188,17 @@ fn parse_markdown_file(md_path: &Path, default_type: &str) -> Option<ParsedMd> {
     let mut tags: Vec<String> = Vec::new();
     let mut body = raw.as_str();
 
-    if let Some(rest) = raw.strip_prefix("---") {
-        if let Some(end_idx) = rest.find("---") {
-            let fm = &rest[..end_idx];
-            body = rest[end_idx + 3..].trim();
+    let text = raw.trim_start_matches('\u{feff}');
+    if let Some(rest) = text.strip_prefix("---\n").or_else(|| text.strip_prefix("---\r\n")) {
+        let mut offset = 0;
+        let end = rest.split_inclusive('\n').find(|line| {
+            if line.trim() == "---" { return true; }
+            offset += line.len();
+            false
+        });
+        if let Some(delimiter) = end {
+            let fm = &rest[..offset];
+            body = rest[offset + delimiter.len()..].trim();
             let mut in_tags = false;
             for line in fm.lines() {
                 let trimmed = line.trim();
@@ -313,7 +335,8 @@ pub fn sync_vault_with_db(paths: &AppPaths, db: &Database) -> Value {
     }
 
     for (id, item) in &db_items {
-        if !seen_ids.contains(id) && sync_item_to_vault(paths, item).is_some() {
+        // The scan above already established that this ID is missing.
+        if !seen_ids.contains(id) && write_item(paths, item, None).is_some() {
             exported += 1;
         }
     }
@@ -325,4 +348,43 @@ pub fn sync_vault_with_db(paths: &AppPaths, db: &Database) -> Value {
         "updatedFromVault": updated_from_md,
         "vaultDir": paths.vault_dir.to_string_lossy()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn same_title_and_suffix_do_not_overwrite_other_notes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = AppPaths::test_paths(tmp.path());
+        paths.ensure_structure().unwrap();
+        let plain = paths.notes_dir.join("Plan.md");
+        fs::write(&plain, "# Plan\nid: a1234").unwrap();
+        for id in ["a1234", "ab1234", "abc1234", "a12345"] {
+            let item = crate::db::sanitize_item(&json!({"title":"Plan","content":id}), Some(id));
+            let p = sync_item_to_vault(&paths,&item).unwrap();
+            assert!(owns_file(&p, id));
+            assert!(!owns_file(&p, "a"));
+            assert_eq!(sync_item_to_vault(&paths,&item).unwrap(),p);
+        }
+        remove_item_from_vault(&paths,"a1234");
+        assert!(find_vault_file_by_id(&paths,"a1234").is_none());
+        for id in ["ab1234","abc1234","a12345"] {
+            let p = find_vault_file_by_id(&paths,id).unwrap();
+            assert_eq!(parse_markdown_file(&p,"note").unwrap().content,id);
+        }
+        assert_eq!(fs::read_to_string(plain).unwrap(),"# Plan\nid: a1234");
+    }
+
+    #[test]
+    fn front_matter_ends_on_a_delimiter_line_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("Plan.md");
+        fs::write(&p,"\u{feff}---\r\nid: note\r\nbaslik: A---B\r\n---\r\n# A---B\r\nMetin").unwrap();
+        let parsed = parse_markdown_file(&p, "note").unwrap();
+        assert_eq!(parsed.title, "A---B");
+        assert_eq!(parsed.content, "Metin");
+        assert!(owns_file(&p, "note"));
+    }
 }

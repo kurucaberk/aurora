@@ -205,6 +205,8 @@ pub fn mask_api_key(api_key: &str) -> String {
     if is_masked_key(k) {
         return k.to_string();
     }
+    // Invalid pasted values must never be sliced across UTF-8 boundaries.
+    if !k.is_ascii() { return MASK_SENTINEL.to_string(); }
     if k.starts_with("nvapi-") && k.len() > 10 {
         return format!("nvapi-{MASK_SENTINEL}{}", &k[k.len() - 4..]);
     }
@@ -216,4 +218,10 @@ pub fn mask_api_key(api_key: &str) -> String {
     } else {
         MASK_SENTINEL.to_string()
     }
+}
+
+#[test]
+fn invalid_key_text_is_fully_masked() {
+    assert_eq!(mask_api_key("şğüçöı"), MASK_SENTINEL);
+    assert_eq!(mask_api_key("nvapi-example1234"), format!("nvapi-{MASK_SENTINEL}1234"));
 }

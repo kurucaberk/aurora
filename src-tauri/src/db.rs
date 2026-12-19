@@ -490,7 +490,7 @@ impl Database {
         if let Ok(mut stmt) = conn.prepare(
             "SELECT s.id, s.title, s.created_at, s.updated_at,
                     (SELECT COUNT(*) FROM chat_messages m WHERE m.session_id = s.id) AS cnt,
-                    COALESCE((SELECT content FROM chat_messages m WHERE m.session_id = s.id ORDER BY m.created_at DESC LIMIT 1), '') AS prev
+                    COALESCE((SELECT content FROM chat_messages m WHERE m.session_id = s.id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1), '') AS prev
              FROM chat_sessions s ORDER BY s.updated_at DESC LIMIT ?1",
         ) {
             if let Ok(rows) = stmt.query_map(params![limit], |r| {
@@ -552,7 +552,7 @@ impl Database {
         let mut messages = Vec::new();
         if let Ok(mut stmt) = conn.prepare(
             "SELECT id, role, COALESCE(content, ''), COALESCE(actions_json, '[]'), COALESCE(images_count, 0), COALESCE(created_at, '')
-             FROM chat_messages WHERE session_id = ?1 ORDER BY created_at ASC",
+             FROM chat_messages WHERE session_id = ?1 ORDER BY created_at ASC, rowid ASC",
         ) {
             if let Ok(rows) = stmt.query_map(params![session_id], |r| {
                 let acts_str: String = r.get(3)?;
@@ -593,11 +593,13 @@ impl Database {
     }
 
     pub fn delete_chat_session(&self, session_id: &str) -> Result<bool, String> {
-        let conn = self.conn.lock().unwrap();
-        let _ = conn.execute("DELETE FROM chat_messages WHERE session_id = ?1", params![session_id]);
-        let n = conn
-            .execute("DELETE FROM chat_sessions WHERE id = ?1", params![session_id])
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM chat_messages WHERE session_id = ?1", [session_id])
             .map_err(|e| e.to_string())?;
+        let n = tx.execute("DELETE FROM chat_sessions WHERE id = ?1", [session_id])
+            .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
         Ok(n > 0)
     }
 
@@ -612,19 +614,15 @@ impl Database {
         if session_id.trim().is_empty() {
             return None;
         }
-        let now1 = utc_now_iso();
-        std::thread::sleep(std::time::Duration::from_millis(2));
-        let now2 = utc_now_iso();
-        let ms = chrono::Utc::now().timestamp_millis();
-        let uid = format!("msg_{ms}u");
-        let aid = format!("msg_{ms}a");
-
-        let conn = self.conn.lock().unwrap();
-        let existing_title: Option<String> = conn
-            .query_row("SELECT title FROM chat_sessions WHERE id = ?1", params![session_id], |r| r.get(0))
-            .optional()
-            .ok()
-            .flatten();
+        // A turn is one transaction. rowid is the tie-breaker for equal timestamps.
+        let acts_json = serde_json::to_string(actions).ok()?;
+        let mut conn = self.conn.lock().ok()?;
+        let tx = conn.transaction().ok()?;
+        let now = utc_now_iso();
+        let token: String = tx.query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0)).ok()?;
+        let existing_title: Option<String> = tx
+            .query_row("SELECT COALESCE(title,'') FROM chat_sessions WHERE id = ?1", [session_id], |r| r.get(0))
+            .optional().ok()?;
 
         let auto_title: String = user_text
             .lines()
@@ -640,40 +638,23 @@ impl Database {
             auto_title
         };
 
-        let title_out = match existing_title {
-            None => {
-                let _ = conn.execute(
-                    "INSERT INTO chat_sessions (id, title, created_at, updated_at) VALUES (?1, ?2, ?3, ?4)",
-                    params![session_id, fallback_title, now1, now2],
-                );
-                fallback_title
-            }
-            Some(t) => {
-                let next_t = if t.is_empty() || t == "Yeni Sohbet" {
-                    fallback_title
-                } else {
-                    t
-                };
-                let _ = conn.execute(
-                    "UPDATE chat_sessions SET title = ?1, updated_at = ?2 WHERE id = ?3",
-                    params![next_t, now2, session_id],
-                );
-                next_t
-            }
-        };
-
-        let acts_json = serde_json::to_string(actions).unwrap_or_else(|_| "[]".to_string());
-        let _ = conn.execute(
+        let title_out = existing_title
+            .filter(|t| !t.is_empty() && t != "Yeni Sohbet")
+            .unwrap_or(fallback_title);
+        tx.execute(
+            "INSERT INTO chat_sessions (id, title, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)
+             ON CONFLICT(id) DO UPDATE SET title=excluded.title, updated_at=excluded.updated_at",
+            params![session_id, title_out, now],
+        ).ok()?;
+        tx.execute(
             "INSERT INTO chat_messages (id, session_id, role, content, actions_json, images_count, created_at)
-             VALUES (?1, ?2, 'user', ?3, '[]', ?4, ?5)",
-            params![uid, session_id, user_text, images_count as i64, now1],
-        );
-        let _ = conn.execute(
-            "INSERT INTO chat_messages (id, session_id, role, content, actions_json, images_count, created_at)
-             VALUES (?1, ?2, 'assistant', ?3, ?4, 0, ?5)",
-            params![aid, session_id, assistant_reply, acts_json, now2],
-        );
-        Some(json!({ "id": session_id, "title": title_out, "updatedAt": now2 }))
+             VALUES (?1, ?2, 'user', ?3, '[]', ?4, ?5),
+                    (?6, ?2, 'assistant', ?7, ?8, 0, ?5)",
+            params![format!("msg_{token}u"), session_id, user_text, images_count as i64, now,
+                    format!("msg_{token}a"), assistant_reply, acts_json],
+        ).ok()?;
+        tx.commit().ok()?;
+        Some(json!({ "id": session_id, "title": title_out, "updatedAt": now }))
     }
 
     pub fn create_backup(&self, max_keep: usize) -> Result<PathBuf, String> {
@@ -1171,6 +1152,31 @@ mod tests {
         let secrets = SecretStore::new(paths.clone());
         let db = Database::open(paths, &secrets).unwrap();
         (dir, db)
+    }
+
+    #[test]
+    fn chat_turns_are_ordered_and_roll_back_together() {
+        let (_dir, db) = setup();
+        db.conn.lock().unwrap().execute_batch(
+            "CREATE TRIGGER fail_reply BEFORE INSERT ON chat_messages WHEN NEW.role='assistant'
+             BEGIN SELECT RAISE(ABORT,'simulate write error'); END;"
+        ).unwrap();
+        assert!(db.append_chat_turn("s", "first", "reply", &[], 0).is_none());
+        assert!(db.get_chat_session("s").is_none());
+        db.conn.lock().unwrap().execute_batch("DROP TRIGGER fail_reply").unwrap();
+        for i in 0..20 {
+            db.append_chat_turn("s", "question", &i.to_string(), &[], 0).unwrap();
+        }
+        let detail = db.get_chat_session("s").unwrap();
+        assert_eq!(detail.messages.len(), 40);
+        for (i, pair) in detail.messages.chunks_exact(2).enumerate() {
+            assert_eq!(pair[0].role, "user");
+            assert_eq!(pair[1].role, "assistant");
+            assert_eq!(pair[1].content, i.to_string());
+        }
+        assert_eq!(db.list_chat_sessions(1)[0].preview, "19");
+        assert!(db.delete_chat_session("s").unwrap());
+        assert!(db.get_chat_session("s").is_none());
     }
 
     #[test]

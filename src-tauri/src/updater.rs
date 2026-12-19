@@ -137,7 +137,7 @@ pub(crate) fn compute_sha256(path: &Path) -> Result<String, String> {
 const MAX_MANIFEST: usize = 65_536;
 const MAX_PACKAGE: u64 = 100_000_000;
 
-async fn manifest_hash(mut response: reqwest::Response, asset: &str) -> Result<String, String> {
+pub(crate) async fn manifest_hash(mut response: reqwest::Response, asset: &str) -> Result<String, String> {
     let invalid = "Geçersiz doğrulama dosyası.";
     if response.content_length().unwrap_or(0) > MAX_MANIFEST as u64 {
         return Err(invalid.into());

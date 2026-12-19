@@ -109,3 +109,34 @@ fn installed_auto_update() {
         assert!(exe.with_file_name("unins000.exe").is_file());
     }
 }
+
+// Opt-in network check. Never execute a remote release in the test runner.
+#[test]
+#[ignore = "contacts the public GitHub release API"]
+fn published_update_integrity() {
+    tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+        let info = updater::check_for_updates("",DEFAULT_GITHUB_REPO).await;
+        assert_eq!(info["ok"],true,"{}",info["error"]);
+        let tag = info["tagName"].as_str().unwrap();
+        let name = info["assetName"].as_str().unwrap();
+        let url = info["downloadUrl"].as_str().unwrap();
+        let sums = info["checksumUrl"].as_str().unwrap();
+        assert!(updater::matches_release(url,name,sums));
+        assert_eq!(info["hasUpdate"],updater::is_newer_version(tag,APP_VERSION));
+        let http = reqwest::Client::builder().https_only(true)
+            .user_agent("Aurora-release-integrity-check").timeout(Duration::from_secs(90)).build().unwrap();
+        let release: Value = http.get(format!(
+            "https://api.github.com/repos/{DEFAULT_GITHUB_REPO}/releases/tags/{tag}"))
+            .send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+        let next = package(&release,tag,url,true,false).unwrap();
+        let manifest = http.get(sums).send().await.unwrap().error_for_status().unwrap();
+        let digest = updater::manifest_hash(manifest,name).await.unwrap();
+        assert_eq!(next.digest,digest);
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("test-only.bin");
+        let response = http.get(url).send().await.unwrap().error_for_status().unwrap();
+        updater::stage_package(response,&path,&digest,Some(next.size)).await.unwrap();
+        assert_eq!(updater::compute_sha256(&path).unwrap(),digest);
+        println!("Verified {tag} {name} ({} bytes), current {APP_VERSION}, hasUpdate={}",next.size,info["hasUpdate"]);
+    });
+}

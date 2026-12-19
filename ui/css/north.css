@@ -1157,7 +1157,7 @@ html:root:root[data-theme="dark"] body .filter-pill.is-active {
 
 /* 4. Top navigation bar — anchored cleanly with #winterPendants & #seasonalGarland */
 @media (min-width: 769px) {
-  html:root:root:root body .sidebar {
+  html:not(.desktop-app):root:root:root body .sidebar {
     inset: calc(var(--top) + 6px) 14px auto !important;
     width: auto !important;
     height: var(--nav) !important;
@@ -1517,13 +1517,13 @@ html:root:root body .ai-daily-card {
 
 /* 4. Increase top navigation bar transparency slightly */
 @media (min-width: 769px) {
-  html:root:root:root body .sidebar {
+  html:not(.desktop-app):root:root:root body .sidebar {
     background-color: rgba(228, 242, 255, 0.36) !important;
     backdrop-filter: blur(22px) saturate(175%) !important;
     -webkit-backdrop-filter: blur(22px) saturate(175%) !important;
   }
 
-  html:root:root:root[data-theme="dark"] body .sidebar {
+  html:not(.desktop-app):root:root:root[data-theme="dark"] body .sidebar {
     background-color: rgba(9, 24, 38, 0.36) !important;
   }
 }
@@ -1928,4 +1928,23 @@ html:root:root body .ai-hub-input {
   font-family: var(--font-read) !important;
   font-size: 15px !important;
   letter-spacing: 0.012em !important;
+}
+
+/* Desktop data-glass=off & prefers-contrast: more parity */
+html[data-glass="off"] body :is(
+  #auroraTitlebar, .aurora-titlebar, .calendar-board, .day-detail-panel,
+  .summary-card, .settings-card, .ai-daily-card, .ai-hub-shell, .note-card,
+  .note-editor-card, .holiday-card, .plan-bubble, .aurora-ambient-bar, .sidebar
+) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background-image: none !important;
+}
+
+@media (prefers-contrast: more) {
+  html:root:root body :is(#auroraTitlebar, .aurora-titlebar, .calendar-board, .day-detail-panel) {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: var(--surface) !important;
+  }
 }

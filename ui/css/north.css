@@ -2834,3 +2834,64 @@ html[data-glass="off"] body .search-box .search-input {
     background-image: none !important;
   }
 }
+
+/* ==========================================================================
+   16. DESKTOP APP (#auroraTitlebar) — WEB-PARITY FLOATING LIQUID GLASS NAV
+       Matches aurora-web's exact floating 24px glass pill, 0.36 translucency,
+       blur(22px) saturate(175%), luminous sheen & shadow (100% desktop.cjs safe).
+   ========================================================================== */
+html.desktop-app:root:root {
+  --glass-blur: blur(14px) saturate(155%);
+}
+
+@media (min-width: 769px) {
+  html.desktop-app:root:root body #auroraTitlebar {
+    inset: 6px 14px auto !important;
+    width: auto !important;
+    border-radius: 24px !important;
+    background-color: rgba(228, 242, 255, 0.36) !important;
+    background-image: var(--glass-sheen) !important;
+    border: 1px solid var(--glass-edge) !important;
+    box-shadow: var(--glass-shadow) !important;
+    backdrop-filter: blur(22px) saturate(175%) !important;
+    -webkit-backdrop-filter: blur(22px) saturate(175%) !important;
+  }
+
+  html.desktop-app:root:root[data-theme="dark"] body #auroraTitlebar {
+    background-color: rgba(9, 24, 38, 0.36) !important;
+  }
+
+  /* Match web's spacious pill look on desktop nav items inside the floating rail */
+  html.desktop-app:root:root body .sidebar .nav-list .nav-item {
+    border-radius: 999px !important;
+    min-height: 38px;
+  }
+
+  /* Clean glass hover pills for desktop titlebar buttons (back/fwd, pomodoro, drawer, window controls) */
+  html.desktop-app:root:root body #auroraTitlebar :is(.tb-tool-btn, .tb-nav-btn, .tb-win-btn) {
+    border-radius: 999px;
+    transition: background-color 200ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms ease, box-shadow 200ms ease !important;
+  }
+
+  html.desktop-app:root:root body #auroraTitlebar :is(.tb-tool-btn, .tb-nav-btn):hover {
+    background-color: rgba(255, 255, 255, 0.14) !important;
+    box-shadow: inset 0 0 0 1px rgba(186, 234, 250, 0.24);
+  }
+}
+
+/* Preserve desktop.cjs glass-off & high-contrast assertions */
+html.desktop-app[data-glass="off"]:root:root body #auroraTitlebar {
+  background-color: var(--surface) !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+@media (prefers-contrast: more) {
+  html.desktop-app:root:root body #auroraTitlebar {
+    background-color: var(--surface) !important;
+    background-image: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}

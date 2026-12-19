@@ -17,7 +17,7 @@ html:root[data-theme=dark] {
 html body .main-content {background:none;margin-left:0}
 html:root body #seasonalAuroraTopGlow {
   top:var(--start);left:0;right:0;height:clamp(230px,34vh,420px);
-  background:linear-gradient(90deg,#021327bd,transparent 85%),url(../aurora-night.webp?v=fjord1) center 54% /cover;
+  background:linear-gradient(90deg,#021327bd,transparent 85%),url(../aurora-night.webp?v=polar322) center 54% /cover;
   mask-image:linear-gradient(black 12%,transparent 99%);
   -webkit-mask-image:linear-gradient(black 12%,transparent 99%);opacity:1;animation:none;
 }
@@ -170,7 +170,7 @@ body .ai-hub-msg.is-user .ai-hub-bubble {background:var(--accent)}
 }
 html:is(.is-switching-view,.is-aurora-ai-view,.prefs-open,.desktop-sleeping) :is(#seasonalStarfield,#seasonalAuroraTopGlow) canvas,
 html.demo-scrolling :is(#seasonalStarfield,#seasonalAuroraTopGlow) canvas {animation-play-state:paused}
-html:root:root body #seasonalAuroraTopGlow {opacity:1!important;background:linear-gradient(90deg,#021327bd,transparent 82%),url(../aurora-night.webp?v=fjord1) center 45% /cover!important;mask-image:linear-gradient(black 27%,transparent);-webkit-mask-image:linear-gradient(black 27%,transparent)}
+html:root:root body #seasonalAuroraTopGlow {opacity:1!important;background:linear-gradient(90deg,#021327bd,transparent 82%),url(../aurora-night.webp?v=polar322) center 45% /cover!important;mask-image:linear-gradient(black 27%,transparent);-webkit-mask-image:linear-gradient(black 27%,transparent)}
 html:root body #seasonalAuroraTopGlow canvas {opacity:.36}
 #northWeek .week-short {display:none}
 html:root body .view-header .view-subtitle {color:#f0faff}
@@ -223,7 +223,7 @@ html:root body #aiHubPrefsBackdrop {top:var(--start)!important;bottom:var(--bott
 .profile-initials {display:none}
 html:root:root body #seasonalAuroraTopGlow {
  top:var(--top);height:clamp(330px,53vh,530px);
- background:linear-gradient(90deg,#02102252,transparent 65%),url(../aurora-night.webp?v=fjord1) center 63% /cover!important;
+ background:linear-gradient(90deg,#02102252,transparent 65%),url(../aurora-night.webp?v=polar322) center 63% /cover!important;
  -webkit-mask-image:linear-gradient(black 38%,transparent 99%);mask-image:linear-gradient(black 38%,transparent 99%);
 }
 html:root body #seasonalAuroraTopGlow canvas {opacity:.45;left:32%;width:51%;height:74%;transform-origin:50% 42%}
@@ -396,9 +396,7 @@ html:root:root:not([data-theme=dark]) body .sidebar-footer .nav-item[data-view=s
  
  html:root:root.desktop-sleeping body .sidebar{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 }
-@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
- html:root:root:root body .sidebar,html:root:root body #cmdDialog{background:var(--surface)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-}
+
 
 #northPortrait .portrait-preview .north-avatar{display:inline-grid;place-items:center;vertical-align:middle;margin-inline:8px;width:42px;height:42px;object-fit:cover;border-radius:50%;font-size:26px;background:var(--accent-soft)}
 .portrait-list svg{display:block}
@@ -519,10 +517,7 @@ html:root.perf-lite{--glass-blur:blur(8px) saturate(125%)}
  html:root body .view.is-active>.view-container{animation:none}
 }
 
-@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
- html:root:root{--glass-blur:none;--glass-opacity:1}
- html:root:root:root body .sidebar{background:var(--surface)!important}
-}
+
 @media(prefers-reduced-motion:reduce){
  html:root:root body :is(#calTimelinePane,.calendar-board,.day-detail-panel,.summary-card,.settings-card,.ai-daily-card,.ai-hub-shell,.note-card,.note-editor-card,.holiday-card,.vision-upload-card,.vision-confirm-card,.vision-loading-card,.aurora-ambient-bar,.calendar-controls,.plan-bubble,.aurora-workspace-drawer,.tb-pomo-popover,.tb-opacity-popover,#cmdDialog,.picker-panel,.dropdown-menu,.context-menu,.desktop-update-modal),html:root:root:root body .sidebar{transition:none!important}
 }
@@ -569,7 +564,7 @@ html:root body #aiHubPrefsBackdrop .ai-hub-prefs-drawer{
 }
 html:root body #aiHubPrefsBody,html:root body #aiHubPrefsBody .ai-profile-stack,html:root body #aiHubPrefsBackdrop .ai-hub-prefs-head,html:root body .ai-hub-main{background:transparent!important}
 html:root body #aiHubPrefsBody .settings-card{--glass-fill:rgba(var(--glass-base),.48)}
-@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){html:root body #aiHubPrefsBody .settings-card{--glass-fill:var(--surface)}}
+
 
 /* Desktop: one continuous sky under the two fixed chrome surfaces. */
 html.desktop-app:root body #seasonalAuroraTopGlow{
@@ -600,10 +595,7 @@ html.desktop-app:root body .view.is-active>.view-container{animation:none!import
 @media(prefers-reduced-motion:no-preference){
 
 }
-@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
- html.desktop-app:root{--glass-opacity:1;--glass-blur:none}
- html.desktop-app:root:root:root body :is(.sidebar,.aurora-titlebar){background:var(--surface)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-}
+
 
 /* Wide windows share one glass rail. Keep a real drag region between tools. */
 html.desktop-app body #tbUpdate{display:inline-flex;align-items:center;gap:5px;min-width:30px;min-height:28px;padding-inline:8px;color:var(--accent);background:var(--accent-soft);border-radius:14px}
@@ -622,19 +614,29 @@ html.desktop-app #tbUpdate svg{width:16px;height:16px}
  html.desktop-app:root:root:root body .sidebar :is(button,a,.nav-item){pointer-events:auto}
  html.desktop-app:root:root:root body .sidebar .nav-list .nav-item{padding:8px 10px;gap:6px}
  html.desktop-app:root:root:root body .sidebar #northAdd{width:36px;height:36px;font-size:0;padding:0;gap:0;justify-content:center}
- html.desktop-app #winterPendants{left:190px;top:6px;width:25px;z-index:602}
- html.desktop-app.platform-macos #winterPendants{left:242px}
+ html.desktop-app #winterPendants{left:5px;top:5px;width:32px;z-index:602}
+ html.desktop-app.platform-macos #winterPendants{left:87px}
  html.desktop-app.platform-macos:root:root:root body .sidebar{padding-left:275px!important;padding-right:255px!important}
  html.desktop-app #auroraTitlebar .tb-app-ver{display:block;font-size:11px;opacity:1}
 }
-@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){html.desktop-app:root body #auroraTitlebar{background:var(--surface)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}
+
 
 @media(min-width:1310px){
  html.desktop-app #auroraTitlebar .tb-brand :is(.tb-logo,.tb-app-name){display:block}
- html.desktop-app #auroraTitlebar .tb-logo{width:28px;height:28px}
- html.desktop-app #auroraTitlebar .tb-app-name{font-size:17px;letter-spacing:-.04em}
- html.desktop-app #winterPendants{left:202px;width:22px}
- html.desktop-app.platform-macos #winterPendants{left:269px}
+ html.desktop-app #auroraTitlebar .tb-logo{width:32px;height:32px;border-radius:9px}
+ html.desktop-app #auroraTitlebar .tb-app-name{font-size:21px;letter-spacing:-.045em;line-height:1.12}
+ html.desktop-app #auroraTitlebar .tb-brand{padding-inline-start:20px;gap:10px}
+ html.desktop-app #auroraTitlebar .tb-app-ver{font-weight:500;opacity:.82}
+ html.desktop-app:root:root:root body .sidebar #northAdd{
+  width:auto;height:40px;padding-inline:16px;font-size:14px;font-weight:650;gap:8px
+ }
+ html.desktop-app:root:root:root body .sidebar .nav-label{font-weight:600}
+ html.desktop-app:root:root:root body .sidebar .nav-list{min-width:0;gap:3px}
+ html.desktop-app #view-calendar .calendar-grid .cal-day-num{font-weight:650}
+}
+@media(min-width:1310px) and (max-width:1399px){
+ html.desktop-app:root:root:root body .sidebar .nav-list .nav-item{padding-inline:7px}
+ html.desktop-app:root:root:root body .sidebar #northAdd{padding-inline:12px}
 }
 
 .portrait-letter{display:grid;place-items:center;width:62px;height:62px;border-radius:50%;background:var(--accent);color:var(--on-accent);font:650 26px system-ui}
@@ -666,7 +668,7 @@ html body #aiToneSelector button:focus-visible{outline:3px solid var(--accent)!i
 html.desktop-app #tbUpdate.is-update-available{background:var(--accent);color:var(--on-accent)}
 html.desktop-app #tbUpdate.is-up-to-date{color:var(--accent)}
 html.desktop-app #tbUpdate[aria-busy=true]{opacity:.9}
-@media(min-width:1310px) and (max-width:1440px){html.desktop-app #tbUpdate span{display:none}}
+@media(min-width:1310px) and (max-width:1530px){html.desktop-app #tbUpdate span{display:none}}
 
 
 /* Fjord panorama and shared glass surfaces */
@@ -686,7 +688,7 @@ html:root:root[data-theme=dark]{
 }
 html:root:root:root body #seasonalAuroraTopGlow{
  inset:0!important;width:100%;height:100vh!important;height:100dvh!important;
- background-size:cover,cover!important;background-position:center,54% 55%!important;
+ background-size:cover,cover!important;background-position:center,center 54%!important;
  -webkit-mask-image:none!important;mask-image:none!important
 }
 html:root:root:root body .sidebar .nav-list .nav-item{color:var(--text);border-radius:999px}
@@ -748,10 +750,15 @@ html[data-theme=dark] #view-calendar[data-mode=month] {
  --chip-holiday:#b2c7d11c;--ink-holiday:#e2eaf2;--dot-holiday:#ffb57e;
  --year-end:#d59622;
 }
-/* Both palettes share one horizon and one crop. */
+/* Frame the morning lake at the same low horizon as the night panorama. */
+@media(max-aspect-ratio: 23/9){
+ html.desktop-app:root:root:root:not([data-theme=dark]) body #seasonalAuroraTopGlow{
+  background-size:cover,auto 150%!important;background-position:center,31% top!important
+ }
+}
 html:root:root:root[data-theme=dark] body #seasonalAuroraTopGlow{
  
- background-image:linear-gradient(110deg,#001225b3 5%,#00122545 56%,#00122510 80%),url(../aurora-night.webp?v=fjord1)!important;
+ background-image:linear-gradient(110deg,#001225b3 5%,#00122545 56%,#00122510 80%),url(../aurora-night.webp?v=polar322)!important;
  background-color:#001225!important
 }
 html:root:root:root body #seasonalAuroraTopGlow canvas{opacity:.19}
@@ -807,12 +814,7 @@ html[data-theme=dark] #view-calendar[data-mode=month] #calendarGrid .is-today .c
 
  #calendarGrid .cal-day-cell.is-past .cal-pill:not(.is-completed){font-style:italic}
 }
-@media(prefers-contrast:more),(prefers-reduced-transparency:reduce){
- html:root #view-calendar[data-mode=month] {
-  --month-pane:var(--surface);--day-face:color-mix(in srgb,var(--surface) 94%,var(--accent));
-  --day-fill:color-mix(in srgb,var(--surface) 84%,var(--day-selected))
- }
-}
+
 @media(prefers-contrast:more){
  html:root #view-calendar[data-mode=month]{--day-rule:var(--muted)}
 }
@@ -857,10 +859,7 @@ html[data-theme=dark] #view-calendar[data-mode=month] #calendarGrid .is-today .c
    border-radius:19px;padding-inline:24px
  }
 }
-@media(prefers-contrast:more),(prefers-reduced-transparency:reduce){
- html:root:root:root{--glass-base:247,252,255;--cell:var(--surface);--line:var(--muted)}
- html:root:root:root[data-theme=dark]{--glass-base:9,25,42}
-}
+
 /* Siblings remain outside both the glass clipping region and the scrolling list. */
 .winter-shelf{position:relative;padding-top:23px;row-gap:28px!important}
 body.season-newyear .winter-perch{
@@ -1033,9 +1032,7 @@ html body #aiHubInput::placeholder{opacity:1;color:var(--muted)}
 }
 @keyframes polar-in{from{opacity:.88;transform:translateY(2px)}to{opacity:1;transform:none}}
 @keyframes polar-fade{from{opacity:.9}to{opacity:1}}
-@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
- html:root:root body :is(.settings-card,.ai-hub-shell,.aurora-ambient-bar,.note-card,.summary-card,.holiday-card,.day-detail-panel),html:root body #aiHubPrefsBody .settings-card{--glass-fill:var(--surface)}
-}
+
 
 /* Monthly grid: the gaps stay uniform across past, current and selected dates. */
 #view-calendar[data-mode=month] .calendar-weekdays{gap:6px}

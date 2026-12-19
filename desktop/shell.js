@@ -651,6 +651,16 @@
 
         <label class="desktop-toggle-row">
           <span class="desktop-toggle-info">
+            <strong>Cam görünüm</strong>
+            <small>Arka planı menü ve kartların arkasında göster. Yüksek karşıtlıkta yüzeyler mat kalır.</small>
+          </span>
+          <span class="desktop-switch">
+            <input type="checkbox" id="desktopPrefGlass" />
+            <span class="desktop-switch-slider"></span>
+          </span>
+        </label>
+        <label class="desktop-toggle-row">
+          <span class="desktop-toggle-info">
             <strong>${isMac ? "Güncellemeleri otomatik denetle" : "Otomatik güncelle"}</strong>
             <small>${isMac ? "Yeni bir sürüm olduğunda haber verilir." : "Yeni sürüm arka planda hazırlanır ve Aurora’dan çıkınca kurulur. Tepsiye küçültmek uygulamayı kapatmaz. Paketler yayıncı imzası taşımaz."}</small>
           </span>
@@ -707,6 +717,14 @@
     const seasonInfo = stack.querySelector(".settings-season-info");
     if (seasonInfo) stack.insertBefore(card, seasonInfo);
     else stack.appendChild(card);
+
+    const glass = card.querySelector("#desktopPrefGlass");
+    glass.checked = document.documentElement.dataset.glass !== "off";
+    glass.addEventListener("change", () => {
+      setAuroraGlass(glass.checked);
+      try { localStorage.setItem("auroraGlass", glass.checked ? "on" : "off"); }
+      catch { showToast("Görünüm bu oturum için değiştirildi."); }
+    });
 
     const bindPref = (elId, key, labelOn, labelOff) => {
       document.getElementById(elId)?.addEventListener("change", async (e) => {

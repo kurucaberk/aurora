@@ -36,8 +36,18 @@
   <link rel="stylesheet" href="desktop/focus.css" />
   <link rel="stylesheet" href="desktop/drawer.css" />
   <link rel="stylesheet" href="ui/css/studio.css" />
-  <link rel="stylesheet" href="ui/css/north.css?v=323a" />
+  <link rel="stylesheet" href="ui/css/north.css?v=polar" />
   <link rel="stylesheet" href="ui/css/glass.css?v=323a" />
+  <link id="opaqueSurfaces" rel="stylesheet" href="desktop/opaque.css" media="(prefers-contrast: more), (forced-colors: active)" />
+  <script>
+    function setAuroraGlass(enabled) {
+      const sheet = document.getElementById("opaqueSurfaces");
+      sheet.media = enabled ? "(prefers-contrast: more), (forced-colors: active)" : "all";
+      document.documentElement.dataset.glass = enabled ? "on" : "off";
+    }
+    try { setAuroraGlass(localStorage.getItem("auroraGlass") !== "off"); }
+    catch { setAuroraGlass(true); }
+  </script>
   <script src="ui/js/glass.js?v=323a" defer></script>
 </head>
 <body>

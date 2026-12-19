@@ -17,13 +17,17 @@ Türkçe bir cümleden takvim kaydı oluşturun, çakışan saatleri görün ve 
 
 ## Güncelleme ve kaldırma
 
-Yeni sürümü GitHub Releases üzerinden indirin. Windows’ta önce yedek alın ve Aurora’yı kapatın. İndirdiğiniz Aurora.exe artık kurulum programıdır. Eski EXE’nin üzerine kaydetmeyin. Kurulumda eski AuroraKasa klasörünü seçin. Yeni kurulumlarda veriler `%LOCALAPPDATA%\Aurora\AuroraKasa` altında saklanır. Mac’te DMG’yi açıp Aurora’yı Uygulamalar klasörüne sürükleyin ve **Değiştir** seçin.
+**Windows** · Eski sürümden geçerken bir kez GitHub Releases üzerinden Aurora.exe kurulum paketini çalıştırın. Varsayılan kurulum klasörünü ve mevcut AuroraKasa klasörünüzü seçin. Yeni kurulumlarda veriler `%LOCALAPPDATA%\Aurora\AuroraKasa` altında saklanır.
+
+Sonraki sürümler otomatik güncelleme açıkken başlangıçta ve altı saatte bir denetlenir. Yeni paket özel önbelleğe alınır. Aurora’dan tamamen çıktığınızda aynı klasöre kurulur. Tepsiye küçültmek çıkış sayılmaz. Otomatik güncellemeyi masaüstü ayarlarından kapatabilirsiniz. GitHub’daki resmî yayının ve paketin otomasyon hesabı, dosya boyutu ve SHA-256 değerleri denetlenir. Paketler yayıncı imzası taşımaz. Windows ilkeniz kurulumu engelleyebilir.
+
+**macOS** · Sürüm bildirimi geldiğinde DMG’yi açıp Aurora’yı Uygulamalar klasörüne sürükleyin ve **Değiştir** seçin.
 
 Windows’ta Ayarlar → Uygulamalar → Yüklü uygulamalar → Aurora → Kaldır yolunu izleyin veya kurulum klasöründen unins000.exe dosyasını çalıştırın. Kasanız korunur.
 
 ## Güncellemeden sonra otomatik temizlik
 
-Ana pencere hazır olduktan sonra Aurora yalnızca tanıdığı güncelleme kalıntılarını temizler. Kayıtlı paket boyutu ve SHA-256 değeri denetlenir. Windows’ta uygulama klasöründeki eski Aurora kurulum kopyaları ve `AuroraKasa/.aurora/_update` içindeki eski güncelleyici dosyaları kapsanır. macOS’ta eski `Aurora-universal.dmg` indirmeleri kontrol edilir. Yeni güncellemeler özel önbelleğe alınır. Kurulum tamamlanmadan veya imaj bağlıyken silinmez. Bağlı imajı çıkardıktan sonra bir sonraki açılışta yeniden denenir.
+Ana pencere hazır olduktan sonra Aurora yalnızca tanıdığı güncelleme kalıntılarını temizler. Kayıtlı paket boyutu ve SHA-256 değeri denetlenir. Windows’ta uygulama klasöründeki eski Aurora kurulum kopyaları ve `AuroraKasa/.aurora/_update` içindeki eski güncelleyici dosyaları kapsanır. macOS’ta eski `Aurora-universal.dmg` indirmeleri kontrol edilir. Windows’ta yeni kurulum paketi bir sonraki açılışta dosya özeti doğrulanarak önbellekten kaldırılır. macOS’ta elle indirilen yeni paketler İndirilenler klasöründe kalır. Kurulum tamamlanmadan veya imaj bağlıyken silinmez. Bağlı imajı çıkardıktan sonra bir sonraki açılışta yeniden denenir.
 
 Windows’ta eski Python kaynaklarından geçerken uygulama hem kendi klasörüne hem de `dist` içindeyse üst klasöre bakar. Git deposu olmayan bir Aurora 2 projesi saptarsa 2.4.0 ile 2.7.5 arasındaki resmî dosyalarla eşleşen kaynakları, bilinen Python önbelleklerini ve tanınan `.venv_build` ortamını bir kez listeler. Onay verirseniz bunları Geri Dönüşüm Kutusu’na taşır. Sanal ortam listelenirse içindeki tüm paketler de taşınır. `dist` ve iki konumdaki `AuroraKasa` klasörleri bu işlemin dışındadır.
 

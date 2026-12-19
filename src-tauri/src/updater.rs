@@ -77,7 +77,7 @@ fn separate_windows_channel_ignores_drafts_previews_and_incomplete_releases() {
     assert_eq!(newest_windows(&releases).unwrap()["tag_name"],"v3.0.10");
 }
 
-fn matches_release(download: &str, asset: &str, checksum: &str) -> bool {
+pub(crate) fn matches_release(download: &str, asset: &str, checksum: &str) -> bool {
     let Some(base) = checksum.strip_suffix("/SHA256SUMS.txt") else { return false };
     let Some(path) = base.strip_prefix("https://github.com/") else { return false };
     if !path.starts_with(&format!("{DEFAULT_GITHUB_REPO}/releases/download/")) { return false; }
@@ -411,6 +411,11 @@ fn same_build_is_current() {
 
 // Download only. A checksum is not a publisher signature; never run the installer here.
 pub async fn download_release(url: &str, asset: &str, sums: &str, dir: &Path) -> Result<String,String> {
+    fetch_release(url, asset, sums, dir, None).await
+}
+
+pub(crate) async fn fetch_release(url: &str, asset: &str, sums: &str, dir: &Path,
+                                  pinned: Option<(&str, u64)>) -> Result<String,String> {
     let tag = sums.split('/').rev().nth(1).unwrap_or_default();
     if !matches_release(url,asset,sums) || !is_newer_version(tag,APP_VERSION) {
         return Err("Bu sürüm indirilemez. Güncellemeleri tekrar denetle.".into());
@@ -423,13 +428,18 @@ pub async fn download_release(url: &str, asset: &str, sums: &str, dir: &Path) ->
     if manifest.content_length().unwrap_or(0)>65536 {return Err("Geçersiz doğrulama dosyası.".into());}
     let hash = extract_sha256_for_asset(&manifest.text().await.map_err(fail)?,asset);
     if hash.is_empty() {return Err("SHA-256 bilgisi bulunamadı.".into());}
-    let name = if asset=="Aurora.exe" {format!("Aurora-{tag}-Setup.exe")} else {format!("Aurora-{tag}.dmg")};
+    if pinned.is_some_and(|(digest, _)| digest != hash) {
+        return Err("Paket ve yayın bilgileri eşleşmiyor.".into());
+    }
+    let valid_size = |size| (1..=100_000_000).contains(&size)
+        && pinned.map_or(true, |(_, expected)| size == expected);
+    let name = if pinned.is_some() {format!("setup-{hash}.exe")} else if asset=="Aurora.exe" {format!("Aurora-{tag}-Setup.exe")} else {format!("Aurora-{tag}.dmg")};
     let dest = dir.join(&name);
     if let Some(meta) = crate::cleanup::ordinary(&dest) {
-        if meta.is_file() && meta.len()<=100_000_000 && compute_sha256(&dest).as_deref()==Ok(hash.as_str()) {
+        if meta.is_file() && valid_size(meta.len()) && compute_sha256(&dest).as_deref()==Ok(hash.as_str()) {
             return Ok(name);
         }
-        return Err("Aynı adlı farklı bir dosya var. İndirilenler klasörünü kontrol et.".into());
+        return Err("Aynı konumda farklı bir dosya var. Dosya korundu.".into());
     }
     let mut response = client.get(url).send().await.and_then(|r|r.error_for_status()).map_err(fail)?;
     let mut bytes = Vec::new();
@@ -437,7 +447,7 @@ pub async fn download_release(url: &str, asset: &str, sums: &str, dir: &Path) ->
         if bytes.len()+chunk.len()>100_000_000 {return Err("Paket boyutu beklenenden büyük.".into());}
         bytes.extend_from_slice(&chunk);
     }
-    if bytes.is_empty() || hex::encode(Sha256::digest(&bytes))!=hash {
+    if !valid_size(bytes.len() as u64) || hex::encode(Sha256::digest(&bytes))!=hash {
         return Err("Dosya doğrulanamadı. İndirme iptal edildi.".into());
     }
     stage_package(&dest,&bytes,&hash).map_err(|e|e.to_string())?;

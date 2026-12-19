@@ -72,6 +72,7 @@ begin
 end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  if WizardSilent and FileExists(ExpandConstant('{app}\vault.path')) then exit;
   if CurStep = ssPostInstall then
     if not SaveStringToFile(ExpandConstant('{app}\vault.path'),Utf8Encode(RemoveBackslashUnlessRoot(Vault.Values[0])),False) then
       RaiseException('Kasa konumu kaydedilemedi.');

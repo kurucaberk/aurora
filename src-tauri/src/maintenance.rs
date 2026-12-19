@@ -111,6 +111,7 @@ pub async fn desktop_uninstall(app: tauri::AppHandle) -> Result<bool, String> {
                 let root = std::env::var_os("SystemRoot").ok_or("Windows klasörü bulunamadı.")?;
                 std::process::Command::new(PathBuf::from(root).join("explorer.exe"))
                     .arg("ms-settings:appsfeatures").spawn().map_err(|e| e.to_string())?;
+                crate::installed_update::uninstalling();
                 app.exit(0);
                 return Ok(true);
             }

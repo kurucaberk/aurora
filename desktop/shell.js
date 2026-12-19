@@ -332,7 +332,7 @@
   }
 
   async function checkUpdates(background) {
-    if (ctx.isUpdating || ctx.checking || (background && (!ctx.status.autoUpdateCheck || ctx.deferredUpdateInfo))) return;
+    if (ctx.isUpdating || ctx.checking || (background && (!ctx.status.autoUpdateCheck || (ctx.deferredUpdateInfo && !ctx.deferredUpdateInfo.retry)))) return;
     ctx.checking = true;
     ctx.updateUpToDate = false;
     syncDeferredUpdateButton();
@@ -346,8 +346,8 @@
       ctx.checking = false;
       if (info.hasUpdate) {
         setDeferredUpdateBadge(info);
-        if (background) await startDirectUpdate(info, true);
-        showStartupUpdatePopup(info);
+        if (background && !isMac) await startDirectUpdate(info, true);
+        else showStartupUpdatePopup(info);
       } else {
         setUpToDate();
         if (!background) showToast("Güncelsiniz (v" + (info.currentVersion || ctx.status.version) + ")");
@@ -361,13 +361,26 @@
   }
 
   async function startDirectUpdate(info, background=false) {
-    if(ctx.isUpdating)return;
+    if (ctx.isUpdating) return;
+    if (info.pending) return showToast("Güncelleme hazır. Aurora’dan tamamen çıktığında kurulacak.");
     ctx.isUpdating=true;
     const action=document.getElementById("updModalInstallBtn");
     syncDeferredUpdateButton();
     if(action)action.disabled=true;
     try{
-      const result=await desktopBridge().downloadUpdate(info.downloadUrl,info.assetName,!background);
+      if (!isMac) {
+        const result = await desktopBridge().prepareUpdate(info.downloadUrl, info.assetName, background);
+        if (!result?.pending) throw new Error("Güncelleme hazırlanamadı.");
+        if (background && !ctx.status.autoUpdateCheck) return;
+        info.pending = true;
+        info.automatic = background;
+        if (!background) {
+          document.getElementById("updModalCloseBtn")?.click();
+          showToast("Hazır. Aurora’dan çıktığında otomatik kurulacak.");
+        }
+        return;
+      }
+      const result=await desktopBridge().downloadUpdate(info.downloadUrl,info.assetName,true);
       if(!result?.ok)throw new Error("Paket indirilemedi.");
       info.downloaded=result.file;
       if(!background){
@@ -375,11 +388,12 @@
         showToast("İndirilenler açıldı. Aurora’yı kapatıp "+result.file+" dosyasını aç.");
       }
     }catch(error){
-      showToast(String(error?.message||error||"İndirme başarısız."));
+      if (!background) showToast(String(error?.message||error||"İndirme başarısız."));
+      else info.retry = true;
     }finally{
       ctx.isUpdating=false;
       if(action)action.disabled=false;
-      setDeferredUpdateBadge(info);
+      setDeferredUpdateBadge(background && !ctx.status.autoUpdateCheck ? null : info);
     }
   }
 
@@ -388,8 +402,9 @@
     const busy = Boolean(ctx.checking || ctx.isUpdating);
     const [label, title] = ctx.checking ? ["Denetleniyor…", "Yeni sürüm aranıyor"] :
       ctx.isUpdating ? (info?.downloaded ? ["Açılıyor…", "İndirilenler açılıyor"] : ["İndiriliyor…", "Yeni sürüm indiriliyor"]) :
+      info?.pending ? ["Çıkışta kurulacak", "Aurora’dan tamamen çıktığında yeni sürüm kurulacak"] :
       info?.downloaded ? ["Klasörü aç", "İndirilen kurulumu göster"] :
-      info ? ["İndir", "Aurora v" + info.latestVersion + " sürümünü indir"] :
+      info ? [isMac ? "İndir" : "Güncelle", "Aurora v" + info.latestVersion + " sürümünü indir"] :
       ctx.updateUpToDate ? ["Güncelsiniz", "Aurora v" + ctx.status.version + " güncel. Tekrar denetle"] :
       ["Güncelle", "Güncellemeleri denetle"];
     for (const id of ["tbUpdate", "sbCheckUpdateBtn"]) {
@@ -636,8 +651,8 @@
 
         <label class="desktop-toggle-row">
           <span class="desktop-toggle-info">
-            <strong>Güncellemeleri otomatik indir</strong>
-            <small>Açılışta yeni sürüm varsa İndirilenler’e kaydedilir. Kurulumu sen başlatırsın.</small>
+            <strong>${isMac ? "Güncellemeleri otomatik denetle" : "Otomatik güncelle"}</strong>
+            <small>${isMac ? "Yeni bir sürüm olduğunda haber verilir." : "Yeni sürüm arka planda hazırlanır ve Aurora’dan çıkınca kurulur. Tepsiye küçültmek uygulamayı kapatmaz. Paketler yayıncı imzası taşımaz."}</small>
           </span>
           <span class="desktop-switch">
             <input type="checkbox" id="desktopPrefAutoUpdate" />
@@ -702,6 +717,13 @@
         if (res && typeof res.value === "boolean") {
           e.target.checked = res.value;
           ctx.status[key] = res.value;
+          if (key === "autoUpdateCheck") {
+            if (!res.value && ctx.deferredUpdateInfo?.automatic) setDeferredUpdateBadge(null);
+            if (res.value && !ctx.deferredUpdateInfo?.pending) {
+              setDeferredUpdateBadge(null);
+              checkUpdates(true);
+            }
+          }
           if (key === "alwaysOnTop") syncPinState(res.value);
           updateStatusBar();
           showToast(res.value ? labelOn : labelOff);
@@ -716,7 +738,7 @@
     bindPref("desktopPrefNotify", "notifyEnabled", "Masaüstü bildirimleri açıldı", "Masaüstü bildirimleri kapatıldı");
     bindPref("desktopPrefPin", "alwaysOnTop", "Pencere üstte sabitlendi", "Üstte tutma kapatıldı");
     bindPref("desktopPrefBackup", "autoBackup", "Otomatik günlük yedekleme açıldı", "Otomatik günlük yedekleme kapatıldı");
-    bindPref("desktopPrefAutoUpdate", "autoUpdateCheck", "Açılışta otomatik güncelleme kontrolü açıldı", "Açılışta otomatik güncelleme kontrolü kapatıldı");
+    bindPref("desktopPrefAutoUpdate", "autoUpdateCheck", "Otomatik güncelleme denetimi açık", "Otomatik güncelleme denetimi kapalı");
 
     document.getElementById("desktopPerfModeSelect")?.addEventListener("change", (e) => {
       applyPerfMode(e.target.value);
@@ -1126,12 +1148,12 @@
           <button type="button" class="icon-action-btn" id="updModalCloseBtn" aria-label="Kapat">${SVG_CLOSE}</button>
         </div>
         <p class="upd-modal-meta">Mevcut sürüm: v${esc(info.currentVersion)}${pubDateTr ? " • " + esc(pubDateTr) : ""}</p>
-        <p class="upd-modal-desc">${info.downloaded?"İndirildi ve dosya özeti doğrulandı. Aurora’yı kapatıp "+esc(info.downloaded)+" dosyasını aç.": "Yeni sürüm İndirilenler’e kaydedilecek."} Yayıncı imzası yok.</p>
+        <p class="upd-modal-desc">${!isMac ? "Yeni sürüm arka planda hazırlanır ve Aurora’dan çıktığında kurulur." : info.downloaded?"İndirildi ve dosya özeti doğrulandı. Aurora’yı kapatıp "+esc(info.downloaded)+" dosyasını aç.": "Yeni sürüm İndirilenler’e kaydedilecek."} Yayıncı imzası yok.</p>
         ${cleanedNotes ? `<div class="desktop-update-notes">${esc(cleanedNotes)}</div>` : ""}
         <div class="upd-modal-actions">
           <button type="button" class="btn-soft" id="updModalLaterBtn">Daha Sonra</button>
           <button type="button" class="btn-soft" id="updModalGithubBtn">GitHub'da Gör</button>
-          <button type="button" class="btn-primary" id="updModalInstallBtn">${SVG_DOWNLOAD}<span>${info.downloaded?"Klasörü aç":"İndir"}</span></button>
+          <button type="button" class="btn-primary" id="updModalInstallBtn">${SVG_DOWNLOAD}<span>${!isMac ? "Çıkışta kur" : info.downloaded ? "Klasörü aç" : "İndir"}</span></button>
         </div>
       </div>
     `;
@@ -1171,7 +1193,7 @@
       if (!ctx.updateUpToDate) checkUpdates(true);
     }, 2200);
     setInterval(() => {
-      if (!document.hidden) checkUpdates(true);
+      if (!isMac || !document.hidden) checkUpdates(true);
     }, 6 * 60 * 60 * 1000);
   }
 

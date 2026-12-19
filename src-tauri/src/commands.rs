@@ -555,7 +555,11 @@ pub fn desktop_set_pref(key: String, value: Value, app: AppHandle, state: State<
                 "autoBackup" => cfg.auto_backup = want,
                 "clipboardWatch" => cfg.clipboard_watch = want,
                 "ecoSleepOnBlur" => cfg.eco_sleep_on_blur = want,
-                "autoUpdateCheck" => cfg.auto_update_check = want,
+                "autoUpdateCheck" => {
+                    cfg.auto_update_check = want;
+                    #[cfg(windows)]
+                    if !want { crate::installed_update::cancel_automatic(); }
+                },
                 _ => {}
             }
             state.paths.save_desktop_config(&cfg);
@@ -770,6 +774,23 @@ pub async fn desktop_check_updates(repo_override: String, state: State<'_, AppSt
         *state.last_checksum_url.lock().unwrap() = cu.to_string();
     }
     Ok(info)
+}
+
+#[tauri::command]
+pub async fn desktop_prepare_update(
+    download_url: String, asset_name: String, automatic: bool, state: State<'_, AppState>,
+) -> Result<Value, String> {
+    #[cfg(windows)]
+    {
+        let sums = state.last_checksum_url.lock().unwrap().clone();
+        crate::installed_update::prepare(&download_url, &asset_name, &sums, automatic, &state).await?;
+        Ok(json!({"ok":true, "pending":true}))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (download_url, asset_name, automatic, state);
+        Err("Bu platformda otomatik kurulum desteklenmiyor.".into())
+    }
 }
 
 #[tauri::command]

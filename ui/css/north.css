@@ -2258,8 +2258,6 @@ html:root:root body :is(
   .ai-hub-search-input,
   .vision-thumb-card,
   .vision-confirm-preview,
-  .upcoming-holiday-box,
-  .upcoming-holiday-pill,
   .time-pill.is-allday,
   .plan-mini-time.is-time-passed,
   .time-pill.is-time-passed,
@@ -2370,4 +2368,42 @@ html[data-glass="off"] body :is(
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   background-image: none !important;
+}
+/* 10. Eliminate black rectangular compositor flash at top of cards (.seasonal-snow-cap)
+       and restore transparent layout wrapper on .upcoming-holiday-box */
+html:root:root body .seasonal-snow-cap {
+  top: -2px !important;
+  height: 14px !important;
+  overflow: hidden !important;
+  contain: layout paint style !important;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  filter: none !important;
+  transform: none !important;
+  will-change: auto !important;
+}
+
+html:root:root body .seasonal-snow-cap svg {
+  overflow: hidden !important;
+  display: block !important;
+}
+
+html:root:root[data-theme="dark"] body .snow-cap-shadow {
+  fill: rgba(8, 24, 40, 0.12) !important;
+}
+
+html:root:root body .upcoming-holiday-box {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+html:root:root body .upcoming-holiday-pill {
+  background-color: var(--warm-soft) !important;
+  border: 1px solid color-mix(in srgb, var(--warm) 30%, transparent) !important;
+  color: var(--warm) !important;
 }

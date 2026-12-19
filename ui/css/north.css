@@ -312,7 +312,7 @@ html:root body :is(button,a,[role=tab],input,textarea,select,[tabindex]):focus-v
 @supports selector(:focus-visible){
  html:root body :is(button,a,[role=tab],[tabindex]):focus:not(:focus-visible){outline:none!important;box-shadow:none!important}
 }
-html:root body :is(.tb-pomo-popover,.tb-opacity-popover,.aurora-workspace-drawer,.aurora-titlebar,.cmd-dialog,.picker-panel,.dropdown-menu,.context-menu,.desktop-update-modal){
+html:root body :is(.tb-pomo-popover,.tb-opacity-popover,.aurora-workspace-drawer,.cmd-dialog,.picker-panel,.dropdown-menu,.context-menu,.desktop-update-modal){
  background:var(--surface)!important;color:var(--text);border-color:var(--border);box-shadow:var(--shadow-md);backdrop-filter:none!important
 }
 html:root body #cmdOverlay{background:#08233c4a!important;backdrop-filter:none!important}
@@ -369,7 +369,7 @@ html:root:not([data-theme=dark]){
  --shadow-md:0 10px 28px #24547812;--shadow-sm:0 3px 12px #2454780b
 }
 html:root:root:not([data-theme=dark]) body #seasonalAuroraTopGlow {
- background:linear-gradient(100deg,#f1f8ff54,transparent 62%),url(../polar-morning.webp?v=fjord1) 54% 50% / cover no-repeat!important;
+ background:linear-gradient(100deg,#f1f8ff54,transparent 62%),url(../polar-morning.webp?v=323a) 54% 50% / cover no-repeat!important;
  -webkit-mask-image:linear-gradient(#000 38%,#000d 64%,transparent 100%);
  mask-image:linear-gradient(#000 38%,#000d 64%,transparent 100%)
 }
@@ -577,12 +577,22 @@ html.desktop-app:root body #seasonalAuroraTopGlow{
  background-size:cover,cover!important;
  background-position:center,center 43%!important;
 }
+/* The title bar owns the glass in wide windows. Only stacked rows need a second surface. */
+html.desktop-app:root{
+ --rail-tint:rgba(237,248,255,.24);
+ --rail-shine:linear-gradient(113deg,#ffffff45,transparent 40%,#ffffff12 78%,#ffffff29)
+}
+html.desktop-app:root[data-theme=dark]{
+ --rail-tint:rgba(5,24,38,.28);
+ --rail-shine:linear-gradient(113deg,#b3edff17,transparent 47%,#76f6dc12 78%,#abdaff0c)
+}
 html.desktop-app:root:root:root body .sidebar,
-html.desktop-app:root:root:root body .aurora-titlebar{
- background:linear-gradient(115deg,rgba(var(--glass-rim),.09),transparent 65%),rgba(var(--glass-base),.43)!important;
+html.desktop-app body #auroraTitlebar{
+ background:var(--rail-shine),var(--rail-tint)!important;
  border-color:var(--glass-edge)!important;color:var(--text);
- -webkit-backdrop-filter:blur(13px) saturate(135%)!important;
- backdrop-filter:blur(13px) saturate(135%)!important
+ box-shadow:inset 0 1px 0 #ffffff36,0 4px 14px #00182f12;
+ -webkit-backdrop-filter:blur(10px) saturate(145%)!important;
+ backdrop-filter:blur(10px) saturate(145%)!important
 }
 html.desktop-app:root{--glass-opacity:.56;--glass-blur:blur(9px) saturate(128%)}
 
@@ -601,7 +611,7 @@ html.desktop-app #tbUpdate svg{width:16px;height:16px}
 @media(max-width:1100px){#tbUpdate span{display:none}}
 @media(min-width:1310px){
  html.desktop-app:root{--nav:74px;--top:0px;--desktop-titlebar-h:74px}
- html.desktop-app:root body #auroraTitlebar{inset:6px 14px auto;height:63px;border:1px solid var(--glass-edge);border-radius:19px;background-color:rgba(var(--glass-base),.38)!important}
+ html.desktop-app:root body #auroraTitlebar{inset:6px 14px auto;height:63px;border:1px solid var(--glass-edge);border-radius:19px}
  html.desktop-app:root body #auroraTitlebar .tb-next-event,html.desktop-app #tbDrawerBtn .tb-tool-label{display:none!important}
  html.desktop-app:root:root:root body .sidebar{
   inset:6px 14px auto!important;height:63px!important;width:auto!important;z-index:601;pointer-events:none;
@@ -617,7 +627,7 @@ html.desktop-app #tbUpdate svg{width:16px;height:16px}
  html.desktop-app.platform-macos:root:root:root body .sidebar{padding-left:275px!important;padding-right:255px!important}
  html.desktop-app #auroraTitlebar .tb-app-ver{display:block;font-size:11px;opacity:1}
 }
-@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){html.desktop-app:root body #auroraTitlebar{background:var(--surface)!important}}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){html.desktop-app:root body #auroraTitlebar{background:var(--surface)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}
 
 @media(min-width:1310px){
  html.desktop-app #auroraTitlebar .tb-brand :is(.tb-logo,.tb-app-name){display:block}
@@ -738,9 +748,9 @@ html[data-theme=dark] #view-calendar[data-mode=month] {
  --chip-holiday:#b2c7d11c;--ink-holiday:#e2eaf2;--dot-holiday:#ffb57e;
  --year-end:#d59622;
 }
-/* The desktop night view uses the sky above the lake. */
+/* Both palettes share one horizon and one crop. */
 html:root:root:root[data-theme=dark] body #seasonalAuroraTopGlow{
- background-size:cover,auto 151%!important;background-position:center,31% top!important;
+ 
  background-image:linear-gradient(110deg,#001225b3 5%,#00122545 56%,#00122510 80%),url(../aurora-night.webp?v=fjord1)!important;
  background-color:#001225!important
 }

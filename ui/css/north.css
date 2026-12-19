@@ -837,3 +837,39 @@ html body #aiHubMessages .ai-hub-msg-text{font-size:16px;line-height:1.78;letter
  #view-settings .settings-container{padding-inline:0}
  #view-settings .settings-card{padding:16px}
 }
+
+html body #view-settings{margin-inline:auto;min-width:0}
+html body #view-aurora-ai{margin-inline:auto;max-width:1220px;min-width:0}
+#view-aurora-ai .ai-hub-topbar-right{display:flex;align-items:center;min-width:0}
+#aiHubPrefsBody textarea{max-width:100%}
+#calTimelinePane .cal-tl-hour-hit:focus-visible .cal-tl-hour-ghost{opacity:1;transform:none}
+@media(max-width:768px){
+ html body #view-calendar[data-mode=timeline] .calendar-controls{
+   display:grid;grid-template-columns:44px minmax(0,1fr) 44px;
+   grid-template-areas:"previous date next" "mode mode today";gap:6px;
+   padding:6px 10px 6px 6px;border-radius:18px!important
+ }
+ #view-calendar[data-mode=timeline] #calMonthLabel{
+   grid-area:date;white-space:normal;overflow-wrap:anywhere;
+   min-width:0;width:auto;font-size:14px;line-height:1.4;text-align:center
+ }
+ #view-calendar[data-mode=timeline] #calPrevBtn{grid-area:previous}
+ #view-calendar[data-mode=timeline] #calNextBtn{grid-area:next}
+ #view-calendar[data-mode=timeline] :is(#calPrevBtn,#calNextBtn){width:44px;height:44px}
+ #view-calendar[data-mode=timeline] #calModeSwitcher{grid-area:mode;width:100%;min-width:0}
+ #view-calendar[data-mode=timeline] #calModeSwitcher button{padding:4px;min-width:0;min-height:40px}
+ #view-calendar[data-mode=timeline] #calTodayBtn{grid-area:today;padding:0;min-height:44px;justify-self:center;width:50px}
+ #calTimelinePane .cal-tl-date-title{display:none}
+ #calTimelinePane .cal-tl-header-right{width:100%;justify-content:flex-start}
+ #calTimelinePane .cal-tl-summary{font-size:13px;line-height:1.5}
+ #calTimelinePane .cal-tl-hour-ghost{opacity:1;transform:none;padding:6px}
+ #calTimelinePane .cal-tl-hour-ghost span{display:none}
+ #calTimelinePane .cal-tl-hour-ghost svg{width:14px;height:14px}
+ #aiHubPrefsBody .field-input{font-size:16px}
+ #aiHubPrefsBody .ai-instr-toolbar button{min-height:40px}
+}
+@media(max-width:360px){
+ #aiHubPrefsBody .ai-tone-grid{grid-template-columns:minmax(0,1fr)}
+ #view-aurora-ai #aiHubOpenPrefsBtn{padding-inline:6px}
+ #aiHubPrefsDrawer .ai-hub-prefs-head small{display:none}
+}

@@ -42,31 +42,6 @@ jobs:
       sha: ${{ steps.meta.outputs.sha }}
       tag: ${{ steps.meta.outputs.tag }}
     steps:
-      - name: Etiket ve derlemeden önce yayıncı hesaplarını denetle
-        shell: bash
-        env:
-          SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' && vars.SIGNPATH_ORGANIZATION_ID != '' && vars.SIGNPATH_PROJECT_SLUG != '' && vars.SIGNPATH_SIGNING_POLICY_SLUG != '' }}
-          AZURE: ${{ secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_TENANT_ID != '' && secrets.AZURE_SUBSCRIPTION_ID != '' && secrets.AZURE_ENDPOINT != '' && secrets.AZURE_ACCOUNT != '' && secrets.AZURE_PROFILE != '' }}
-          PFX: ${{ secrets.SIGN_CERT_BASE64 != '' && secrets.SIGN_CERT_PASSWORD != '' }}
-          APPLE: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_SIGNING_IDENTITY != '' && secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
-          WINDOWS_ONLY: ${{ inputs.windows_only }}
-        run: |
-          set -eu
-          failed=0
-          count=0
-          for provider in "$SIGNPATH" "$AZURE" "$PFX"; do
-            if [[ "$provider" == true ]]; then count=$((count+1)); fi
-          done
-          if [[ "$count" -ne 1 ]]; then
-            echo "::error::Windows için SignPath, Azure Public Trust veya OV yöntemlerinden birini yapılandırın. README içindeki Code signing policy bölümüne bakın."
-            failed=1
-          fi
-          if [[ "$WINDOWS_ONLY" != true && "$APPLE" != true ]]; then
-            echo "::error::Apple Developer ID ve noter onayı bilgileri eksik. README içindeki Code signing policy bölümüne bakın."
-            failed=1
-          fi
-          exit "$failed"
-
       - name: Etiketi doğrula veya açık istekle oluştur
         if: github.event_name == 'workflow_dispatch'
         shell: bash
@@ -109,6 +84,8 @@ jobs:
             exit 1
           fi
 
+          test "$(jq -r .version src-tauri/tauri.conf.json)" = "$CARGO_VER"
+          grep -Fx "AppVersion=$CARGO_VER" installer.iss
           if [[ "$TAG" != "v$CARGO_VER" ]]; then
             echo "Etiket ve Cargo sürümü uyuşmuyor."
             exit 1
@@ -120,14 +97,10 @@ jobs:
           echo "Yayınlanacak sürüm: ${TAG} (Cargo.toml: ${CARGO_VER})"
 
   build-windows:
-    outputs:
-      signing: ${{ steps.signing.outputs.mode }}
     needs: prepare
     runs-on: windows-2025
     permissions:
       contents: read
-      actions: read
-      id-token: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -148,121 +121,35 @@ jobs:
           workspaces: src-tauri
 
       - name: Windows birim testleri
-        if: inputs.windows_only
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib --release
 
-      - name: Kurulumsuz Aurora.exe derle
+      - name: Windows kurulumunu derle ve veri korumasını doğrula
         shell: pwsh
         run: |
           cargo build --release --manifest-path src-tauri\Cargo.toml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item "src-tauri\target\release\Aurora.exe" "dist\Aurora.exe"
-
-      - name: Windows imza ayarlarını doğrula
-        id: signing
-        shell: bash
-        env:
-          REQUIRE_SIGNING: "true"
-          SIGNPATH_ENABLED: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-          AZURE_ENDPOINT: ${{ secrets.AZURE_ENDPOINT }}
-          AZURE_ACCOUNT: ${{ secrets.AZURE_ACCOUNT }}
-          AZURE_PROFILE: ${{ secrets.AZURE_PROFILE }}
-          SIGN_CERT_BASE64: ${{ secrets.SIGN_CERT_BASE64 }}
-          SIGN_CERT_PASSWORD: ${{ secrets.SIGN_CERT_PASSWORD }}
-        run: bash .github/scripts/signing-mode.sh windows
-
-      - name: SignPath için tek EXE hazırla
-        if: steps.signing.outputs.mode == 'signpath'
-        id: unsigned
-        uses: actions/upload-artifact@v7
-        with:
-          name: signpath-input-${{ github.run_attempt }}
-          path: dist/Aurora.exe
-          if-no-files-found: error
-          retention-days: 1
-
-      - name: SignPath Foundation imzası ve proje sahibi onayı
-        if: steps.signing.outputs.mode == 'signpath'
-        uses: SignPath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
-          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
-          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
-          wait-for-completion: true
-          wait-for-completion-timeout-in-seconds: 3600
-          output-artifact-directory: ${{ runner.temp }}/signed
-
-      - name: SignPath yayıncısını ve ürün kimliğini doğrula
-        if: steps.signing.outputs.mode == 'signpath'
-        shell: pwsh
-        run: |
-          $signed = Get-Item -LiteralPath "$env:RUNNER_TEMP/signed/Aurora.exe" -ErrorAction Stop
-          $signature = Get-AuthenticodeSignature -LiteralPath $signed.FullName
-          if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or
-              $signature.SignerCertificate.Subject -notmatch '(?:^|, )O=SignPath Foundation(?:,|$)' -or
-              $signed.VersionInfo.ProductName -ne 'Aurora' -or
-              $signed.VersionInfo.ProductVersion -ne (Get-Item dist/Aurora.exe).VersionInfo.ProductVersion) {
-            throw "SignPath yayıncısı, zaman damgası veya Aurora sürümü doğrulanamadı."
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $compiler)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
           }
-          Copy-Item -LiteralPath $signed.FullName -Destination dist/Aurora.exe -Force
-
-      - name: Azure OIDC
-        if: steps.signing.outputs.mode == 'azure'
-        uses: azure/login@v3
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-
-      - name: Microsoft Artifact Signing
-        if: steps.signing.outputs.mode == 'azure'
-        uses: azure/artifact-signing-action@v2
-        with:
-          endpoint: ${{ secrets.AZURE_ENDPOINT }}
-          signing-account-name: ${{ secrets.AZURE_ACCOUNT }}
-          certificate-profile-name: ${{ secrets.AZURE_PROFILE }}
-          files-folder: ${{ github.workspace }}\dist
-          files-folder-filter: exe
-          file-digest: SHA256
-          timestamp-rfc3161: http://timestamp.acs.microsoft.com
-          timestamp-digest: SHA256
-
-      - name: Mevcut OV sertifikası ile imzala
-        if: steps.signing.outputs.mode == 'pfx'
-        shell: pwsh
-        env:
-          SIGN_CERT_BASE64: ${{ secrets.SIGN_CERT_BASE64 }}
-          SIGN_CERT_PASSWORD: ${{ secrets.SIGN_CERT_PASSWORD }}
-        run: |
-          $pfx = Join-Path $env:RUNNER_TEMP "aurora_sign.pfx"
-          try {
-            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGN_CERT_BASE64))
-            $tool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" |
-              Sort-Object FullName -Descending | Select-Object -First 1
-            if (!$tool) { throw "SignTool bulunamadı." }
-            & $tool.FullName sign /f $pfx /p $env:SIGN_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 dist\Aurora.exe
-            if ($LASTEXITCODE -ne 0) { throw "İmzalama başarısız." }
-          } finally {
-            Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+          & $compiler installer.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
+          function Invoke-AuroraSetup($file) {
+            $result = Start-Process -FilePath $file -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru -Wait
+            if ($result.ExitCode -ne 0) { throw "Installer exit $($result.ExitCode)" }
           }
-
-      - name: Authenticode imzasını ve zaman damgasını doğrula
-        if: steps.signing.outputs.mode != 'unsigned'
-        shell: pwsh
-        run: |
-          foreach ($file in Get-ChildItem dist\*.exe) {
-            $signature = Get-AuthenticodeSignature $file.FullName
-            if ($signature.Status -ne "Valid" -or !$signature.TimeStamperCertificate) {
-              throw "Geçerli, zaman damgalı imza bulunamadı."
-            }
-          }
+          $app = "$env:LOCALAPPDATA\Programs\Aurora"
+          Invoke-AuroraSetup "$PWD\dist\Aurora.exe"
+          $vault = Get-Content "$app\vault.path" -Raw -Encoding utf8
+          if ($vault -ne "$env:LOCALAPPDATA\Aurora\AuroraKasa") { throw 'Unexpected vault' }
+          New-Item -ItemType Directory -Path $vault -Force | Out-Null
+          Set-Content "$vault\test.txt" -Value 'keep'
+          Invoke-AuroraSetup "$PWD\dist\Aurora.exe"
+          if (!(Test-Path "$app\Aurora.exe")) { throw 'Missing application' }
+          Invoke-AuroraSetup "$app\unins000.exe"
+          if ((Test-Path "$app\Aurora.exe") -or (Get-Content "$vault\test.txt") -ne 'keep') { throw 'Uninstall failed' }
 
       - name: Windows dosya özeti
         shell: pwsh
@@ -281,8 +168,6 @@ jobs:
           retention-days: 7
 
   build-macos:
-    outputs:
-      signing: ${{ steps.signing.outputs.mode }}
     if: ${{ !inputs.windows_only }}
     needs: prepare
     runs-on: ${{ inputs.use_intel_runner && 'macos-15-intel' || 'macos-latest' }}
@@ -322,19 +207,6 @@ jobs:
           test -s dist-desktop/index.html
           test -s dist-desktop/ui/api/tauri-adapter.js
 
-      - name: macOS imza ayarlarını doğrula
-        id: signing
-        shell: bash
-        env:
-          REQUIRE_SIGNING: "true"
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: bash .github/scripts/signing-mode.sh macos
-
       - name: macOS ikonu ve Universal uygulama derle
         shell: bash
         run: |
@@ -364,16 +236,8 @@ jobs:
           git show "${{ github.workflow_sha }}:.github/scripts/package-macos.sh" > "$RUNNER_TEMP/package-macos.sh"
           bash -n "$RUNNER_TEMP/package-macos.sh"
 
-      - name: Universal DMG oluştur, yapılandırılmışsa imzala ve Apple onayını doğrula
+      - name: Universal DMG oluştur ve doğrula
         shell: bash
-        env:
-          SIGN_MODE: ${{ steps.signing.outputs.mode }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: bash "$RUNNER_TEMP/package-macos.sh"
 
       - name: macOS dosya özeti
@@ -405,20 +269,15 @@ jobs:
       - name: Windows paketini doğrula ve ayrı yayımla
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          WIN_MODE: ${{ needs.build-windows.outputs.signing }}
           TAG: ${{ needs.prepare.outputs.tag }}
         working-directory: release-assets
         run: |
           set -euo pipefail
           tr -d '\r' < SHA256SUMS-windows.txt > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
-          if [[ ( "$WIN_MODE" != "azure" && "$WIN_MODE" != "pfx" && "$WIN_MODE" != "signpath" ) ]]; then
-            echo "::error::Yayıncı imzası eksik. Yayın durduruldu."
-            exit 1
-          fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false \
             --title "Aurora $TAG (Windows)" --generate-notes \
-            --notes "Windows için bağımsız güncelleme. macOS için son ortak sürümü kullanın. [Code signing policy](https://github.com/kurucaberk/aurora#code-signing-policy)" \
+            --notes "Windows için imzasız güncelleme. macOS için son ortak sürümü kullanın. [Code signing policy](https://github.com/kurucaberk/aurora#code-signing-policy)" \
             Aurora.exe SHA256SUMS.txt
 
   publish-release:
@@ -441,9 +300,7 @@ jobs:
 
       - name: Birleşik SHA256SUMS.txt oluştur ve Release yayınla
         env:
-          MAC_MODE: ${{ needs.build-macos.outputs.signing }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          WIN_MODE: ${{ needs.build-windows.outputs.signing }}
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           set -euo pipefail
@@ -455,10 +312,6 @@ jobs:
           cat release-assets/SHA256SUMS.txt
 
           (cd release-assets && sha256sum --check SHA256SUMS.txt)
-          if [[ ( ( "$WIN_MODE" != "azure" && "$WIN_MODE" != "pfx" && "$WIN_MODE" != "signpath" ) || "$MAC_MODE" != "apple" ) ]]; then
-            echo "::error::Yayıncı imzası eksik. Yayın durduruldu."
-            exit 1
-          fi
           if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "$TAG" \
               release-assets/Aurora.exe \
@@ -473,5 +326,5 @@ jobs:
               release-assets/SHA256SUMS.txt \
               -R "${{ github.repository }}" \
               --title "Aurora $TAG" \
-              --generate-notes --notes "[Code signing policy](https://github.com/kurucaberk/aurora#code-signing-policy)"
+              --generate-notes --notes "Bu paketlerde yayıncı imzası veya Apple noter onayı yoktur. SHA256SUMS.txt ile dosya bütünlüğünü doğrulayın. [Code signing policy](https://github.com/kurucaberk/aurora#code-signing-policy)"
           fi

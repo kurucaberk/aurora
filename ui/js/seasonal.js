@@ -1,5 +1,5 @@
 /**
- * Aurora — Sürekli Kuzey Işıkları, Kış / Yılbaşı Atmosferi & AI Sohbet Maskotu
+ * Aurora — Sürekli Kuzey Işıkları, Kış / Yılbaşı Atmosferi
  * - Kuzey Işıkları (#seasonalAuroraTopGlow) yılın her günü aktiftir.
  * - Her kart kendi kimliğine (item.id / başlık hash) bağlı sabit, benzersiz kar şekline sahiptir.
  */
@@ -7,19 +7,6 @@
 const SeasonalAtmosphere = (() => {
 
 
-  const SNOWMAN_QUIPS = [
-    "Ho ho! Bugünü birlikte planlayalım mı? ❄️",
-    "Tıkla, takvimine hızlıca göz atalım ☃️",
-    "Yeni bir plan eklemek ister misin? ✨",
-  ];
-
-  const STAR_QUIPS = [
-    "Aurora AI ile sohbet et ✨",
-    "Bugün neye odaklanalım? ✨",
-    "Tıkla, planını birlikte düzenleyelim ✨",
-  ];
-
-  // 8 birbirinden tamamen farklı, doğal yağmış görünümlü kar birikintisi
   const SNOW_DRIFT_VARIANTS = [
     `<svg viewBox="0 0 400 18" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
       <path class="snow-cap-shadow" d="M8,8.2 C26,2.8 54,1.2 84,4.8 C108,7.4 130,4.2 156,5.4 C184,6.4 206,2.2 236,5.2 C262,7.8 282,5.6 306,3.2 C332,1 356,4 378,6.6 C388,7.6 393,6.2 395,7.8 C380,11.8 354,10.8 332,9.6 C304,8 282,12 254,9.6 C228,7.6 204,11.4 176,10 C146,8.6 122,11.8 94,9.6 C66,7.4 40,11.6 18,9.6 Z"/>
@@ -141,8 +128,9 @@ const SeasonalAtmosphere = (() => {
     // Build a luminous fringe and soft shafts once. The scene itself never pans.
     ["57,255,182", "59,211,246", "163,131,255"].forEach((rgb,i)=>{
       const ribbon = document.createElement("canvas");
-      ribbon.width = 620;
-      ribbon.height = 280;
+      const resolution = _isPerfLite() ? .65 : Math.min(1.5, Math.max(1,innerWidth/1550));
+      ribbon.width = Math.round(620*resolution);
+      ribbon.height = Math.round(280*resolution);
       const ctx = ribbon.getContext("2d");
       if (!ctx) return;
       const veil = ctx.createLinearGradient(0,0,0,240);
@@ -156,10 +144,10 @@ const SeasonalAtmosphere = (() => {
         const scale=.84+.22*Math.sin(t*10+2*i)+.09*Math.sin(x*.25)+.03*Math.sin(x*2.39);
         const lean=(i===0?-.19:.13)+.08*Math.sin(t*3.4);
         ctx.globalAlpha=Math.sin(Math.PI*t)**2*(.47+.18*Math.sin(x*.13)+.12*Math.cos(x*.055)+.08*Math.sin(x*1.449));
-        ctx.setTransform(1,0,lean,scale,x-lean*182,crest-182*scale);
+        ctx.setTransform(resolution,0,lean*resolution,scale*resolution,(x-lean*182)*resolution,(crest-182*scale)*resolution);
         ctx.fillRect(0,0,1.45,240);
       }
-      ctx.resetTransform();
+      ctx.setTransform(resolution,0,0,resolution,0,0);
       ctx.globalAlpha=1;
       // Flecks stay local to each shaft, brightening and fading with the light.
       for(let j=0;j<31;j++) {
@@ -199,7 +187,7 @@ const SeasonalAtmosphere = (() => {
 
   /* --- 1. Sarmaşıklar, çam dalları ve sıcak ışıklar --- */
   function mountSidebarGarland() {
-    const sidebar = document.querySelector(".sidebar");
+    const sidebar = document.querySelector(".sidebar, .site-nav");
     if (!sidebar || document.getElementById("seasonalGarland")) return;
 
     const wrap = document.createElement("div");
@@ -208,152 +196,11 @@ const SeasonalAtmosphere = (() => {
     wrap.setAttribute("aria-hidden", "true");
     sidebar.appendChild(wrap);
 
-    const BAUBLE_PALETTES = {
-      orbRuby: ["#FB7185", "#BE123C", "#7F1028", "#3F0714"],
-      orbGold: ["#FEF3C7", "#D9A441", "#8C5E1A", "#4A300B"],
-      orbAurora: ["#EDE9FE", "#9A8FE3", "#5B4FA8", "#2D255E"],
-    };
-
-    function drawBauble(ctx, cx, cy, r, paletteKey) {
-      const stops = BAUBLE_PALETTES[paletteKey] || BAUBLE_PALETTES.orbGold;
-      ctx.save();
-
-      // Gölge
-      ctx.fillStyle = "rgba(5,8,16,0.38)";
-      ctx.beginPath();
-      ctx.ellipse(cx + 0.8, cy + 1.4, r * 0.96, r * 0.92, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Altın ip
-      ctx.strokeStyle = "rgba(212,175,55,0.75)";
-      ctx.lineWidth = 0.7;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - r - 4.2);
-      ctx.lineTo(cx, cy - r - 0.8);
-      ctx.stroke();
-
-      // Metal kapak
-      const capGrad = ctx.createLinearGradient(cx - 1.7, 0, cx + 1.7, 0);
-      capGrad.addColorStop(0, "#8C5E1A");
-      capGrad.addColorStop(0.5, "#FDE68A");
-      capGrad.addColorStop(1, "#784E14");
-      ctx.fillStyle = capGrad;
-      ctx.fillRect(cx - 1.7, cy - r - 1.5, 3.4, 2.4);
-
-      // Cam küre
-      const grad = ctx.createRadialGradient(
-        cx - r * 0.32, cy - r * 0.44, r * 0.08,
-        cx, cy, r * 1.1
-      );
-      grad.addColorStop(0, stops[0]);
-      grad.addColorStop(0.34, stops[1]);
-      grad.addColorStop(0.76, stops[2]);
-      grad.addColorStop(1, stops[3]);
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Parlaklık yansıması
-      ctx.fillStyle = "rgba(255,255,255,0.78)";
-      ctx.beginPath();
-      ctx.ellipse(cx - r * 0.34, cy - r * 0.34, r * 0.28, r * 0.17, (-32 * Math.PI) / 180, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = "rgba(255,255,255,0.85)";
-      ctx.beginPath();
-      ctx.arc(cx - r * 0.14, cy - r * 0.52, r * 0.08, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.restore();
-    }
-
-    function drawVelvetBow(ctx, cx, cy, tiltDeg, scale = 1) {
-      ctx.save();
-      ctx.translate(cx, cy);
-      if (scale !== 1) ctx.scale(scale, scale);
-      ctx.rotate((tiltDeg * Math.PI) / 180);
-
-      // Gölge
-      ctx.fillStyle = "rgba(8,10,18,0.34)";
-      ctx.beginPath();
-      ctx.ellipse(0, 2.5, 12, 6.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      const tailGrad = ctx.createLinearGradient(0, 1, 0, 17);
-      tailGrad.addColorStop(0, "#AE7225");
-      tailGrad.addColorStop(0.55, "#F2CE79");
-      tailGrad.addColorStop(1, "#784512");
-      ctx.fillStyle = tailGrad;
-
-      ctx.beginPath();
-      ctx.moveTo(-2.2, 1.2);
-      ctx.bezierCurveTo(-4.2, 7.5, -7.8, 12.2, -9.4, 16.4);
-      ctx.lineTo(-5.2, 14.4);
-      ctx.lineTo(-2.4, 17);
-      ctx.bezierCurveTo(-1.4, 12.2, -0.5, 7, 0.2, 1.8);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.moveTo(2.2, 1.2);
-      ctx.bezierCurveTo(4.8, 7.2, 8.2, 11.4, 10.6, 15.2);
-      ctx.lineTo(6.4, 13.8);
-      ctx.lineTo(4.2, 16.4);
-      ctx.bezierCurveTo(2.6, 11.8, 1.2, 6.8, -0.2, 1.8);
-      ctx.closePath();
-      ctx.fill();
-
-      const bowGrad = ctx.createLinearGradient(-15, -7, 15, 6);
-      bowGrad.addColorStop(0, "#FFE9A4");
-      bowGrad.addColorStop(0.5, "#D6A249");
-      bowGrad.addColorStop(1, "#865118");
-      ctx.fillStyle = bowGrad;
-
-      ctx.beginPath();
-      ctx.moveTo(-1.5, 0);
-      ctx.bezierCurveTo(-7.5, -7.2, -15.4, -5.8, -14.8, 0.4);
-      ctx.bezierCurveTo(-14.2, 5.4, -7, 5, -1.5, 1.2);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.moveTo(1.5, 0);
-      ctx.bezierCurveTo(7.5, -7.2, 15.4, -5.8, 14.8, 0.4);
-      ctx.bezierCurveTo(14.2, 5.4, 7, 5, 1.5, 1.2);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = "rgba(84,41,4,0.42)";
-      ctx.beginPath();
-      ctx.moveTo(-2.2, 0.4);
-      ctx.bezierCurveTo(-6.5, -2.2, -10.8, -1.6, -11.4, 0.8);
-      ctx.bezierCurveTo(-9.2, 1.6, -5.5, 1.8, -2.2, 0.8);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.moveTo(2.2, 0.4);
-      ctx.bezierCurveTo(6.5, -2.2, 10.8, -1.6, 11.4, 0.8);
-      ctx.bezierCurveTo(9.2, 1.6, 5.5, 1.8, 2.2, 0.8);
-      ctx.closePath();
-      ctx.fill();
-
-      const knotGrad = ctx.createLinearGradient(-3, -3, 3, 3);
-      knotGrad.addColorStop(0, "#FFF2BD");
-      knotGrad.addColorStop(1, "#A1651E");
-      ctx.fillStyle = knotGrad;
-      ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(-3.1, -2.8, 6.2, 5.6, 2.2) : ctx.rect(-3.1, -2.8, 6.2, 5.6);
-      ctx.fill();
-
-      ctx.fillStyle = "rgba(255,246,198,0.34)";
-      ctx.beginPath();
-      ctx.ellipse(-0.8, -1, 1.6, 0.9, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.restore();
-    }
+    // The pendants hang from the viewport edge, independently of the foliage.
+    const pendants = document.createElement("div");
+    pendants.id = "winterPendants";
+    pendants.setAttribute("aria-hidden","true");
+    if (!sidebar.matches(".site-nav")) document.body.append(pendants);
 
     function drawStaticLed(ctx, lx, ly, haloR, coreR, isCool) {
       const grad = ctx.createRadialGradient(lx, ly, 0, lx, ly, haloR);
@@ -383,7 +230,7 @@ const SeasonalAtmosphere = (() => {
     function renderGarland() {
       const w=wrap.clientWidth, h=wrap.clientHeight;
       if(!w || !h) return;
-      const dpr=Math.min(2,window.devicePixelRatio || 1);
+      const dpr=Math.min(_isPerfLite()?1:1.5,window.devicePixelRatio || 1);
       const layers=Array.from({length:3},(_,i)=>{
         const c=document.createElement("canvas");
         if(i) c.className="starlight";
@@ -394,6 +241,10 @@ const SeasonalAtmosphere = (() => {
       });
       if(layers.some(g=>!g)) return;
       const [ctx]=layers;
+      const frost=document.documentElement.dataset.theme!=="dark";
+      const needles=frost?["#ffffff","#dbedf8"]:["#398568","#195545"];
+      const stems=frost?["#9cbdd4","#edf8ff","#ffe1ab"]:["#163d31","#436449","#d0a767"];
+      const cones=frost?["#bad6e9","#fff","#d9eefa"]:["#b51939","#ff4250","#8e1325"];
       let seed=3707;
       const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
       const curve=t=>29+3.1*Math.sin(16*t-.55)+2.7*Math.sin(29*t+.4)+1.5*Math.cos(7*t);
@@ -401,24 +252,11 @@ const SeasonalAtmosphere = (() => {
       const line=(x,y,x2,y2,width,color)=>{
         ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke();
       };
-      function leaf(x,y,angle,len,gold) {
-        ctx.save();ctx.translate(x,y);ctx.rotate(angle);
-        const half=.19*len;
-        const paint=ctx.createLinearGradient(0,-half,0,half);
-        paint.addColorStop(0,gold?"#f9dc89":"#68a782");
-        paint.addColorStop(.5,gold?"#b38743":"#247059");
-        paint.addColorStop(1,gold?"#71552c":"#0b3c32");
-        ctx.fillStyle=paint;ctx.beginPath();ctx.moveTo(0,0);
-        ctx.bezierCurveTo(len*.32,-half*1.5,len*.7,-half,len,0);
-        ctx.bezierCurveTo(len*.64,half*1.45,len*.23,half,0,0);
-        ctx.fill();line(0,0,len*.84,0,.55,gold?"#fff3b3":"#b3cca786");
-        ctx.restore();
-      }
       function sprig(x,y,theta,len) {
         ctx.save();ctx.translate(x,y);ctx.rotate(theta);
-        line(0,0,len,0,.9,"#4e6641");
+        line(0,0,len,0,.9,stems[0]);
         for(const side of [-1,1]){
-          ctx.strokeStyle=rnd()>.4?"#368161":"#195545";
+          ctx.strokeStyle=needles[rnd()>.4?0:1];
           ctx.lineWidth=.78;ctx.beginPath();
           for(let j=0;j<13;j++){
             const u=j/14, l=(.22+rnd()*.26)*len;
@@ -428,55 +266,73 @@ const SeasonalAtmosphere = (() => {
         }
         ctx.restore();
       }
+      // Leave space at each edge for a tapered tip curling back into the foliage.
+      const inset = Math.min(28, w * .063);
+      for (const side of [1,-1]) {
+        const start = side===1 ? inset : w-inset;
+        const y0 = curve(start/w), radius = Math.min(12,inset*.53);
+        const point = a => [start-side*radius*Math.sin(a), y0-8*(1-Math.cos(a))];
+        let prev = point(0);
+        for (let i=1;i<=24;i++) {
+          const u=i/24, a=u*(side===1?3.7:3.98);
+          const tip=point(a);
+          line(...prev,...tip,2.5-1.9*u,stems[0]);
+          if(i%2===0) {
+            const along=Math.atan2(tip[1]-prev[1],tip[0]-prev[0]);
+            sprig(...tip,along+(i%4 ? .48 : -.42), (1-u)*5+3);
+          }
+          prev=tip;
+        }
+        drawStaticLed(ctx,start-side*radius,y0-8,4,.94,false);
+      }
       // Asymmetric swags with two fine winding stems and open spaces.
       for(let k=0;k<3;k++){
         ctx.beginPath();
-        for(let x=0;x<=w+3;x+=3) {
-          const y=curve(x/w)+Math.sin(.024*x+k*2.4)*(k===2?5:3);
-          if(x) ctx.lineTo(x,y);else ctx.moveTo(x,y);
+        for(let x=inset;x<=w-inset;x+=2) {
+          const taper=Math.min(1,(Math.min(x,w-x)-inset)/24);
+          const y=curve(x/w)+taper*Math.sin(.024*x+k*2.4)*(k===2?5:3);
+          if(x>inset) ctx.lineTo(x,y);else ctx.moveTo(x,y);
         }
-        ctx.lineWidth=[2.8,1.2,.68][k];ctx.strokeStyle=["#163d31","#416044","#d0a767"][k];ctx.stroke();
+        ctx.lineTo(w-inset,curve(1-inset/w));
+        ctx.lineWidth=[2.8,1.2,.68][k];ctx.strokeStyle=stems[k];ctx.stroke();
       }
-      for(let x=-8;x<w+15;){
-        const t=x/w, d=density(t), y=curve(t), dir=Math.sin(23*t+.7)>0?0:Math.PI;
+      for(let x=inset;x<w-inset;){
+        const t=x/w, d=density(t), y=curve(t), dir=x<inset+26 ? 0 : x>w-inset-26 ? Math.PI : Math.sin(23*t+.7)>0?0:Math.PI;
         const angle=dir+(rnd()-.5)*1.05;
         if(rnd()<d+.17) sprig(x,y,angle,8+d*10+rnd()*5);
         if(rnd()<.8) {
           const a=dir+(rnd()>.48?1:-1)*(.34+rnd()*.65);
-          leaf(x,y,a,6+d*8+rnd()*5,rnd()<.12);
-          if(d>.6) leaf(x+1,y,dir-.56,7+rnd()*7,false);
+          sprig(x,y,a,6+d*7+rnd()*4);
         }
-        if(rnd()<.115*d+.03) {
+        if(rnd()<.095*d+.028) {
           for(let j=0;j<3;j++) {
             const bx=x+Math.cos(2.1*j)*2.6, by=y+Math.sin(2.1*j)*2.5;
-            ctx.fillStyle=["#911736","#cd3246","#b01432"][j];
+            ctx.fillStyle=cones[j];
             ctx.beginPath();ctx.arc(bx,by,2.4,0,2*Math.PI);ctx.fill();
-            ctx.fillStyle="#ffad92";ctx.fillRect(bx-1,by-1,.98,.98);
+            ctx.fillStyle="#fff4db";ctx.fillRect(bx-1,by-1,.98,.98);
           }
         }
-        x+=(3+rnd()*5)/(.52+d);
+        x+=(2.8+rnd()*4.3)/(.63+d);
       }
       function star(x,y,r) {
         ctx.beginPath();
-        for(let i=0;i<10;i++){
-          const a=i*Math.PI/5-1.57,l=i%2?r*.45:r;
+        for(let i=0;i<16;i++){
+          const a=i*Math.PI/8-1.57,l=i%2?r*.45:r;
           ctx.lineTo(x+l*Math.cos(a),y+l*Math.sin(a));
         }
         ctx.closePath();ctx.fillStyle="#ffe9a0";ctx.fill();ctx.strokeStyle="#ab793c";ctx.lineWidth=.65;ctx.stroke();
         drawStaticLed(ctx,x,y,r*1.7,1,false);
       }
       const mobile=w<=768;
-      const ornaments=mobile?[.05,.32,.68,.95]:[.027,.064,.21,.316,.456,.59,.674,.815,.94,.976];
-      ornaments.forEach((t,i)=>{
-        const x=w*t,y=curve(t),r=3.5+rnd()*3.8;
-        const end=Math.min(53,y+6+rnd()*9);
+      const stars=mobile?[.12,.68]:[.064,.21,.456,.674,.94];
+      stars.forEach((t,i)=>{
+        const x=w*t,y=curve(t);
+        const end=Math.min(47,y+3+rnd()*5);
         line(x,y,x,end,.7,"#f9cf7e");
-        if(i%3===2)star(x,end,5.3);
-        else drawBauble(ctx,x,end,r,["orbRuby","orbGold","orbAurora","orbRuby"][i%4]);
+        star(x,end,4.6);
+        drawStaticLed(layers[1+i%2],x,end,13,1.3,false);
       });
-      drawVelvetBow(ctx,w*.939,curve(.939)-1,9,.91);
-      if(!mobile) drawVelvetBow(ctx,w*.062,curve(.062)-2,-14,.78);
-      for(let x=5;x<w;x+=9+27*rnd()){
+      for(let x=inset;x<w-inset;x+=9+19*rnd()){
         const y=curve(x/w)+6*Math.sin(.024*x+4.8),size=3+4*rnd();
         drawStaticLed(ctx,x,y,size*.7,.95,false);
         drawStaticLed(layers[rnd()>.52?1:2],x,y,size*1.65,1.18,false);
@@ -485,8 +341,11 @@ const SeasonalAtmosphere = (() => {
         }
       }
       wrap.replaceChildren(...layers.map(g=>g.canvas));
+      wrap.dataset.foliage = frost ? "frost" : "pine";
     }
 
+    const paletteObserver = new MutationObserver(renderGarland);
+    paletteObserver.observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
     renderGarland();
     let timer = null;
     const onResize = () => {
@@ -499,11 +358,51 @@ const SeasonalAtmosphere = (() => {
       clearTimeout(timer);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("aurora:perfchange", renderGarland);
+      paletteObserver.disconnect();
+      pendants.remove();
       wrap.remove();
     };
   }
 
   /* --- 2. Kartların Üstüne Kimliğe Bağlı Sabit Doğal Kar Birikintileri --- */
+  // Ornament and card share a containing block so scrolling a panel cannot clip the artwork.
+  const ornaments = new Map();
+  let ornamentObserver;
+  function positionOrnaments() {
+    const positions = [];
+    for (const [card, art] of ornaments) {
+      if (!card.isConnected || card.parentElement !== art.parentElement) {
+        ornamentObserver?.unobserve(card);
+        art.remove();
+        ornaments.delete(card);
+        continue;
+      }
+      const width = card.offsetWidth;
+      positions.push([art, width > 155, card.offsetLeft + width * .78, card.offsetTop]);
+    }
+    for (const [art, visible, x, y] of positions) {
+      art.hidden = !visible;
+      if (visible) art.style.transform = "translate(" + Math.round(x) + "px," + Math.round(y) + "px) translate(-50%,-100%)";
+    }
+  }
+  function mountOrnament(card, kind) {
+    if (ornaments.has(card)) return;
+    const host = card.parentElement;
+    const art = document.createElement("span");
+    art.className = "winter-perch";
+    art.dataset.ornament = kind;
+    art.setAttribute("aria-hidden", "true");
+    art.hidden = true;
+    host.classList.add("winter-shelf");
+    host.append(art);
+    ornaments.set(card, art);
+    ornamentObserver ||= new ResizeObserver(positionOrnaments);
+    ornamentObserver.observe(host);
+    for (const child of host.children) {
+      if (!child.classList.contains("winter-perch")) ornamentObserver.observe(child);
+    }
+  }
+
   function decorateCardsWithSnow(root = document) {
     if (!_isActive || !root || !root.querySelectorAll) return;
     const targets = root.querySelectorAll(CARD_SELECTORS);
@@ -516,6 +415,9 @@ const SeasonalAtmosphere = (() => {
       cap.setAttribute("aria-hidden", "true");
       cap.appendChild(_getSnowCapTemplate(variantIdx).content.cloneNode(true));
       card.prepend(cap);
+      if (card.matches(".calendar-board, .day-detail-panel, .summary-card")) {
+        mountOrnament(card, card.matches(".day-detail-panel") || card.previousElementSibling?.matches(".summary-card") ? "gifts" : "fox");
+      }
     });
   }
 
@@ -556,6 +458,10 @@ const SeasonalAtmosphere = (() => {
 
   function removeCardSnowCaps() {
     disconnectCardObservers();
+    ornamentObserver?.disconnect();
+    ornaments.clear();
+    document.querySelectorAll(".winter-perch").forEach(el => el.remove());
+    document.querySelectorAll(".winter-shelf").forEach(el => el.classList.remove("winter-shelf"));
     document.querySelectorAll(".seasonal-snow-cap").forEach((el) => el.remove());
   }
 
@@ -569,17 +475,6 @@ const SeasonalAtmosphere = (() => {
   }
 
   function _buildSprites(rgb) {
-    const soft = _makeSprite(24, (g, mid) => {
-      const grad = g.createRadialGradient(mid, mid, 0, mid, mid, mid);
-      grad.addColorStop(0, `rgba(${rgb}, 0.95)`);
-      grad.addColorStop(0.45, `rgba(${rgb}, 0.42)`);
-      grad.addColorStop(1, `rgba(${rgb}, 0)`);
-      g.fillStyle = grad;
-      g.beginPath();
-      g.arc(mid, mid, mid, 0, Math.PI * 2);
-      g.fill();
-    });
-
     const crystal = _makeSprite(28, (g, mid) => {
       g.translate(mid, mid);
       g.strokeStyle = `rgba(${rgb}, 0.92)`;
@@ -604,21 +499,20 @@ const SeasonalAtmosphere = (() => {
       g.fill();
     });
 
-    return { soft, crystal };
+    return { crystal };
   }
 
-  // Reuse the original soft snow and six-point crystals as tiny cached textures.
+  // Reuse the six-point crystals as tiny cached textures.
   function mountSnowLayers() {
     if (document.getElementById("seasonalStarfield")) return;
     const stars = document.createElement("div");
     stars.id = "seasonalStarfield";
     stars.setAttribute("aria-hidden", "true");
-    const count = Math.min(_isPerfLite() ? 24 : 34, Math.max(12, Math.round(innerWidth/42)));
+    const count = Math.min(_isPerfLite() ? 29 : 44, Math.max(16, Math.round(innerWidth/32)));
     for (let i=0; i<count; i++) {
       const flake = document.createElement("canvas");
-      const crystal = i%5 === 0;
-      const size = crystal ? 12+Math.random()*4 : 4+Math.random()*6;
-      const duration = 73 + Math.random()*72;
+      const size = 8 + Math.random()*11;
+      const duration = 57 + Math.random()*54;
       flake.width = flake.height = 28;
       flake.style.cssText = `width:${size}px;height:${size}px;left:${(i+Math.random())*100/count}%;opacity:${.36+Math.random()*.37};--fall:${duration}s;--offset:-${duration*((i*.618+.13)%1)}s;--wind:${Math.random()*42-21}px;--rest:${(i*.618+.13)%1*100}%`;
       stars.appendChild(flake);
@@ -629,7 +523,7 @@ const SeasonalAtmosphere = (() => {
       Array.from(stars.children).forEach((flake,i)=>{
         const ctx = flake.getContext("2d");
         ctx.clearRect(0,0,28,28);
-        ctx.drawImage(i%5 === 0 ? sprites.crystal : sprites.soft,0,0,28,28);
+        ctx.drawImage(sprites.crystal,0,0,28,28);
       });
     }
     tint();
@@ -653,108 +547,6 @@ const SeasonalAtmosphere = (() => {
     removeCardSnowCaps();
   }
 
-  /* --- 4. Maskot SVG'leri --- */
-  function getSnowmanSvg() {
-    return `
-      <svg class="snowglobe-svg" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-        <defs>
-          <radialGradient id="sgSky" cx="42%" cy="28%" r="72%">
-            <stop offset="0%" style="stop-color:var(--globe-top)" />
-            <stop offset="55%" style="stop-color:var(--globe-mid)" />
-            <stop offset="100%" style="stop-color:var(--globe-edge)" />
-          </radialGradient>
-          <linearGradient id="sgAurora" x1="12" y1="10" x2="60" y2="28" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#2DD4BF" stop-opacity="0.6" />
-            <stop offset="50%" stop-color="#8E84D8" stop-opacity="0.48" />
-            <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.54" />
-          </linearGradient>
-          <linearGradient id="sgBase" x1="18" y1="56" x2="54" y2="68" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#3B4058" />
-            <stop offset="50%" stop-color="#232638" />
-            <stop offset="100%" stop-color="#171926" />
-          </linearGradient>
-          <radialGradient id="sgGlass" cx="30%" cy="22%" r="70%">
-            <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34" />
-            <stop offset="38%" stop-color="#BAE6FD" stop-opacity="0.06" />
-            <stop offset="100%" stop-color="#0EA5E9" stop-opacity="0.16" />
-          </radialGradient>
-          <clipPath id="sgClip">
-            <circle cx="36" cy="33" r="26.5" />
-          </clipPath>
-        </defs>
-
-        <g clip-path="url(#sgClip)">
-          <circle cx="36" cy="33" r="27" fill="url(#sgSky)" fill-opacity=".83" />
-          <path d="M8 20 Q24 10 38 18 T65 14 L65 26 Q42 30 28 22 T8 28 Z" fill="url(#sgAurora)" />
-          <ellipse cx="36" cy="57" rx="30" ry="12" fill="#E6F2FC" />
-          <ellipse cx="36" cy="59" rx="28" ry="10" fill="#FFFFFF" />
-
-          <path d="M25 41 L17 36 M19 37.5 L16 33.5" stroke="#8B5E3C" stroke-width="1.8" stroke-linecap="round" />
-          <g class="snowman-arm-right">
-            <path d="M47 41 L55 34.5 M52.5 36.5 L55.5 31.5" stroke="#8B5E3C" stroke-width="1.8" stroke-linecap="round" />
-          </g>
-          <circle cx="36" cy="45.5" r="10.5" fill="#F8FBFF" stroke="#CBD5E1" stroke-width="1" />
-          <circle cx="36" cy="43" r="1.25" fill="#334155" />
-          <circle cx="36" cy="47.5" r="1.25" fill="#334155" />
-          <path d="M28.5 36.2 Q36 39.2 43.5 36.2" stroke="#E11D48" stroke-width="3.4" stroke-linecap="round" />
-          <path d="M39.5 37 L41.5 45" stroke="#FB7185" stroke-width="2.7" stroke-linecap="round" />
-          <circle cx="36" cy="29.5" r="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1" />
-          <circle cx="32" cy="31.5" r="1.4" fill="#FDA4AF" opacity="0.7" />
-          <circle cx="40" cy="31.5" r="1.4" fill="#FDA4AF" opacity="0.7" />
-          <circle cx="33.4" cy="28.3" r="1.15" fill="#1E293B" />
-          <circle cx="38.6" cy="28.3" r="1.15" fill="#1E293B" />
-          <path d="M33.4 33 Q36 35 38.6 33" stroke="#334155" stroke-width="1.1" stroke-linecap="round" fill="none" />
-          <path d="M36 30 L42 31.1 L36 31.9 Z" fill="#F97316" />
-          <g class="snowman-hat">
-            <rect x="27.5" y="21.2" width="17" height="2.4" rx="1.2" fill="#1E293B" />
-            <rect x="30.5" y="14.6" width="11" height="7.4" rx="2" fill="#1E293B" />
-            <rect x="30.5" y="19.3" width="11" height="1.8" fill="#8E84D8" />
-            <circle cx="39.8" cy="19.6" r="1.4" fill="#EF4444" />
-          </g>
-
-          <circle class="globe-flake gf-1" cx="20" cy="18" r="1.2" fill="#FFFFFF" />
-          <circle class="globe-flake gf-2" cx="48" cy="16" r="1.4" fill="#E0F2FE" />
-          <circle class="globe-flake gf-3" cx="27" cy="14" r="1" fill="#FFFFFF" />
-          <circle class="globe-flake gf-4" cx="53" cy="24" r="1.1" fill="#E0F2FE" />
-          <circle class="globe-flake gf-5" cx="16" cy="28" r="1.3" fill="#FFFFFF" />
-          <circle class="globe-flake gf-6" cx="42" cy="12" r="1" fill="#FFFFFF" />
-        </g>
-
-        <circle cx="36" cy="33" r="26.5" fill="url(#sgGlass)" stroke="var(--globe-edge)" stroke-width="1.4" />
-        <path d="M18 22 A21 21 0 0 1 32 10.5" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" opacity="0.52" />
-        <path d="M21 56.5 Q36 59.5 51 56.5 L54 64.5 Q36 68 18 64.5 Z" fill="url(#sgBase)" stroke="rgba(179,170,238,0.42)" stroke-width="1" />
-        <path d="M23.5 58.6 Q36 61 48.5 58.6" stroke="#FDE68A" stroke-width="1.1" stroke-linecap="round" opacity="0.65" />
-      </svg>
-    `;
-  }
-
-  function getAuroraStarSvg() {
-    return `
-      <svg class="aurora-star-svg" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-        <defs>
-          <linearGradient id="auroraStarGrad" x1="12" y1="8" x2="54" y2="56" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#38BDF8" />
-            <stop offset="50%" stop-color="#8E84D8" />
-            <stop offset="100%" stop-color="#C084FC" />
-          </linearGradient>
-        </defs>
-        <g class="aurora-star-ring">
-          <circle cx="32" cy="32" r="24" stroke="url(#auroraStarGrad)" stroke-width="1.3" stroke-dasharray="4 7" opacity="0.55" />
-          <circle cx="53" cy="20" r="2.2" fill="#67E8F9" />
-          <circle cx="12" cy="44" r="1.8" fill="#C084FC" />
-        </g>
-        <g class="aurora-star-core">
-          <path
-            d="M32 10 L36.8 26.2 L53 31 L36.8 35.8 L32 52 L27.2 35.8 L11 31 L27.2 26.2 Z"
-            fill="url(#auroraStarGrad)"
-          />
-          <circle cx="32" cy="31" r="4.2" fill="#FFFFFF" opacity="0.88" />
-        </g>
-      </svg>
-    `;
-  }
-
-  /* --- 5. Etkileşimli Maskot & Aurora AI Sohbet Penceresi --- */
   function applySeasonState(active) {
     mountAuroraGlow();
     _isActive = Boolean(active);
@@ -768,11 +560,19 @@ const SeasonalAtmosphere = (() => {
       document.body.classList.remove("season-newyear");
       unmountSeasonVisuals();
     }
-    if (typeof AuroraChatWidget !== 'undefined') AuroraChatWidget.mount(_isActive);
 
   }
 
   function init() {
+    if (document.querySelector(".site-nav")) {
+      const syncGarland = () => {
+        if (isNewYearSeason()) mountSidebarGarland();
+        else if (_garlandCleanup) { _garlandCleanup(); _garlandCleanup = null; }
+      };
+      syncGarland();
+      document.addEventListener("visibilitychange", syncGarland);
+      return;
+    }
     applySeasonState(isNewYearSeason());
     let visited = new WeakSet();
     window.addEventListener("aurora:viewchange", () => {
@@ -792,7 +592,7 @@ const SeasonalAtmosphere = (() => {
     setInterval(sync, 60000);
   }
 
-  return { init, isNewYearSeason, decorateCardsWithSnow, getSnowmanSvg, getAuroraStarSvg, get ChatWidget() { return window.AuroraChatWidget; } };
+  return { init, isNewYearSeason, decorateCardsWithSnow };
 })();
 
 document.addEventListener("DOMContentLoaded", () => {

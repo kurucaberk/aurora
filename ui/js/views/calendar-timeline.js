@@ -373,8 +373,9 @@ Object.assign(CalendarView, {
 
   _scheduleSignature(data) {
     if (!data) return "";
-    const bSig = (data.blocks || []).map((b) => `${b.id}:${b.time}:${b.durationMin}:${b.priority}:${b.completed ? 1 : 0}:${b.conflict ? 1 : 0}:${b.duplicate ? 1 : 0}`).join(",");
-    return `${data.date}|${bSig}|${(data.conflicts || []).length}|${(data.duplicates || []).length}|${data.dayInsight || ""}`;
+    // The ambient summary has its own transition and doesn't affect the grid.
+    return JSON.stringify([data.date, data.blocks, data.allDayItems, data.freeSlots,
+      data.conflicts, data.duplicates, data.examBusy, data.shiftBusy, data.leaveBusy]);
   },
 
   async refreshSmartSchedule(forceRedraw = false) {
@@ -392,7 +393,10 @@ Object.assign(CalendarView, {
       const prevSig = this._scheduleSignature(this._lastScheduleData);
       const nextSig = this._scheduleSignature(data);
       this._lastScheduleData = data;
-      if (!forceRedraw && prevSig === nextSig) return;
+      if (!forceRedraw && prevSig === nextSig) {
+        if (typeof AmbientAiManager !== "undefined") AmbientAiManager.renderCalendarBar();
+        return;
+      }
       this.renderConflictBanner(data);
       if (this.viewMode === "timeline") {
         this.renderTimeline(data);
@@ -779,6 +783,7 @@ Object.assign(CalendarView, {
       ? `<div class="cal-tl-allday-strip"><span class="cal-tl-allday-lbl">Gün Notu</span><div class="cal-tl-allday-chips">${topChips.join("")}</div>${quickStripActionHtml}</div>`
       : "";
 
+    const keepExpanded = sameDate && !!pane.querySelector(".day-overview.expanded");
     pane.innerHTML = `
       <div class="cal-tl-header">
         <strong class="cal-tl-date-title">${escapeHtml(DateUtils.formatLongTurkish(this.selectedDate))}</strong>
@@ -788,6 +793,10 @@ Object.assign(CalendarView, {
         </div>
       </div>
       ${allDayHtml}
+      <div class="day-overview">
+        <div class="day-rail" aria-label="Günün saatleri" role="group"></div>
+        <button type="button" class="day-expand" aria-expanded="false" aria-controls="calTlScroll">Saatleri göster</button>
+      </div>
       <div class="cal-tl-scroll${isPastDay ? " is-past-day" : ""}" id="calTlScroll">
         <div class="cal-tl-canvas" id="calTlCanvas">
           <div class="cal-tl-hours">
@@ -886,7 +895,14 @@ Object.assign(CalendarView, {
         hit.innerHTML = `<span class="cal-tl-hour-ghost">${AURORA_ICONS.plus}<span>${hStr}</span></span>`;
         hit.title = `${hStr} için seç (çoklu saat için sürükle veya Shift+Tıkla)`;
 
+        hit.setAttribute("aria-label", hStr + " için plan ekle");
+        hit.addEventListener("click", e => {
+          if (e.detail && !hit.touchInput) return;
+          if (this._isHourSelectable(h)) this.applyTimelineSelection(h,h,{focusTitle:true,silent:false});
+        });
         hit.addEventListener("pointerdown", (e) => {
+          hit.touchInput = e.pointerType === "touch";
+          if (hit.touchInput) return;
           if (e.button !== 0) return;
           if (!this._isHourSelectable(h)) {
             hit.disabled = true;
@@ -946,20 +962,19 @@ Object.assign(CalendarView, {
 
     // Place overlapping timed blocks into parallel side-by-side columns
     const activeSorted = [...blocks].sort((a, b) => a.startMin - b.startMin);
-    const cols = [];
-    const placements = activeSorted.map((b) => {
-      let colIdx = cols.findIndex((endMin) => endMin <= b.startMin);
-      if (colIdx === -1) {
-        colIdx = cols.length;
-        cols.push(b.endMin);
-      } else {
-        cols[colIdx] = b.endMin;
-      }
-      return { block: b, colIdx };
-    });
-    const colCount = Math.max(1, cols.length);
-
-    placements.forEach(({ block, colIdx }) => {
+    // Only simultaneous events need to share width. Account for the minimum label height.
+    const placements = [];
+    let group;
+    for (const block of activeSorted) {
+      if (!group || block.startMin >= group.end) group = { ends: [], end: 0 };
+      let colIdx = group.ends.findIndex(end => end <= block.startMin);
+      if (colIdx < 0) colIdx = group.ends.length;
+      group.ends[colIdx] = Math.max(block.endMin, block.startMin + 38 * 60 / ROW_H);
+      group.end = Math.max(group.end, group.ends[colIdx]);
+      placements.push({ block, colIdx, group });
+    }
+    placements.forEach(({ block, colIdx, group }) => {
+      const colCount = group.ends.length;
       const clampedStart = Math.max(START_HOUR * 60, block.startMin);
       const clampedEnd = Math.min(END_HOUR * 60, Math.max(clampedStart + 30, block.endMin));
       const topPx = ((clampedStart - START_HOUR * 60) / 60) * ROW_H + 2;
@@ -995,7 +1010,21 @@ Object.assign(CalendarView, {
       `;
       if (!isPastDay) {
         el.title = "Saati değiştirmek için yukarı/aşağı sürükle • Düzenlemek için tıkla";
+        el.tabIndex = 0;
+        el.setAttribute("role","button");
+        el.setAttribute("aria-label", block.time + " " + block.title + " · Düzenle");
+        el.addEventListener("keydown", e => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            this.loadForEdit(block.id);
+          }
+        });
+        el.addEventListener("click", e => {
+          if (el.touchInput || !e.detail) this.loadForEdit(block.id);
+        });
         el.addEventListener("pointerdown", (e) => {
+          el.touchInput = e.pointerType === "touch";
+          if (el.touchInput) return;
           if (e.button !== 0) return;
           e.stopPropagation();
           e.preventDefault();
@@ -1117,6 +1146,66 @@ Object.assign(CalendarView, {
     }
 
     const scrollEl = $("calTlScroll");
+    const overview = pane.querySelector(".day-overview");
+    if (overview && scrollEl) {
+      const rail = overview.querySelector(".day-rail");
+      const expand = overview.querySelector(".day-expand");
+      const mobile = matchMedia("(max-width: 768px)");
+      const toggle = open => {
+        overview.classList.toggle("expanded", open);
+        expand.setAttribute("aria-expanded", String(open));
+        expand.textContent = open ? "Saatleri gizle" : "Saatleri göster";
+      };
+      toggle(keepExpanded);
+      expand.onclick = () => toggle(!overview.classList.contains("expanded"));
+      const groups = new Map();
+      for (const b of activeSorted) {
+        const key = b.startMin;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(b);
+      }
+      for (const [minute, records] of groups) {
+        const marker = document.createElement("button");
+        marker.type = "button";
+        marker.className = "day-pin";
+        marker.style.left = Math.max(2,Math.min(98,100 * (minute - START_HOUR*60)/((END_HOUR-START_HOUR)*60))) + "%";
+        const clock = document.createElement("time");
+        clock.textContent = records[0].time;
+        const lines = document.createElement("span");
+        for (const entry of records) {
+          const line = document.createElement("span");
+          line.textContent = entry.title + (entry.conflict ? " · Çakışma" : "");
+          lines.append(line);
+        }
+        marker.append(clock, lines);
+        marker.title = records[0].time + " · " + records.map(b => b.title).join(", ");
+        marker.setAttribute("aria-label", marker.title + " · Saati göster");
+        marker.onclick = () => {
+          toggle(true);
+          if (mobile.matches) {
+            pane.querySelectorAll(".cal-tl-hour-row")[Math.floor(minute / 60) - START_HOUR]?.scrollIntoView({block:"center"});
+          } else scrollEl.scrollTop = Math.max(0, (minute/60 - START_HOUR)*ROW_H - 38);
+        };
+        rail.appendChild(marker);
+      }
+      const scale=document.createElement("div");
+      scale.className="day-scale";
+      scale.setAttribute("aria-hidden","true");
+      for(let hour=0;hour<=24;hour+=3){
+        const tick=document.createElement("span");
+        tick.textContent=String(hour).padStart(2,"0");
+        tick.style.left=hour/24*100+"%";
+        scale.append(tick);
+      }
+      rail.after(scale);
+      rail.classList.toggle("empty",!groups.size);
+      if (!groups.size) {
+        const empty = document.createElement("p");
+        empty.className = "day-empty";
+        empty.textContent = "Bu gün için saatli plan yok.";
+        overview.prepend(empty);
+      }
+    }
     if (scrollEl) {
       if (sameDate && this._timelineScrollTop !== null) {
         scrollEl.scrollTop = this._timelineScrollTop;

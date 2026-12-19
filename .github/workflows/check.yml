@@ -63,6 +63,29 @@ jobs:
           [IO.File]::Replace($next, $before, [System.Management.Automation.Language.NullString]::Value)
           if ([IO.File]::ReadAllText($before) -ne 'next' -or [IO.File]::Exists($next)) { throw "Swap failed" }
 
+      - name: Check silent Inno upgrade preserves the installed vault
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          $app = Join-Path $env:RUNNER_TEMP 'Aurora install test'
+          $payload = 'src-tauri\target\release\Aurora.exe'
+          New-Item -ItemType Directory -Path (Split-Path $payload) -Force | Out-Null
+          foreach ($version in 'previous','next') {
+            [IO.File]::WriteAllText($payload, $version)
+            & $compiler /Q installer.iss
+            if ($LASTEXITCODE -ne 0) { throw 'Installer compile failed' }
+            $argsList = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOCLOSEAPPLICATIONS','/SP-',('/DIR="' + $app + '"'))
+            if ($version -eq 'previous') { $argsList += '/TASKS="!desktopicon,!startmenu,!autostart"' }
+            $proc = Start-Process -FilePath 'dist\Aurora.exe' -ArgumentList $argsList -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { throw "Install failed $($proc.ExitCode)" }
+            if ([IO.File]::ReadAllText("$app\Aurora.exe") -ne $version) { throw 'Stale payload' }
+            if ($version -eq 'previous') { [IO.File]::WriteAllText("$app\vault.path", 'D:\Planlarım\AuroraKasa') }
+          }
+          if ([IO.File]::ReadAllText("$app\vault.path") -ne 'D:\Planlarım\AuroraKasa') { throw 'Vault path changed' }
+          if ((Get-ChildItem $app -Filter 'unins*.exe').Count -ne 1) { throw 'Unexpected uninstaller count' }
+          if (Test-Path ([IO.Path]::Combine([Environment]::GetFolderPath('DesktopDirectory'),'Aurora.lnk'))) { throw 'Shortcut preference lost' }
+
       - name: Rust
         uses: dtolnay/rust-toolchain@stable
 
@@ -86,3 +109,19 @@ jobs:
 
       - name: JavaScript syntax check
         run: find ui desktop -name '*.js' -print0 | xargs -0 -n1 node --check
+
+      - name: Desktop glass, navigation and background update regression checks
+        run: |
+          npm install --ignore-scripts --no-save --no-package-lock playwright-core@1.56.1
+          cp desktop/index.html index.html
+          python3 -m http.server 4173 --bind 127.0.0.1 > "$RUNNER_TEMP/desktop-http.log" 2>&1 &
+          trap 'kill $!' EXIT
+          node tests/desktop.cjs
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: desktop-calendar
+          path: desktop-*.png
+          if-no-files-found: ignore
+          retention-days: 7

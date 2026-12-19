@@ -1,7 +1,80 @@
 const SettingsView = {
+  initAvatar() {
+    const stack = document.querySelector("#view-settings .settings-stack");
+    const profile = document.querySelector('.sidebar [data-view="settings"]');
+    if (!stack || !profile || document.getElementById("northPortrait")) return;
+    const card = document.createElement("section");
+    card.id = "northPortrait";
+    card.className = "settings-card";
+    card.innerHTML = '<h3>Profil resmi <span class="portrait-preview" aria-hidden="true"></span></h3><div class="portrait-list" role="group" aria-label="Profil resmi seç"></div><small role="status">Yalnızca bu cihazda saklanır.</small>';
+    stack.prepend(card);
+    const names = ["Kardan adam","İglo","Ren geyiği","Kurt","Kutup tilkisi","Kutup ayısı","Harf"];
+    const keys = ["snow","igloo","deer","wolf","fox","bear",""];
+    const key = "aurora.portrait.v1";
+    const preview = card.querySelector(".portrait-preview");
+    const list = card.querySelector(".portrait-list");
+    function portrait(i) {
+      const icon=document.createElement("span");
+      icon.className="north-avatar";
+      icon.style.backgroundPosition=(i%3)*50+"% "+Math.floor(i/3)*100+"%";
+      icon.setAttribute("aria-hidden","true");
+      return icon;
+    }
+    function paint(i) {
+      profile.querySelector(".north-avatar")?.remove();
+      profile.classList.toggle("has-portrait",i<6);
+      preview.replaceChildren();
+      if(i<6){preview.append(portrait(i));profile.append(portrait(i));}
+      Array.from(list.children).forEach((b,n)=>b.setAttribute("aria-pressed",String(b.dataset.icon===keys[i])));
+    }
+    names.forEach((name,i)=>{
+      const b=document.createElement("button");
+      b.type="button";b.title=name;b.setAttribute("aria-label",name);b.dataset.icon=keys[i];
+      if(i<6) b.append(portrait(i));
+      else {
+        const glyph=document.createElement("span");
+        glyph.className="portrait-letter";
+        glyph.setAttribute("aria-hidden","true");
+        glyph.textContent=(profile.querySelector(".profile-initials")?.textContent.trim() || DataStore.getUserSettings()?.name?.trim() || "A").slice(0,1).toLocaleUpperCase("tr");
+        b.append(glyph);
+      }
+      const caption=document.createElement("span");
+      caption.textContent=name;
+      b.append(caption);
+      b.onclick=()=>{
+        paint(i);
+        try{localStorage.setItem(key,keys[i]);card.querySelector("small").textContent=name+" seçildi.";}
+        catch{card.querySelector("small").textContent="Seçim yalnızca bu oturumda geçerli.";}
+      };
+      if (i === 6) list.prepend(b);
+      else list.append(b);
+    });
+    list.addEventListener("keydown",event=>{
+      const target=event.target.closest("button");
+      if(!target)return;
+      const buttons=Array.from(list.children);
+      const i=buttons.indexOf(target);
+      const next={ArrowRight:i+1,ArrowLeft:i-1,Home:0,End:buttons.length-1}[event.key];
+      if(next===undefined)return;
+      event.preventDefault();
+      buttons[(next+buttons.length)%buttons.length].focus();
+    });
+    let i=6;
+    try{
+      const old=localStorage.getItem(key)||"";
+      i=keys.indexOf(old);
+      if(i<0){
+        i=["☃️","igloo","🦌","🐺","🦊","🐻‍❄️"].indexOf(old);
+        if(i<0)i=6;
+        localStorage.setItem(key,keys[i]);
+      }
+    }catch{}
+    paint(i);
+  },
   _lastRoleRenderSig: null,
 
   init() {
+    this.initAvatar();
     const nameInput = $("settingNameInput");
     if (nameInput) {
       nameInput.value = DataStore.getUserSettings().name;

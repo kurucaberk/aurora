@@ -388,11 +388,11 @@ const CalendarView = {
       if (str === today) cell.classList.add("is-today");
       if (str === this.selectedDate) cell.classList.add("is-selected");
 
-      // GPU-composited hover glow layer
-      const hoverGlow = document.createElement("span");
-      hoverGlow.className = "cal-hover-glow";
-      hoverGlow.setAttribute("aria-hidden", "true");
-      cell.appendChild(hoverGlow);
+      cell.setAttribute("aria-pressed",String(str===this.selectedDate));
+      if(str===today)cell.setAttribute("aria-current","date");
+      cell.setAttribute("aria-label",[DateUtils.formatLongTurkish(str),holiday?.name,
+        ...dayItems.map(item=>[item.time,item.title].filter(Boolean).join(" ")),
+        ...calExams.map(item=>item.course),calShift?.label].filter(Boolean).join(", "));
 
       const top = document.createElement("div");
       top.className = "cal-day-top";
@@ -413,6 +413,13 @@ const CalendarView = {
         numGroup.appendChild(pulseDot);
       }
       top.appendChild(numGroup);
+      if (dayItems.length > 1) {
+        const progress = document.createElement("span");
+        progress.className = "day-progress";
+        progress.setAttribute("aria-hidden","true");
+        progress.textContent = dayItems.filter(item=>item.completed).length + "/" + dayItems.length;
+        top.append(progress);
+      }
 
       const hasActiveCriticalItem = dayItems.some((it) => !it.completed && (Number(it.priority) || 0) === 3);
       const hasCriticalExam = calExams.some((ex) => (Number(ex.priority) || 0) === 3);
@@ -578,6 +585,8 @@ const CalendarView = {
         if (this.selectedDate === str) return;
         const prevSelected = grid.querySelector(".cal-day-cell.is-selected");
         if (prevSelected) prevSelected.classList.remove("is-selected");
+        prevSelected?.setAttribute("aria-pressed","false");
+        cell.setAttribute("aria-pressed","true");
         cell.classList.add("is-selected");
         this.selectedDate = str;
         this.resetForm();
@@ -956,6 +965,9 @@ const CalendarView = {
       const short = node("small",["Pzt","Sal","Çar","Per","Cum","Cmt","Paz"][i]);
       short.className = "week-short";
       button.append(node("small",name),short,node("b",date.getDate()),marks);
+      const caption = node("small",list.length ? list.length+" plan" : "Boş");
+      caption.className = "week-count";
+      button.append(caption);
       days.append(button);
       if (!list.length) continue;
       const row = node("button");

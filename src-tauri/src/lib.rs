@@ -12,6 +12,8 @@ mod platform;
 mod schedule;
 mod secrets;
 mod updater;
+#[cfg(windows)]
+mod installed_update;
 mod vault;
 
 use crate::ai::AiClient;
@@ -282,6 +284,8 @@ pub fn run() {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_decorations(true);
             }
+            #[cfg(windows)]
+            installed_update::after_start();
             let _ = setup_tray(app);
             setup_global_shortcuts(app);
             spawn_background_services(app.handle().clone(), db_bg, cfg_bg);
@@ -368,11 +372,18 @@ pub fn run() {
             commands::desktop_send_notification,
             commands::desktop_check_updates,
             commands::desktop_apply_update,
+            commands::desktop_prepare_update,
+            commands::desktop_download_update,
             maintenance::desktop_uninstall,
         ])
         .build(tauri::generate_context!())
         .expect("Aurora Tauri uygulaması başlatılamadı")
         .run(|app, event| {
+            #[cfg(windows)]
+            if matches!(&event, tauri::RunEvent::Exit) {
+                let enabled = app.state::<AppState>().config.lock().unwrap().auto_update_check;
+                let _ = installed_update::on_exit(enabled);
+            }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { has_visible_windows, .. } = event {
                 if !has_visible_windows {

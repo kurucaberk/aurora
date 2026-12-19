@@ -247,23 +247,26 @@ const AIEngine = {
     if (this.isFetchingDaily) return;
     this.isFetchingDaily = true;
 
-    container.innerHTML = `
-      <div class="ai-daily-card is-loading">
-        <div class="ai-daily-header">
-          <div class="card-title-group">
-            <span class="ai-sparkle-icon" aria-hidden="true">✨</span>
-            <h2 class="card-title">Günlük AI Önerisi</h2>
-          </div>
-          <span class="ai-badge is-loading-badge">Yükleniyor...</span>
-        </div>
-        <p class="placeholder-text" style="margin-top:6px;">Aurora kişiselleştirilmiş günlük tavsiyeni hazırlıyor...</p>
-      </div>
-    `;
-
+    // Keep the previous suggestion readable while the next one is prepared.
+    container.setAttribute("aria-busy","true");
+    const previous = container.querySelector("article.ai-daily-card");
+    const waiting = setTimeout(() => {
+      if (previous || Router.currentView !== "home") return;
+      container.innerHTML = '<div class="ai-daily-card is-loading" role="status">Günün önerisi hazırlanıyor…</div>';
+    }, 240);
     let res;
     try {
       res = await this.fetchDailySuggestion(force);
+      clearTimeout(waiting);
+      const card = container.querySelector(".ai-daily-card");
+      if (card?.animate && Router.currentView === "home" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        const fade = card.animate([{opacity:1},{opacity:0}],{duration:135,fill:"forwards"});
+        await fade.finished.catch(()=>{});
+        fade.cancel();
+      }
     } finally {
+      clearTimeout(waiting);
+      container.removeAttribute("aria-busy");
       this.isFetchingDaily = false;
     }
 
@@ -277,6 +280,10 @@ const AIEngine = {
   paintDailyCard(res) {
     const container = $("homeAiContainer");
     if (!container) return;
+    const restoreFocus = document.activeElement?.id === "aiRefreshBtn";
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      container.animate?.([{opacity:0,transform:"translateY(3px)"},{opacity:1,transform:"none"}],{duration:260,easing:"ease-out"});
+    }
     const data = res?.data || {};
     const quickActions = this._fixPastDates(Array.isArray(data.quickActions) ? data.quickActions : []);
     const matchedItems = quickActions.map((act) => this._findMatchingExistingItem(act));
@@ -294,7 +301,7 @@ const AIEngine = {
             <span class="ai-sparkle-icon" aria-hidden="true">✨</span>
             <h2 class="card-title">Günlük AI Önerisi</h2>
           </div>
-          <button type="button" class="btn-ghost icon-action-btn ai-refresh-btn" id="aiRefreshBtn" title="Öneriyi Yenile (NVIDIA NIM)" aria-label="Yenile">
+          <button type="button" class="btn-ghost icon-action-btn ai-refresh-btn" id="aiRefreshBtn" title="Öneriyi yenile" aria-label="Yenile">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="23 4 23 10 17 10"></polyline>
               <polyline points="1 20 1 14 7 14"></polyline>
@@ -332,6 +339,7 @@ const AIEngine = {
       this.renderDailyCard(true);
     });
 
+    if (restoreFocus) $("aiRefreshBtn")?.focus({preventScroll:true});
     container.querySelectorAll(".ai-action-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         const idx = Number(btn.dataset.actionIndex);

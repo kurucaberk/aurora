@@ -20,7 +20,7 @@ pub(crate) fn directory(path: &Path) -> bool {
     ordinary(path).is_some_and(|m| m.is_dir())
 }
 
-fn verified_remove(path: &Path, expected: &str) -> bool {
+pub(crate) fn verified_remove(path: &Path, expected: &str) -> bool {
     let Some(before) = ordinary(path).filter(|m| m.is_file()) else { return false };
     if expected.len() != 64 || before.len() > 512 * 1024 * 1024 { return false; }
     let Ok(mut file) = fs::File::open(path) else { return false };

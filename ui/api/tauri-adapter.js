@@ -172,6 +172,9 @@
       invokeSafe("desktop_send_notification", { title: String(title || "Aurora"), message: String(message || "") }),
     checkForUpdates: (repoOverride = "") =>
       invokeSafe("desktop_check_updates", { repoOverride: String(repoOverride || "") }),
+    prepareUpdate: (downloadUrl, assetName, automatic) =>
+      invoke("desktop_prepare_update", { downloadUrl, assetName, automatic }),
+    downloadUpdate: (downloadUrl,assetName,reveal) => invoke("desktop_download_update",{downloadUrl,assetName,reveal}),
     applyUpdate: (downloadUrl = "", assetName = "") =>
       invokeSafe("desktop_apply_update", {
         downloadUrl: String(downloadUrl || ""),

@@ -26,7 +26,7 @@ body .nav-item {transition:transform var(--motion)}
   .sidebar .nav-item {min-height:46px;border-radius:var(--radius-md)}
   .sidebar .nav-label {font-size:13px;letter-spacing:-.012em}
   .sidebar .nav-item.is-active::after {content:"";width:6px;height:6px;border-radius:50%;background:currentColor;margin-left:auto}
-  .sidebar .nav-item:hover {transform:translateX(2px)}
+  
   .sidebar .nav-list {gap:var(--space-1)}
   .hero-brand-lockup {display:none}
   .hero-brand-bar {position:absolute;right:0;top:0}

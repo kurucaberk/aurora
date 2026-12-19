@@ -1,0 +1,18 @@
+/* Native high contrast, forced colours, or explicit reduced transparency. */
+html:root:root:root body .sidebar,html:root:root body #cmdDialog{background:var(--surface)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html:root:root{--glass-blur:none;--glass-opacity:1}
+ html:root:root:root body .sidebar{background:var(--surface)!important}
+html:root body #aiHubPrefsBody .settings-card{--glass-fill:var(--surface)}
+html.desktop-app:root{--glass-opacity:1;--glass-blur:none}
+ html.desktop-app:root:root:root body :is(.sidebar,.aurora-titlebar){background:var(--surface)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html.desktop-app:root body #auroraTitlebar{background:var(--surface)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html:root #view-calendar[data-mode=month] {
+  --month-pane:var(--surface);--day-face:color-mix(in srgb,var(--surface) 94%,var(--accent));
+  --day-fill:color-mix(in srgb,var(--surface) 84%,var(--day-selected))
+ }
+html:root:root:root{--glass-base:247,252,255;--cell:var(--surface);--line:var(--muted)}
+ html:root:root:root[data-theme=dark]{--glass-base:9,25,42}
+html:root:root body :is(.settings-card,.ai-hub-shell,.aurora-ambient-bar,.note-card,.summary-card,.holiday-card,.day-detail-panel),html:root body #aiHubPrefsBody .settings-card{--glass-fill:var(--surface)}
+@media(min-width:1310px){
+ html.desktop-app:root:root:root body .sidebar{background:transparent!important}
+}

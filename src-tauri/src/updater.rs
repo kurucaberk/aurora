@@ -77,7 +77,7 @@ fn separate_windows_channel_ignores_drafts_previews_and_incomplete_releases() {
     assert_eq!(newest_windows(&releases).unwrap()["tag_name"],"v3.0.10");
 }
 
-fn matches_release(download: &str, asset: &str, checksum: &str) -> bool {
+pub(crate) fn matches_release(download: &str, asset: &str, checksum: &str) -> bool {
     let Some(base) = checksum.strip_suffix("/SHA256SUMS.txt") else { return false };
     let Some(path) = base.strip_prefix("https://github.com/") else { return false };
     if !path.starts_with(&format!("{DEFAULT_GITHUB_REPO}/releases/download/")) { return false; }
@@ -145,6 +145,13 @@ fn stage_package(path: &Path, bytes: &[u8], expected: &str) -> std::io::Result<(
     let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or(ErrorKind::InvalidInput)?)?;
     tmp.write_all(bytes)?;
     tmp.as_file().sync_all()?;
+    #[cfg(windows)]
+    {
+        // Preserve the internet zone when downloading outside a browser.
+        let mut zone = tmp.path().as_os_str().to_os_string();
+        zone.push(":Zone.Identifier");
+        fs::write(std::path::PathBuf::from(zone), b"[ZoneTransfer]\r\nZoneId=3\r\n")?;
+    }
     tmp.persist_noclobber(path).map_err(|e| e.error)?;
     Ok(())
 }
@@ -393,4 +400,56 @@ pub async fn apply_update(download_url: &str, asset_name: &str, checksum_url: &s
         "restarting": false,
         "message": format!("Yeni sürüm indirildi: {}", staged.to_string_lossy())
     })
+}
+
+#[test]
+fn same_build_is_current() {
+    assert!(!is_newer_version(&format!("v{APP_VERSION}"), APP_VERSION));
+    assert!(is_newer_version("v3.1.3", "3.1.2"));
+    assert!(crate::models::DesktopConfig::default().auto_update_check);
+}
+
+// Download only. A checksum is not a publisher signature; never run the installer here.
+pub async fn download_release(url: &str, asset: &str, sums: &str, dir: &Path) -> Result<String,String> {
+    fetch_release(url, asset, sums, dir, None).await
+}
+
+pub(crate) async fn fetch_release(url: &str, asset: &str, sums: &str, dir: &Path,
+                                  pinned: Option<(&str, u64)>) -> Result<String,String> {
+    let tag = sums.split('/').rev().nth(1).unwrap_or_default();
+    if !matches_release(url,asset,sums) || !is_newer_version(tag,APP_VERSION) {
+        return Err("Bu sürüm indirilemez. Güncellemeleri tekrar denetle.".into());
+    }
+    let client = reqwest::Client::builder().https_only(true)
+        .timeout(std::time::Duration::from_secs(180))
+        .user_agent(format!("Aurora-Desktop/{APP_VERSION}")).build().map_err(|e|e.to_string())?;
+    let fail = |_: reqwest::Error| "GitHub bağlantısı kurulamadı. Tekrar dene.".to_string();
+    let manifest = client.get(sums).send().await.and_then(|r|r.error_for_status()).map_err(fail)?;
+    if manifest.content_length().unwrap_or(0)>65536 {return Err("Geçersiz doğrulama dosyası.".into());}
+    let hash = extract_sha256_for_asset(&manifest.text().await.map_err(fail)?,asset);
+    if hash.is_empty() {return Err("SHA-256 bilgisi bulunamadı.".into());}
+    if pinned.is_some_and(|(digest, _)| digest != hash) {
+        return Err("Paket ve yayın bilgileri eşleşmiyor.".into());
+    }
+    let valid_size = |size| (1..=100_000_000).contains(&size)
+        && pinned.map_or(true, |(_, expected)| size == expected);
+    let name = if pinned.is_some() {format!("setup-{hash}.exe")} else if asset=="Aurora.exe" {format!("Aurora-{tag}-Setup.exe")} else {format!("Aurora-{tag}.dmg")};
+    let dest = dir.join(&name);
+    if let Some(meta) = crate::cleanup::ordinary(&dest) {
+        if meta.is_file() && valid_size(meta.len()) && compute_sha256(&dest).as_deref()==Ok(hash.as_str()) {
+            return Ok(name);
+        }
+        return Err("Aynı konumda farklı bir dosya var. Dosya korundu.".into());
+    }
+    let mut response = client.get(url).send().await.and_then(|r|r.error_for_status()).map_err(fail)?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(fail)? {
+        if bytes.len()+chunk.len()>100_000_000 {return Err("Paket boyutu beklenenden büyük.".into());}
+        bytes.extend_from_slice(&chunk);
+    }
+    if !valid_size(bytes.len() as u64) || hex::encode(Sha256::digest(&bytes))!=hash {
+        return Err("Dosya doğrulanamadı. İndirme iptal edildi.".into());
+    }
+    stage_package(&dest,&bytes,&hash).map_err(|e|e.to_string())?;
+    Ok(name)
 }

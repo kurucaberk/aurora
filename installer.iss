@@ -1,7 +1,7 @@
 ﻿[Setup]
 AppId=com.kurucaberk.aurora
 AppName=Aurora
-AppVersion=3.2.0
+AppVersion=3.2.1
 DefaultDirName={localappdata}\Programs\Aurora
 DisableDirPage=yes
 PrivilegesRequired=lowest

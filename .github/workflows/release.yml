@@ -202,8 +202,9 @@ jobs:
           }
           $app = "$env:LOCALAPPDATA\Programs\Aurora"
           Invoke-AuroraSetup "$PWD\dist\Aurora.exe"
-          $vault = Get-Content "$app\vault.path" -Raw -Encoding utf8
-          if ($vault -ne "$env:LOCALAPPDATA\Aurora\AuroraKasa") { throw 'Unexpected vault' }
+          $expectedVault = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'AuroraKasa'
+          $vault = (Get-Content "$app\vault.path" -Raw -Encoding utf8).Trim()
+          if ($vault -ne $expectedVault) { throw "Unexpected vault: $vault (expected $expectedVault)" }
           New-Item -ItemType Directory -Path $vault -Force | Out-Null
           Set-Content "$vault\test.txt" -Value 'keep'
           Invoke-AuroraSetup "$PWD\dist\Aurora.exe"

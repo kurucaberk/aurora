@@ -162,9 +162,18 @@
   font-weight: 600;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-  padding-right: 8px;
-  text-align: right;
-  transform: translateY(-6px);
+  position: relative;
+  line-height: 1.25;
+}
+
+/* Only the text straddles the hour boundary, never a painted row. */
+.cal-tl-hour-row span {
+  position: absolute;
+  top: 0;
+  right: 11px;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  letter-spacing: 0;
 }
 
 .cal-tl-track {
@@ -188,8 +197,13 @@
   right: 0;
   height: 2px;
   background-color: #f43f5e;
-  z-index: 6;
+  z-index: 2;
+  transform: translateY(-50%);
   pointer-events: none;
+}
+
+.cal-tl-gridline.is-near-now {
+  visibility: hidden;
 }
 
 .cal-tl-now-line::before {
@@ -366,11 +380,11 @@
 }
 
 [data-theme="dark"] .cal-tl-past-shade {
-  background: rgba(12, 13, 18, 0.34);
+  background: rgba(12, 13, 18, 0.12);
 }
 
 .cal-tl-hour-row.is-past-hour {
-  opacity: 0.42;
+  color: var(--muted);
 }
 
 .cal-tl-scroll.is-past-day .cal-tl-block {

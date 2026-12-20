@@ -454,8 +454,8 @@ html body #view-calendar #calendarGrid .is-outside{background:transparent!import
 #calTimelinePane .cal-tl-date-title{color:var(--text);font-size:17px;letter-spacing:-.035em}
 #calTimelinePane .cal-tl-summary{background:var(--ice);color:var(--accent);padding:6px 10px;border-radius:12px;white-space:normal}
 #calTimelinePane .cal-tl-scroll{background:var(--surface);border-radius:15px;border:1px solid var(--rule)}
-#calTimelinePane .cal-tl-hour-row{color:var(--muted);font-variant-numeric:tabular-nums;background:var(--bg)}
-#calTimelinePane .cal-tl-gridline{border-color:var(--rule)}
+#calTimelinePane .cal-tl-hour-row:not(.is-past-hour){color:var(--text)}
+#calTimelinePane .cal-tl-gridline{background:color-mix(in srgb,var(--text) 20%,transparent);opacity:1}
 #calTimelinePane .cal-tl-block{--stripe:var(--accent);background:color-mix(in srgb,var(--stripe) 11%,var(--surface));border:1px solid var(--rule);border-inline-start:4px solid var(--stripe);border-radius:10px;box-shadow:none;color:var(--text)}
 #calTimelinePane .cal-tl-block.is-note{--stripe:var(--secondary)}
 #calTimelinePane .cal-tl-block:is(.is-conflict,.is-duplicate,.prio-border-3){--stripe:var(--danger)}
@@ -592,9 +592,24 @@ html.desktop-app:root body .view.is-active>.view-container{animation:none!import
 }
 
 /* Wide windows share one glass rail. Keep a real drag region between tools. */
-html.desktop-app body #tbUpdate{display:inline-flex;align-items:center;gap:5px;min-width:30px;min-height:28px;padding-inline:8px;color:var(--accent);background:var(--accent-soft);border-radius:14px}
-html.desktop-app #tbUpdate svg{width:16px;height:16px}
-@media(max-width:1100px){#tbUpdate span{display:none}}
+/* The spinner occupies the same slot as the check mark and download icon. */
+html.desktop-app body #tbUpdate {
+  display:inline-grid; grid-template-columns:16px minmax(0,1fr);
+  justify-items:center; align-items:center; gap:5px;
+  width:128px; height:28px; flex:none; box-sizing:border-box; padding:0 8px;
+  color:var(--accent); background:var(--accent-soft); border-radius:14px;
+}
+html.desktop-app #tbUpdate :is(svg,.inline-spinner) {
+  display:block; box-sizing:border-box; width:16px; height:16px; margin:0;
+  transform-origin:center;
+}
+html.desktop-app #tbUpdate span {white-space:nowrap}
+@media(max-width:1100px),(min-width:1310px) and (max-width:1530px) {
+  html.desktop-app body #tbUpdate {
+    width:34px; grid-template-columns:16px; justify-content:center; padding:0; gap:0;
+  }
+  #tbUpdate span {display:none}
+}
 @media(min-width:1310px){
  html.desktop-app:root{--nav:74px;--top:0px;--desktop-titlebar-h:74px}
  html.desktop-app:root body #auroraTitlebar{inset:6px 14px auto;height:63px;border:1px solid var(--glass-edge);border-radius:19px}
@@ -661,7 +676,7 @@ html body #aiToneSelector button:focus-visible{outline:3px solid var(--accent)!i
 html.desktop-app #tbUpdate.is-update-available{background:var(--accent);color:var(--on-accent)}
 html.desktop-app #tbUpdate.is-up-to-date{color:var(--accent)}
 html.desktop-app #tbUpdate[aria-busy=true]{opacity:.9}
-@media(min-width:1310px) and (max-width:1530px){html.desktop-app #tbUpdate span{display:none}}
+
 
 /* Fjord panorama and shared glass surfaces */
 html:root:root {

@@ -21,8 +21,12 @@ async function run(browser) {
       window.calls.push({cmd, args});
       if (cmd === "desktop_quit_app") return true;
       if (cmd === "desktop_get_status") return {version:"3.2.3", autoUpdateCheck:true};
-      if (cmd === "desktop_check_updates") return {ok:true, hasUpdate:true, latestVersion:"3.2.4",
+      if (cmd === "desktop_check_updates") {
+        await new Promise(resolve => {window.finishCheck=resolve});
+        return {ok:true, hasUpdate:true, latestVersion:"3.2.4", currentVersion:"3.2.3",
+        notes:"Takvim düzeltmeleri", htmlUrl:"https://github.com/kurucaberk/aurora/releases/tag/v3.2.4",
         assetName:"Aurora.exe",downloadUrl:"https://github.com/kurucaberk/aurora/releases/download/v3.2.4/Aurora.exe"};
+      }
       if (cmd === "desktop_prepare_update") return {ok:true, pending:true};
       if (cmd === "desktop_set_pref") return {ok:true, value:args.value};
       return null;
@@ -58,7 +62,32 @@ async function run(browser) {
   };
   await checkGlass();
   assert.equal(await page.locator(".sidebar").evaluate(el => getComputedStyle(el).backgroundColor), "rgba(0, 0, 0, 0)");
-  await page.waitForSelector("#auroraUpdateModalBackdrop", {timeout:8500});
+  const measureButton = () => page.locator("#tbUpdate").evaluate(btn => {
+    const r = btn.getBoundingClientRect();
+    const icon = btn.firstElementChild.getBoundingClientRect();
+    const compact = !btn.querySelector("span").offsetWidth;
+    if (Math.abs(icon.y+icon.height/2-r.y-r.height/2)>1 ||
+        (compact && Math.abs(icon.x+icon.width/2-r.x-r.width/2)>1)) throw Error("Off-centre update icon");
+    if (btn.scrollWidth>btn.clientWidth+1) throw Error("Update label overflow");
+    return [r.x,r.y,r.width,r.height,document.querySelector("#tbPomoBtn").getBoundingClientRect().x];
+  });
+  await page.waitForFunction(()=>!!window.finishCheck, null, {timeout:8500});
+  await page.waitForSelector("#tbUpdate .inline-spinner");
+  const busy = await measureButton();
+  await page.setViewportSize({width:1600,height:969});
+  const wideBusy = await measureButton();
+  await page.evaluate(()=>window.finishCheck());
+  await page.waitForSelector("#auroraUpdateModalBackdrop");
+  assert.deepEqual(await measureButton(),wideBusy);
+  await page.setViewportSize({width:1428,height:969});
+  assert.deepEqual(await measureButton(),busy);
+  assert.equal(await page.locator("#auroraUpdateModalBackdrop .desktop-update-notes").innerText(),"Takvim düzeltmeleri");
+  assert.equal(await page.evaluate(()=>document.activeElement.id),"updModalLaterBtn");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#auroraUpdateModalBackdrop",{state:"detached"});
+  await page.click("#tbUpdate");
+  await page.click("#updModalCloseBtn");
+  await page.click("#tbUpdate");
   assert.equal(await page.locator("#updModalInstallBtn").count(), 1);
   assert.equal(await page.locator("#updModalLaterBtn").count(), 1);
   assert.match(await page.locator(".upd-modal-desc").textContent(), /20 saniye/);
@@ -71,7 +100,10 @@ async function run(browser) {
   await page.click("#updModalInstallBtn");
   await page.waitForFunction(() => window.calls.some(c => c.cmd === "desktop_prepare_update"), null, {timeout:5000});
   const calls = await page.evaluate(() => window.calls.filter(c => /prepare_update|download_update/.test(c.cmd)));
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].args.automatic,false);
   assert.equal(calls[0].args.relaunch, true);
+  assert.deepEqual(await measureButton(),busy);
   await page.waitForFunction(() => window.calls.some(c => c.cmd === "desktop_quit_app"), null, {timeout:8000});
   for (const width of [1310,1360,1428,1531,1920]) {
     await page.setViewportSize({width, height:width === 1360 ? 870 : 969});
@@ -88,6 +120,19 @@ async function run(browser) {
     assert.ok(await page.locator("#northAdd").evaluate(el => el.offsetWidth > 90));
     if (width === 1428) await page.screenshot({path:"desktop-night.png"});
   }
+  await page.click('[data-cal-mode="timeline"]');
+  await page.waitForSelector("#calTlTrack");
+  assert(await page.evaluate(()=>{
+    const rows = document.querySelectorAll(".cal-tl-hour-row");
+    const lines = document.querySelectorAll(".cal-tl-gridline");
+    return rows.length===24 && Array.from(rows).every((row,i)=>{
+      const label=row.firstElementChild.getBoundingClientRect();
+      const line=lines[i].getBoundingClientRect();
+      return getComputedStyle(row).backgroundColor==="rgba(0, 0, 0, 0)" &&
+        Math.abs(label.y+label.height/2-line.y)<1 && label.right<=line.x-8;
+    });
+  }),"Hour labels must align without an opaque strip");
+  await page.click('[data-cal-mode="month"]');
   await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
   await page.waitForTimeout(350);
   await checkGlass();

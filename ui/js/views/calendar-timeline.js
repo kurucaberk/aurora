@@ -653,6 +653,14 @@ Object.assign(CalendarView, {
         nowLine.className = "cal-tl-now-line";
         track.appendChild(nowLine);
       }
+      // Keep the exact minute. Hide only the guide that would touch the red dot.
+      const rows = $("calTlCanvas").querySelectorAll(".cal-tl-hour-row");
+      track.querySelectorAll(".cal-tl-gridline").forEach((line, i) => {
+        const near = Math.abs(i * ROW_H - clampedTop) < 8;
+        line.classList.toggle("is-near-now", near);
+        rows[i]?.classList.toggle("is-near-now", near);
+        rows[i]?.classList.toggle("is-past-hour", (START_HOUR + i + 1) * 60 <= nowMin);
+      });
       nowLine.style.top = `${clampedTop}px`;
       nowLine.title = `Şu an: ${DateUtils.pad(now.getHours())}:${DateUtils.pad(now.getMinutes())}`;
     } else if (nowLine) {
@@ -951,14 +959,7 @@ Object.assign(CalendarView, {
       track.appendChild(line);
     }
 
-    if (isToday && nowMin >= START_HOUR * 60 && nowMin <= END_HOUR * 60) {
-      const nowLine = document.createElement("div");
-      nowLine.id = "calTlNowLine";
-      nowLine.className = "cal-tl-now-line";
-      nowLine.style.top = `${((nowMin - START_HOUR * 60) / 60) * ROW_H}px`;
-      nowLine.title = `Şu an: ${DateUtils.pad(now.getHours())}:${DateUtils.pad(now.getMinutes())}`;
-      track.appendChild(nowLine);
-    }
+    if (isToday) this.tickNowLine();
 
     // Place overlapping timed blocks into parallel side-by-side columns
     const activeSorted = [...blocks].sort((a, b) => a.startMin - b.startMin);

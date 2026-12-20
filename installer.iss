@@ -27,7 +27,7 @@ Name: "autostart"; Description: "Windows’ta oturum açtığımda Aurora’yı 
 [Icons]
 Name: "{userdesktop}\Aurora"; Filename: "{app}\Aurora.exe"; Tasks: desktopicon
 Name: "{userstartup}\Aurora"; Filename: "{app}\Aurora.exe"; Tasks: autostart
-Name: "{userprograms}\Aurora"; Filename: "{app}\Aurora.exe"; Tasks: startmenu
+Name: "{userprograms}\Aurora"; Filename: "{app}\Aurora.exe"; AppUserModelID: "com.kurucaberk.aurora"; Tasks: startmenu
 [InstallDelete]
 Type: files; Name: "{userstartup}\Aurora.lnk"; Check: RemoveShortcut('autostart', '{userstartup}\Aurora.lnk')
 Type: files; Name: "{userdesktop}\Aurora.lnk"; Check: RemoveShortcut('desktopicon', '{userdesktop}\Aurora.lnk')

@@ -4,7 +4,7 @@ use crate::models::{
 };
 use crate::paths::atomic_write_text;
 use crate::platform;
-use crate::schedule::{analyze_day_schedule, find_best_free_slot, suggest_conflict_resolutions};
+use crate::schedule::{self, analyze_day_schedule, find_best_free_slot, suggest_conflict_resolutions};
 use crate::updater::{self, normalize_github_repo};
 use crate::vault;
 use crate::AppState;
@@ -101,8 +101,9 @@ pub fn read_vault_image_data_url(filename: String, state: State<'_, AppState>) -
 
 #[tauri::command]
 pub fn get_schedule_day(date: String, state: State<'_, AppState>) -> Value {
-    let items = state.db.list_items();
-    let settings = state.db.get_settings(&state.secrets, false);
+    let (start, end) = schedule::week_bounds(&date);
+    let items = state.db.calendar_items(&start, &end, None);
+    let settings = state.db.preferences();
     analyze_day_schedule(&date, &items, &settings)
 }
 
@@ -112,16 +113,19 @@ pub fn auto_slot_schedule(payload: Value, state: State<'_, AppState>) -> Value {
     let date = payload["date"].as_str().unwrap_or("");
     let priority = payload["priority"].as_i64().unwrap_or(0) as i32;
     let exclude_id = payload["excludeId"].as_str().unwrap_or("");
-    let items = state.db.list_items();
-    let settings = state.db.get_settings(&state.secrets, false);
+    let (start, end) = schedule::slot_bounds(date);
+    let items = state.db.calendar_items(&start, &end, None);
+    let settings = state.db.preferences();
     find_best_free_slot(duration_min, date, &items, &settings, priority, exclude_id)
 }
 
 #[tauri::command]
 pub fn resolve_schedule_conflicts(date: String, state: State<'_, AppState>) -> Value {
-    let items = state.db.list_items();
-    let settings = state.db.get_settings(&state.secrets, false);
-    suggest_conflict_resolutions(&date, &items, &settings)
+    let (start, end) = schedule::slot_bounds(&date);
+    let selected = crate::models::normalize_date(&date);
+    let items = state.db.calendar_items(&start, &end, Some(&selected));
+    let settings = state.db.preferences();
+    suggest_conflict_resolutions(&date, items, &settings)
 }
 
 #[tauri::command]
@@ -437,7 +441,7 @@ pub fn desktop_notify_app_ready(app: AppHandle, state: State<'_, AppState>) -> b
             let _ = w.center();
         }
 
-        let s = state.db.get_settings(&state.secrets, false);
+        let s = state.db.preferences();
         if s.theme == "system" {
             #[cfg(target_os = "macos")]
             let _ = w.set_theme(None);
@@ -760,6 +764,7 @@ pub fn desktop_send_notification(title: String, message: String, app: AppHandle,
     if !state.config.lock().unwrap().notify_enabled {
         return false;
     }
+    crate::platform::ensure_notification_aumid();
     app.notification()
         .builder()
         .title(&title)

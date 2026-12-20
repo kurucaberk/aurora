@@ -802,7 +802,12 @@ pub async fn desktop_prepare_update(
             return Ok(json!({"ok":true, "pending":true, "relaunch":want_relaunch}));
         }
         let sums = state.last_checksum_url.lock().unwrap().clone();
-        crate::installed_update::prepare(&download_url, &asset_name, &sums, automatic, want_relaunch, &state).await?;
+        // Bound the entire Windows preparation, including the manifest and file.
+        // Dropping this future cancels the transfer before it can queue a late restart.
+        tokio::time::timeout(
+            std::time::Duration::from_secs(90),
+            crate::installed_update::prepare(&download_url, &asset_name, &sums, automatic, want_relaunch, &state),
+        ).await.map_err(|_| "Güncelleme zaman aşımına uğradı. Bağlantını kontrol edip tekrar dene.")??;
         Ok(json!({"ok":true, "pending":true, "relaunch":want_relaunch}))
     }
     #[cfg(target_os = "macos")]

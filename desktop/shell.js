@@ -12,7 +12,6 @@
     showToast,
     esc,
     formatUpdateDateTr,
-    cleanUpdateNotes,
     getPerfModePref,
     setSleepState,
     applyPerfMode,
@@ -325,6 +324,8 @@
     if (tbUpdBtn && tbUpdBtn.dataset.updBound !== "1") {
       tbUpdBtn.dataset.updBound = "1";
       tbUpdBtn.addEventListener("click", () => {
+        if (ctx.checking || ctx.isUpdating) return showToast(tbUpdBtn.title);
+        if (ctx.deferredUpdateInfo?.pending) return installApprovedUpdate(ctx.deferredUpdateInfo);
         if (ctx.deferredUpdateInfo) showStartupUpdatePopup(ctx.deferredUpdateInfo);
         else checkUpdates(false);
       });
@@ -337,14 +338,28 @@
 
   let dismissedUpdateVersion = "";
 
-  // Do not interrupt an unsaved note or calendar form. Quick and chat text
-  // are restored separately by saveUpdateResumeState.
-  function hasUnfinishedEdit() {
-    return ["noteTitleInput", "noteContentInput", "noteTagsInput", "calItemTitle",
-      "calItemContent", "calItemTags"].some(id => document.getElementById(id)?.value.trim())
-      || [...document.querySelectorAll("dialog[open], [role=dialog][aria-modal=true]:not(.aurora-update-modal)")].some(el =>
-        !el.closest('[hidden], .is-hidden, [aria-hidden=true]') && el.getClientRects().length && getComputedStyle(el).visibility === "visible")
-      || (document.hasFocus() && document.activeElement?.matches("textarea:focus, input:focus:not([readonly]), [contenteditable=true]:focus"));
+  // Focus alone is not a draft. Check actual edits, even on another tab.
+  function restartBlocker() {
+    const hasText = (...ids) => ids.some(id => document.getElementById(id)?.value.trim());
+    if (document.getElementById("save-warning")) return "Kaydedilemeyen değişiklikleri kontrol et.";
+    if (hasText("noteTitleInput", "noteContentInput", "noteTagsInput", "noteEditId"))
+      return "Notlar’daki düzenlemeyi kaydet veya iptal et.";
+    if (hasText("calItemTitle", "calItemContent", "calItemTags", "calEditId"))
+      return "Takvim’deki düzenlemeyi kaydet veya iptal et.";
+    if (hasText("drawerCaptureInput", "drawerTitleInput") || WorkspaceDrawer?.editingId)
+      return "Çekmece’deki düzenlemeyi tamamla.";
+    if (typeof AuroraAiHub !== "undefined" && (AuroraAiHub.sending || AuroraAiHub.pendingImages?.length))
+      return "Aurora AI’daki işlemi tamamla.";
+    const dialogs = document.querySelectorAll("dialog[open], [role=dialog][aria-modal=true]");
+    if ([...dialogs].some(el => !el.closest('[hidden], [inert], .is-hidden, [aria-hidden=true]') &&
+        el.getClientRects().length && getComputedStyle(el).visibility === "visible"))
+      return "Açık pencereyi kapat.";
+    const field = document.activeElement;
+    if (document.hasFocus() && field?.matches("textarea, input:not([readonly]), [contenteditable=true]") &&
+        !field.matches("#quickPlanInput, #aiHubInput") &&
+        (field.isContentEditable ? field.textContent.trim() : field.value !== field.defaultValue))
+      return "Açık düzenlemeyi tamamla.";
+    return "";
   }
 
   function saveUpdateResumeState(targetVersion) {
@@ -355,7 +370,7 @@
       const calendarMode = calEl?.getAttribute("data-mode") || "month";
       const selectedDate = document.querySelector("#calendarGrid .cal-day-cell.is-selected")?.getAttribute("data-date") || "";
       const aiDraft = document.getElementById("aiHubInput")?.value || "";
-      const quickDraft = document.getElementById("quickInput")?.value || "";
+      const quickDraft = document.getElementById("quickPlanInput")?.value || "";
       localStorage.setItem(RESUME_STATE_KEY, JSON.stringify({
         fromVersion: ctx.status.version || "",
         toVersion: String(targetVersion || ""),
@@ -366,7 +381,10 @@
         quickDraft,
         savedAt: Date.now(),
       }));
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   function restoreUpdateResumeState() {
@@ -400,10 +418,12 @@
           if (inp && !inp.value) inp.value = st.aiDraft;
         }
         if (st.quickDraft) {
-          const qinp = document.getElementById("quickInput");
+          const qinp = document.getElementById("quickPlanInput");
           if (qinp && !qinp.value) qinp.value = st.quickDraft;
         }
-        if (ctx.status.version && st.fromVersion && ctx.status.version !== st.fromVersion) {
+        if (ctx.status.version && st.fromVersion === ctx.status.version && st.toVersion !== ctx.status.version) {
+          showToast("Güncelleme tamamlanmadı. Üst çubuktan tekrar deneyebilirsin.");
+        } else if (ctx.status.version && st.fromVersion && ctx.status.version !== st.fromVersion) {
           showToast("Aurora v" + ctx.status.version + " sürümüne güncellendi — kaldığın yerden devam edebilirsin.");
         }
       }, 320);
@@ -411,7 +431,7 @@
   }
 
   async function checkUpdates(background) {
-    if (ctx.isUpdating || ctx.checking || document.getElementById("auroraUpdateModalBackdrop")) return;
+    if (ctx.isUpdating || ctx.checking || ctx.deferredUpdateInfo?.pending || document.getElementById("auroraUpdateModalBackdrop")) return;
     if (background && !ctx.status.autoUpdateCheck) return;
     ctx.checking = true;
     ctx.updateUpToDate = false;
@@ -446,21 +466,38 @@
     ctx.isUpdating = true;
     syncDeferredUpdateButton();
     try {
-      const result = await desktopBridge().prepareUpdate(info.downloadUrl, info.assetName, false, true);
-      if (!result?.pending) throw new Error("Güncelleme hazırlanamadı.");
-      info.pending = true;
-      syncDeferredUpdateButton();
-      if (hasUnfinishedEdit()) showToast("Düzenlemen bitince Aurora otomatik güncellenecek.");
-      const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-      do {
-        while (hasUnfinishedEdit()) await delay(1500);
-        showToast("Aurora güncellenip yeniden açılacak. Tahmini kurulum süresi yaklaşık 20 saniye.");
-        await delay(2500);
-      } while (hasUnfinishedEdit());
-      saveUpdateResumeState(info.latestVersion);
+      if (!info.pending) {
+        showToast("Güncelleme indiriliyor ve doğrulanıyor.");
+        const result = await desktopBridge().prepareUpdate(info.downloadUrl, info.assetName, false, true);
+        if (!result?.pending) throw new Error("Güncelleme hazırlanamadı.");
+        info.pending = true;
+        syncDeferredUpdateButton();
+      }
+      // Never spin indefinitely or force-close an editor. A prepared package
+      // can be resumed from the toolbar without downloading it again.
+      const pause = reason => {
+        info.waitReason = reason;
+        showToast(reason + " Ardından üst çubuktan güncellemeye devam et.");
+      };
+      const blocker = restartBlocker();
+      if (blocker) return pause(blocker);
+      showToast("Aurora güncellenip yeniden açılacak.");
+      await new Promise(resolve => setTimeout(resolve, 2500));
+      let timer;
+      try {
+        const saved = await Promise.race([
+          DataStore.whenWritesSettled().then(() => true),
+          new Promise(resolve => { timer = setTimeout(() => resolve(false), 10000); }),
+        ]);
+        if (!saved) return pause("Kayıt işlemi henüz tamamlanmadı.");
+      } finally {
+        clearTimeout(timer);
+      }
+      const lastBlocker = restartBlocker();
+      if (lastBlocker) return pause(lastBlocker);
+      if (!saveUpdateResumeState(info.latestVersion)) return pause("Oturum kaydedilemedi. Taslaklarını yedekle.");
       if (!await desktopBridge().quitApp()) {
-        info.pending = false;
-        showToast("Yeniden başlatılamadı. Güncellemeyi tekrar dene.");
+        return pause("Aurora yeniden başlatılamadı.");
       }
     } catch (error) {
       if (isMac && !info.pending) {
@@ -473,7 +510,6 @@
           }
         } catch (_) {}
       }
-      info.pending = false;
       showToast(String(error?.message || error || "İndirme başarısız."));
     } finally {
       ctx.isUpdating = false;
@@ -485,15 +521,16 @@
     const info = ctx.deferredUpdateInfo;
     const busy = Boolean(ctx.checking || ctx.isUpdating);
     const [label, title] = ctx.checking ? ["Denetleniyor…", "Yeni sürüm aranıyor"] :
-      info?.pending ? ["Güncelleniyor…", "Aurora yeniden açılacak. Tahmini kurulum süresi yaklaşık 20 saniye."] :
-      ctx.isUpdating ? ["İndiriliyor…", "Yeni sürüm indiriliyor"] :
+      ctx.isUpdating && info?.pending ? ["Hazırlanıyor…", "Paket doğrulandı. Aurora yeniden başlatmaya hazırlanıyor."] :
+      ctx.isUpdating ? ["İndiriliyor…", "Yeni sürüm indiriliyor ve doğrulanıyor."] :
+      info?.pending ? ["Devam et", (info.waitReason || "Güncelleme hazır.") + " Kuruluma devam etmek için tıkla."] :
       info?.downloaded ? ["Klasörü aç", "İndirilen kurulumu göster"] :
       info ? ["Güncelle", "Aurora v" + info.latestVersion + " sürümünü incele"] :
       ctx.updateUpToDate ? ["Güncelsiniz", "Aurora v" + ctx.status.version + " güncel. Tekrar denetle"] :
       ["Güncelle", "Güncellemeleri denetle"];
     const btn = document.getElementById("tbUpdate");
     if (!btn) return;
-    btn.disabled = busy;
+    // Keep the compact button usable for status queries during a transfer.
     btn.title = title;
     btn.setAttribute("aria-label", label + " · " + title);
     btn.setAttribute("aria-busy", String(busy));
@@ -1247,7 +1284,9 @@
     if (ctx.isUpdating || !info || !info.ok || !info.hasUpdate || !info.downloadUrl) return;
     if (document.getElementById("auroraUpdateModalBackdrop")) return;
     const date = formatUpdateDateTr(info);
-    const notes = cleanUpdateNotes(info.notes) || "Bu sürüm için değişiklik notu paylaşılmadı.";
+    const releaseUrl = /^\d+\.\d+\.\d+$/.test(info.latestVersion)
+      ? "https://github.com/kurucaberk/aurora/releases/tag/v" + info.latestVersion
+      : "https://github.com/kurucaberk/aurora/releases";
     const current = info.currentVersion || ctx.status.version;
     const dialog = document.createElement("dialog");
     dialog.id = "auroraUpdateModalBackdrop";
@@ -1264,10 +1303,9 @@
           <button type="button" class="icon-action-btn" id="updModalCloseBtn" aria-label="Kapat">${SVG_CLOSE}</button>
         </div>
         <p class="upd-modal-meta">${current ? "Mevcut sürüm v" + esc(current) : ""}${date ? " · " + esc(date) : ""}</p>
-        <div class="desktop-update-notes" tabindex="0" aria-label="Sürüm notları">${esc(notes)}</div>
-        <p class="upd-modal-desc" id="updModalDesc">Onayladığında güncelleme indirilir ve Aurora yeniden açılır. Kurulum yaklaşık 20 saniye sürer. Paket yayıncı imzası taşımıyor.</p>
+        <div class="desktop-update-notes">Hata düzeltmeleri ve iyileştirmeler. Daha fazla detay için <a id="updModalGithubBtn" href="${releaseUrl}">v${esc(info.latestVersion)} sürüm notlarına bak</a>.</div>
+        <p class="upd-modal-desc" id="updModalDesc">İndirme süresi bağlantına bağlıdır. Kurulum yaklaşık 20 saniye sürer ve Aurora yeniden açılır. Paket yayıncı imzası taşımıyor.</p>
         <div class="upd-modal-actions">
-          ${info.htmlUrl ? '<button type="button" class="btn-soft" id="updModalGithubBtn">GitHub’da gör</button>' : ""}
           <button type="button" class="btn-soft" id="updModalLaterBtn" autofocus>Daha sonra</button>
           <button type="button" class="btn-primary" id="updModalInstallBtn">${SVG_DOWNLOAD}<span>Şimdi güncelle</span></button>
         </div>
@@ -1291,8 +1329,9 @@
     });
     dialog.querySelector("#updModalCloseBtn").onclick = defer;
     dialog.querySelector("#updModalLaterBtn").onclick = defer;
-    dialog.querySelector("#updModalGithubBtn")?.addEventListener("click", () => {
-      desktopBridge()?.openExternalUrl(info.htmlUrl);
+    dialog.querySelector("#updModalGithubBtn").addEventListener("click", async event => {
+      event.preventDefault();
+      if (!await desktopBridge()?.openExternalUrl(releaseUrl)) showToast("Sürüm sayfası açılamadı.");
     });
     dialog.querySelector("#updModalInstallBtn").onclick = () => {
       if (!dialog.open || ctx.isUpdating) return;

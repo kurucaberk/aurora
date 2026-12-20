@@ -27,7 +27,11 @@ async function run(browser) {
         notes:"Takvim düzeltmeleri", htmlUrl:"https://github.com/kurucaberk/aurora/releases/tag/v3.2.4",
         assetName:"Aurora.exe",downloadUrl:"https://github.com/kurucaberk/aurora/releases/download/v3.2.4/Aurora.exe"};
       }
-      if (cmd === "desktop_prepare_update") return {ok:true, pending:true};
+      if (cmd === "desktop_open_external_url") return true;
+      if (cmd === "desktop_prepare_update") {
+        await new Promise(resolve => {window.finishPrepare=resolve});
+        return {ok:true, pending:true};
+      }
       if (cmd === "desktop_set_pref") return {ok:true, value:args.value};
       return null;
     }}};
@@ -81,8 +85,12 @@ async function run(browser) {
   assert.deepEqual(await measureButton(),wideBusy);
   await page.setViewportSize({width:1428,height:969});
   assert.deepEqual(await measureButton(),busy);
-  assert.equal(await page.locator("#auroraUpdateModalBackdrop .desktop-update-notes").innerText(),"Takvim düzeltmeleri");
+  assert.equal(await page.locator("#auroraUpdateModalBackdrop .desktop-update-notes").innerText(),
+    "Hata düzeltmeleri ve iyileştirmeler. Daha fazla detay için v3.2.4 sürüm notlarına bak.");
   assert.equal(await page.evaluate(()=>document.activeElement.id),"updModalLaterBtn");
+  await page.click("#updModalGithubBtn");
+  assert.equal(await page.evaluate(() => window.calls.find(c=>c.cmd==="desktop_open_external_url")?.args.url),
+    "https://github.com/kurucaberk/aurora/releases/tag/v3.2.4");
   await page.keyboard.press("Escape");
   await page.waitForSelector("#auroraUpdateModalBackdrop",{state:"detached"});
   await page.click("#tbUpdate");
@@ -98,13 +106,32 @@ async function run(browser) {
   await page.click("#tbUpdate");
   await page.waitForSelector("#updModalInstallBtn", {timeout:3000});
   await page.click("#updModalInstallBtn");
-  await page.waitForFunction(() => window.calls.some(c => c.cmd === "desktop_prepare_update"), null, {timeout:5000});
+  await page.waitForFunction(() => !!window.finishPrepare, null, {timeout:5000});
+  await page.click("#tbUpdate");
+  assert.match(await page.locator("#tbUpdate").getAttribute("title"), /indiriliyor/);
+  // Edits may begin after approval, even on a tab that is now hidden.
+  await page.evaluate(() => {
+    document.getElementById("noteContentInput").value = "Taslak";
+    window.finishPrepare();
+  });
+  await page.waitForFunction(()=>document.querySelector("#tbUpdate").getAttribute("aria-busy")==="false");
+  assert.match(await page.locator("#tbUpdate").getAttribute("title"), /Notlar/);
+  assert.equal(await page.locator("#tbUpdate span").textContent(), "Devam et");
+  assert.equal(await page.evaluate(()=>window.calls.some(c=>c.cmd==="desktop_quit_app")),false);
+  await page.evaluate(() => {
+    document.getElementById("noteContentInput").value = "";
+    document.getElementById("quickPlanInput").value = "Yarın 14.00";
+  });
+  await page.click("#tbUpdate");
+  await page.focus("#calItemTitle");
   const calls = await page.evaluate(() => window.calls.filter(c => /prepare_update|download_update/.test(c.cmd)));
   assert.equal(calls.length,1);
   assert.equal(calls[0].args.automatic,false);
   assert.equal(calls[0].args.relaunch, true);
   assert.deepEqual(await measureButton(),busy);
   await page.waitForFunction(() => window.calls.some(c => c.cmd === "desktop_quit_app"), null, {timeout:8000});
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem("aurora_update_resume_v1")).quickDraft), "Yarın 14.00");
+  assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.cmd==="desktop_prepare_update").length),1);
   for (const width of [1310,1360,1428,1531,1920]) {
     await page.setViewportSize({width, height:width === 1360 ? 870 : 969});
     const blocked = await page.evaluate(() => {

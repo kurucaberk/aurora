@@ -120,18 +120,6 @@
     return String(info.publishedAt || "").trim();
   }
 
-  function cleanUpdateNotes(rawNotes) {
-    const raw = String(rawNotes || "").trim();
-    if (!raw) return "";
-    return raw
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter((l) => l && !/^\*{0,2}\s*full\s+changelog\s*\*{0,2}\s*:/i.test(l) && !/^#{1,4}\s*what'?s\s+changed\s*$/i.test(l))
-      .map((l) => l.replace(/^#{1,4}\s*/, "").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1"))
-      .join("\n")
-      .trim();
-  }
-
   /* Sleep & Visual Performance Management */
   function getPerfModePref() {
     try {
@@ -314,7 +302,6 @@
     esc,
     foldTr,
     formatUpdateDateTr,
-    cleanUpdateNotes,
     getPerfModePref,
     setSleepState,
     applyPerfMode,

@@ -827,6 +827,13 @@ dialog.aurora-update-modal-backdrop::backdrop {background:transparent}
   line-height:1.55;
   color:var(--text);
 }
+#auroraUpdateModalBackdrop .desktop-update-notes a {
+  color: var(--accent);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 #auroraUpdateModalBackdrop .upd-modal-actions button {white-space:nowrap}
 
 .aurora-update-modal-backdrop {

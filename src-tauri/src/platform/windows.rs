@@ -18,7 +18,7 @@ use windows_sys::Win32::Security::Cryptography::{
     CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
 };
 use windows_sys::Win32::System::Registry::{
-    RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
+    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
     HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_SZ,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
@@ -314,5 +314,39 @@ pub fn capture_primary_screen_png_data_url() -> Result<String, String> {
             px[3] = 255;
         }
         encode_rgba_png_data_url(w as u32, h as u32, &pixels)
+    }
+}
+
+/// Ensure HKCU AppUserModelId registration so Windows 10/11 displays native Toast notifications
+/// even before Start Menu shortcut cache refreshes.
+pub fn ensure_notification_aumid() {
+    unsafe {
+        let subkey = to_wide("Software\\Classes\\AppUserModelId\\com.kurucaberk.aurora");
+        let mut hkey: HKEY = null_mut();
+        let status = RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            0,
+            null(),
+            0,
+            KEY_WRITE,
+            null(),
+            &mut hkey,
+            null_mut(),
+        );
+        if status != 0 || hkey.is_null() {
+            return;
+        }
+        let name = to_wide("DisplayName");
+        let val = to_wide("Aurora");
+        let _ = RegSetValueExW(
+            hkey,
+            name.as_ptr(),
+            0,
+            REG_SZ,
+            val.as_ptr() as *const u8,
+            (val.len() * 2) as u32,
+        );
+        RegCloseKey(hkey);
     }
 }

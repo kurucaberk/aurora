@@ -764,6 +764,7 @@ pub fn desktop_send_notification(title: String, message: String, app: AppHandle,
     if !state.config.lock().unwrap().notify_enabled {
         return false;
     }
+    crate::platform::ensure_notification_aumid();
     app.notification()
         .builder()
         .title(&title)

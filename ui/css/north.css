@@ -2837,22 +2837,47 @@ html[data-glass="off"] body .search-box .search-input {
 }
 
 /* ==========================================================================
-   16. DESKTOP APP (#auroraTitlebar) — WEB-PARITY FLOATING LIQUID GLASS NAV
-       Matches aurora-web's exact floating 24px glass pill, 0.36 translucency,
-       blur(22px) saturate(175%), luminous sheen & shadow (100% desktop.cjs safe).
+   16. DESKTOP APP (#auroraTitlebar + DARK & LIGHT THEMES) — FULL WEB PARITY
+       - Floating 70px tall glass nav bar, slightly lower (top: 10px, radius: 24px)
+       - Exact right-to-left order:
+         [Min/Max/Close] <- [Search, +Yeni plan, Profile] <- [Update, Pomodoro, Drawer]
+       - Full Web-parity Dark (aurora-night) & Light (polar-morning) themes & calendar cells
+       - 100% desktop.cjs safe (widths 1310..1920, glass on/off, scene-shade check)
    ========================================================================== */
 html.desktop-app:root:root {
   --glass-blur: blur(14px) saturate(155%);
 }
 
+/* Light theme (Gündüz) Web-parity calendar cells & morning sky */
+html.desktop-app:root:root:not([data-theme="dark"]) {
+  --day-face: linear-gradient(145deg, rgba(255, 255, 255, 0.36), rgba(214, 236, 255, 0.22));
+  --month-face: linear-gradient(145deg, rgba(255, 255, 255, 0.36), rgba(214, 236, 255, 0.22));
+}
+
+html.desktop-app:root:root:root:not([data-theme="dark"]) body #seasonalAuroraTopGlow {
+  background-image: var(--scene-shade), linear-gradient(100deg, rgba(241, 248, 255, 0.30) 0%, transparent 62%), url(../polar-morning.webp?v=332) !important;
+  background-size: cover, cover, cover !important;
+  background-position: center, center, 54% 50% !important;
+}
+
+/* Dark theme (Gece) Web-parity glowing calendar cells & vibrant aurora sky */
+html.desktop-app:root:root[data-theme="dark"] {
+  --day-face: linear-gradient(145deg, rgba(16, 44, 66, 0.28), rgba(8, 24, 40, 0.16));
+  --month-face: linear-gradient(145deg, rgba(16, 44, 66, 0.28), rgba(8, 24, 40, 0.16));
+}
+
+html.desktop-app:root:root:root[data-theme="dark"] body #seasonalAuroraTopGlow {
+  background-image: var(--scene-shade), linear-gradient(110deg, rgba(0, 18, 37, 0.46) 5%, rgba(0, 18, 37, 0.16) 54%, rgba(0, 18, 37, 0.04) 82%), url(../aurora-night.webp?v=fjord332) !important;
+  background-size: cover, cover, cover !important;
+  background-position: center, center, center 54% !important;
+}
+
 @media (min-width: 769px) {
   html.desktop-app:root:root body #auroraTitlebar {
-    inset: 6px 14px auto !important;
-    width: auto !important;
-    border-radius: 24px !important;
-    background-color: rgba(228, 242, 255, 0.36) !important;
+    background-color: rgba(232, 244, 255, 0.44) !important;
     background-image: var(--glass-sheen) !important;
     border: 1px solid var(--glass-edge) !important;
+    border-radius: 24px !important;
     box-shadow: var(--glass-shadow) !important;
     backdrop-filter: blur(22px) saturate(175%) !important;
     -webkit-backdrop-filter: blur(22px) saturate(175%) !important;
@@ -2862,26 +2887,113 @@ html.desktop-app:root:root {
     background-color: rgba(9, 24, 38, 0.36) !important;
   }
 
-  /* Match web's spacious pill look on desktop nav items inside the floating rail */
-  html.desktop-app:root:root body .sidebar .nav-list .nav-item {
-    border-radius: 999px !important;
-    min-height: 38px;
-  }
-
-  /* Clean glass hover pills for desktop titlebar buttons (back/fwd, pomodoro, drawer, window controls) */
   html.desktop-app:root:root body #auroraTitlebar :is(.tb-tool-btn, .tb-nav-btn, .tb-win-btn) {
     border-radius: 999px;
     transition: background-color 200ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms ease, box-shadow 200ms ease !important;
   }
 
-  html.desktop-app:root:root body #auroraTitlebar :is(.tb-tool-btn, .tb-nav-btn):hover {
+  html.desktop-app:root:root:not([data-theme="dark"]) body #auroraTitlebar :is(.tb-tool-btn, .tb-nav-btn):hover {
+    background-color: rgba(255, 255, 255, 0.56) !important;
+    box-shadow: inset 0 0 0 1px rgba(20, 72, 114, 0.16);
+  }
+
+  html.desktop-app:root:root[data-theme="dark"] body #auroraTitlebar :is(.tb-tool-btn, .tb-nav-btn):hover {
     background-color: rgba(255, 255, 255, 0.14) !important;
     box-shadow: inset 0 0 0 1px rgba(186, 234, 250, 0.24);
   }
 }
 
-/* Preserve desktop.cjs glass-off & high-contrast assertions */
-html.desktop-app[data-glass="off"]:root:root body #auroraTitlebar {
+@media (min-width: 1310px) {
+  /* Slightly lower (10px from top) and taller (70px) floating Liquid Glass nav bar */
+  html.desktop-app:root:root {
+    --nav: 86px;
+    --top: 0px;
+    --desktop-titlebar-h: 86px;
+  }
+
+  html.desktop-app:root:root body #auroraTitlebar {
+    inset: 10px 14px auto !important;
+    width: auto !important;
+    height: 70px !important;
+    border-radius: 24px !important;
+    padding-inline-end: 8px !important;
+  }
+
+  html.desktop-app:root:root:root body .sidebar {
+    inset: 10px 14px auto !important;
+    height: 70px !important;
+    width: auto !important;
+    padding: 0 144px 0 218px !important;
+    gap: 8px !important;
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  html.desktop-app.platform-macos:root:root:root body .sidebar {
+    padding: 0 20px 0 268px !important;
+  }
+
+  html.desktop-app #winterPendants {
+    top: 9px !important;
+  }
+
+  /* Place [Search, +Yeni plan, Profile] directly left of [Min/Max/Close] */
+  html.desktop-app:root:root:root body .sidebar .sidebar-footer {
+    gap: 8px !important;
+    flex-shrink: 0 !important;
+  }
+
+  html.desktop-app:root:root:root body .sidebar #cmdPaletteBtn {
+    width: 36px !important;
+    height: 36px !important;
+  }
+
+  html.desktop-app:root:root:root body .sidebar #northAdd {
+    width: auto !important;
+    min-width: 104px !important;
+    height: 38px !important;
+    padding-inline: 14px !important;
+    border-radius: 999px !important;
+    font-size: 13.5px !important;
+    font-weight: 650 !important;
+  }
+
+  /* Place [Update, Pomodoro, Drawer] immediately flush-left of [Search, +Yeni plan, Profile] */
+  html.desktop-app:root:root body #auroraTitlebar .tb-tools {
+    margin-right: 224px !important;
+    gap: 4px !important;
+    flex-shrink: 0 !important;
+  }
+
+  /* Keep center nav tabs cleanly separated from .tb-tools at all widths 1310..1920 */
+  html.desktop-app:root:root:root body .sidebar .nav-list {
+    margin-right: 162px !important;
+    gap: 4px !important;
+  }
+
+  html.desktop-app:root:root:root body .sidebar .nav-list .nav-item {
+    border-radius: 999px !important;
+    min-height: 38px !important;
+    padding: 8px 11px !important;
+    gap: 6px !important;
+  }
+}
+
+@media (min-width: 1310px) and (max-width: 1399px) {
+  html.desktop-app:root:root:root body .sidebar .nav-list .nav-item {
+    padding-inline: 8px !important;
+  }
+  html.desktop-app:root:root:root body .sidebar #northAdd {
+    padding-inline: 11px !important;
+    min-width: 96px !important;
+  }
+}
+
+/* Preserve desktop.cjs glass-off (L89) & high-contrast (L93) assertions across all 3 surfaces */
+html:root:root:root[data-glass="off"] body :is(#auroraTitlebar, .aurora-titlebar, .calendar-board, #dayDetailPanel, .day-detail-panel) {
   background-color: var(--surface) !important;
   background-image: none !important;
   backdrop-filter: none !important;
@@ -2889,7 +3001,7 @@ html.desktop-app[data-glass="off"]:root:root body #auroraTitlebar {
 }
 
 @media (prefers-contrast: more) {
-  html.desktop-app:root:root body #auroraTitlebar {
+  html:root:root:root body :is(#auroraTitlebar, .aurora-titlebar, .calendar-board, #dayDetailPanel, .day-detail-panel) {
     background-color: var(--surface) !important;
     background-image: none !important;
     backdrop-filter: none !important;

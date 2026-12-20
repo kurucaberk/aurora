@@ -28,6 +28,7 @@ const SettingsView = {
       Array.from(list.children).forEach((b,n)=>b.setAttribute("aria-pressed",String(b.dataset.icon===keys[i])));
     }
     names.forEach((name,i)=>{
+      if(i===1)return;
       const b=document.createElement("button");
       b.type="button";b.title=name;b.setAttribute("aria-label",name);b.dataset.icon=keys[i];
       if(i<6) b.append(portrait(i));
@@ -63,9 +64,9 @@ const SettingsView = {
     try{
       const old=localStorage.getItem(key)||"";
       i=keys.indexOf(old);
-      if(i<0){
-        i=["☃️","igloo","🦌","🐺","🦊","🐻‍❄️"].indexOf(old);
-        if(i<0)i=6;
+      if(i<0||i===1){
+        i=["☃️","","🦌","🐺","🦊","🐻‍❄️"].indexOf(old);
+        if(i<0||i===1)i=6;
         localStorage.setItem(key,keys[i]);
       }
     }catch{}

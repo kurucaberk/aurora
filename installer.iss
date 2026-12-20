@@ -1,4 +1,4 @@
-﻿[Setup]
+[Setup]
 AppId=com.kurucaberk.aurora
 AppName=Aurora
 AppVersion=3.3.1
@@ -37,13 +37,52 @@ Filename: "{app}\Aurora.exe"; Description: "Aurora’yı aç"; Flags: postinstal
 [Code]
 var Vault: TInputDirWizardPage;
 function DefaultVaultDir(): String;
-var LegacyDir: String;
 begin
-  LegacyDir := ExpandConstant('{localappdata}\Aurora\AuroraKasa');
-  if DirExists(LegacyDir) then
-    Result := LegacyDir
-  else
-    Result := ExpandConstant('{userdocs}\AuroraKasa');
+  Result := ExpandConstant('{userdocs}\AuroraKasa');
+end;
+function IsLegacyVaultDir(Path, AppVaultDir: String): Boolean;
+var Clean: String;
+begin
+  Clean := RemoveBackslashUnlessRoot(Trim(Path));
+  Result := (CompareText(Clean, ExpandConstant('{localappdata}\Aurora\AuroraKasa')) = 0) or
+            (CompareText(Clean, ExpandConstant('{localappdata}\Programs\Aurora\AuroraKasa')) = 0) or
+            ((AppVaultDir <> '') and (CompareText(Clean, RemoveBackslashUnlessRoot(AppVaultDir)) = 0));
+end;
+procedure CopyVaultTree(SrcDir, DstDir: String);
+var
+  FindRec: TFindRec;
+  SrcPath, DstPath: String;
+begin
+  if not DirExists(SrcDir) then exit;
+  ForceDirectories(DstDir);
+  if FindFirst(AddBackslash(SrcDir) + '*', FindRec) then
+  begin
+    try
+      repeat
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
+        begin
+          SrcPath := AddBackslash(SrcDir) + FindRec.Name;
+          DstPath := AddBackslash(DstDir) + FindRec.Name;
+          if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+            CopyVaultTree(SrcPath, DstPath)
+          else
+            FileCopy(SrcPath, DstPath, True);
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+end;
+procedure MigrateVaultDir(SrcDir, DstDir: String);
+begin
+  if (not DirExists(SrcDir)) or (CompareText(RemoveBackslashUnlessRoot(SrcDir), RemoveBackslashUnlessRoot(DstDir)) = 0) then exit;
+  ForceDirectories(ExtractFileDir(DstDir));
+  if not DirExists(DstDir) then
+  begin
+    if RenameFile(SrcDir, DstDir) then exit;
+  end;
+  CopyVaultTree(SrcDir, DstDir);
 end;
 function RemoveShortcut(TaskName, LinkName: String): Boolean;
 var Shell, Link: Variant;
@@ -59,11 +98,16 @@ begin
   end;
 end;
 procedure InitializeWizard();
+var PrevVault: String;
 begin
   Vault := CreateInputDirPage(wpWelcome,'Planlarım ve notlarım','Verileriniz varsayılan olarak Belgeler\AuroraKasa klasöründe saklanır.',
-    'Önceki sürümden geçiyorsanız mevcut AuroraKasa klasörünüz otomatik korunur. İsterseniz başka bir AuroraKasa klasörü seçebilirsiniz.',False,'');
+    'Eski konumdaki AuroraKasa verileriniz kurulumda otomatik olarak Belgeler\AuroraKasa klasörüne taşınır. İsterseniz başka bir AuroraKasa klasörü seçebilirsiniz.',False,'');
   Vault.Add('AuroraKasa klasörü');
-  Vault.Values[0] := GetPreviousData('Vault', DefaultVaultDir());
+  PrevVault := RemoveBackslashUnlessRoot(Trim(GetPreviousData('Vault', '')));
+  if (PrevVault = '') or IsLegacyVaultDir(PrevVault, '') then
+    Vault.Values[0] := DefaultVaultDir()
+  else
+    Vault.Values[0] := PrevVault;
 end;
 function NextButtonClick(CurPageID: Integer): Boolean;
 var Path: String;
@@ -84,17 +128,42 @@ begin
   Result := (not WizardSilent) or (ExpandConstant('{param:RELAUNCH|0}') = '1');
 end;
 procedure CurStepChanged(CurStep: TSetupStep);
-var ChosenVault: String;
+var
+  RawVault: AnsiString;
+  ExistingVault, TargetVault, DocsVault, LegacyVault, AppVault: String;
 begin
   if CurStep = ssPostInstall then
   begin
     // Remove legacy portable autostart entry to prevent duplicate launches after upgrade
     RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'AuroraPlanner');
-    ChosenVault := RemoveBackslashUnlessRoot(Vault.Values[0]);
-    if not (WizardSilent and FileExists(ExpandConstant('{app}\vault.path'))) then
+    DocsVault := DefaultVaultDir();
+    LegacyVault := ExpandConstant('{localappdata}\Aurora\AuroraKasa');
+    AppVault := ExpandConstant('{app}\AuroraKasa');
+    ExistingVault := '';
+    if LoadStringFromFile(ExpandConstant('{app}\vault.path'), RawVault) then
+      ExistingVault := RemoveBackslashUnlessRoot(Trim(Utf8Decode(RawVault)));
+    if WizardSilent and (ExistingVault <> '') then
     begin
-      ForceDirectories(ChosenVault);
-      if not SaveStringToFile(ExpandConstant('{app}\vault.path'),Utf8Encode(ChosenVault),False) then
+      if IsLegacyVaultDir(ExistingVault, AppVault) then
+        TargetVault := DocsVault
+      else
+        TargetVault := ExistingVault;
+    end
+    else
+    begin
+      TargetVault := RemoveBackslashUnlessRoot(Trim(Vault.Values[0]));
+      if TargetVault = '' then
+        TargetVault := DocsVault;
+    end;
+    if CompareText(TargetVault, DocsVault) = 0 then
+    begin
+      MigrateVaultDir(LegacyVault, DocsVault);
+      MigrateVaultDir(AppVault, DocsVault);
+    end;
+    if (not WizardSilent) or (ExistingVault = '') or (CompareText(ExistingVault, TargetVault) <> 0) then
+    begin
+      ForceDirectories(TargetVault);
+      if not SaveStringToFile(ExpandConstant('{app}\vault.path'),Utf8Encode(TargetVault),False) then
         RaiseException('Kasa konumu kaydedilemedi.');
     end;
   end;

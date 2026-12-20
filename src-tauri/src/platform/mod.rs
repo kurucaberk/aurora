@@ -23,6 +23,7 @@ mod fallback {
     pub fn get_autostart_enabled() -> bool { false }
     pub fn set_autostart_enabled(_enabled: bool) -> bool { false }
     pub fn open_clipboard_history() -> bool { false }
+    pub fn ensure_notification_aumid() {}
     pub fn has_screen_capture_permission() -> bool { true }
     pub fn open_screen_capture_settings() -> bool { false }
     pub fn capture_primary_screen_png_data_url() -> Result<String, String> {

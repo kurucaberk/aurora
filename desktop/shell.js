@@ -876,8 +876,17 @@
       else showToast((res && res.error) || "Yedek oluşturulamadı");
     });
 
-    document.getElementById("desktopTestNotifyBtn")?.addEventListener("click", () => {
-      desktopBridge()?.sendNotification("Aurora Bildirim Testi", "Masaüstü bildirimleri sorunsuz çalışıyor.");
+    document.getElementById("desktopTestNotifyBtn")?.addEventListener("click", async () => {
+      const toggle = document.getElementById("desktopPrefNotify");
+      if (toggle && !toggle.checked) {
+        return showToast("Önce Masaüstü Bildirimleri seçeneğini aç.");
+      }
+      try {
+        const ok = await desktopBridge()?.sendNotification("Aurora Bildirim Testi", "Masaüstü bildirimleri sorunsuz çalışıyor.");
+        showToast(ok ? "Test bildirimi gönderildi." : "Bildirim gönderilemedi; Windows bildirim/Odaklanma Yardımı ayarlarını kontrol et.");
+      } catch (err) {
+        showToast("Bildirim hatası: " + String(err?.message || err));
+      }
     });
 
     document.getElementById("desktopUninstallBtn")?.addEventListener("click", async (e) => {

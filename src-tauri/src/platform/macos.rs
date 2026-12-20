@@ -165,3 +165,5 @@ pub fn capture_primary_screen_png_data_url() -> Result<String, String> {
     }
     Ok(format!("data:image/png;base64,{}", B64.encode(&bytes)))
 }
+
+pub fn ensure_notification_aumid() {}

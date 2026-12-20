@@ -11,9 +11,10 @@ async function checkWeekInChat(page) {
       if (!el.getClientRects().length || getComputedStyle(el).visibility==="hidden") throw Error("Missing "+id);
       const motion=el.querySelector("canvas").getAnimations()[0];
       if (!motion || motion.playState!=="running") throw Error("Paused "+id);
+      await motion.ready;
       const t=motion.currentTime;
-      await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-      if (!(motion.currentTime>t)) throw Error("Frozen "+id);
+      for(let i=0;i<10 && !(motion.currentTime>t);i++) await new Promise(r=>setTimeout(r,50));
+      if (!(motion.currentTime>t)) throw Error("Frozen "+[id,t,motion.currentTime,motion.playState,motion.animationName,document.documentElement.className]);
     }
     const css=getComputedStyle(document.querySelector(".ai-hub-shell"));
     if(!css.backgroundColor.startsWith("rgba(") || !(css.backdropFilter || css.webkitBackdropFilter || "").includes("blur(2px)")) {

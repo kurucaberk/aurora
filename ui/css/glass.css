@@ -14,7 +14,6 @@ html body :is(.sidebar .nav-list .nav-item,.ai-hub-session-row,.cal-mode-btn,.tb
 html body :is(#cmdPaletteBtn,#aiHubToggleSbBtn,#aiHubClosePrefsBtn,#aiHubAttachBtn,.ai-hub-session-del,.aurora-ambient-refresh,.icon-action-btn,.site-nav .icon-btn){
   border-radius:50%;aspect-ratio:1;flex-shrink:0
 }
-html body .tb-win-btn{border-radius:12px}
 html body #aiHubSessionList .ai-hub-session-row{
   align-items:center;gap:2px;padding:3px 5px 3px 10px;border-radius:24px
 }
@@ -28,7 +27,7 @@ html body #aiHubSessionList .ai-hub-session-row{
  }
  :is(.sidebar-brand,.site-nav .brand) img{transition:filter .2s ease}
  :is(.sidebar-brand,.site-nav .brand):hover img{filter:drop-shadow(0 0 5px #5fdad380)}
- html body :is(.nav-item,.nav-links a,.btn,.icon-btn,.tb-tool-btn,.tb-win-btn,.icon-action-btn,.download-card,.ai-hub-session-row,.ai-hub-session-del,.cal-mode-btn,.btn-ghost,.btn-soft,.btn-primary){
+ html body :is(.nav-item,.nav-links a,.btn,.icon-btn,.tb-tool-btn,.icon-action-btn,.download-card,.ai-hub-session-row,.ai-hub-session-del,.cal-mode-btn,.btn-ghost,.btn-soft,.btn-primary){
    transition:box-shadow .18s ease,background-color .18s ease,color .15s ease,border-color .18s ease,opacity .15s ease
  }
  html body [data-glint]:hover{transform:none!important;

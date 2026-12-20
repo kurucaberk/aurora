@@ -309,26 +309,48 @@ html.desktop-app .toast {
   height: 100%;
 }
 
+/* Keep the native hit targets full height. Only the tile around the icon lights up. */
 .tb-win-btn {
+  position: relative;
   width: 44px;
   height: 100%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--muted);
   background: transparent;
   cursor: pointer;
-  transition: background-color 0.12s ease, color 0.12s ease;
 }
-
-.tb-win-btn:hover {
-  background-color: var(--bg);
-  color: var(--text);
+.tb-win-btn::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  height: min(32px, calc(100% - 4px));
+  aspect-ratio: 1;
+  border-radius: 9px;
+  background: linear-gradient(145deg, #ffffff59, transparent 64%), rgba(198, 228, 249, .52);
+  box-shadow: inset 0 0 0 1px #154a7438, inset 0 1px #ffffffb0;
+  opacity: 0;
+  pointer-events: none;
 }
-
-.tb-win-btn.is-close:hover {
-  background-color: #e11d48;
-  color: #ffffff;
+[data-theme="dark"] .tb-win-btn::before {
+  background: linear-gradient(145deg, #ffffff21, transparent 64%), rgba(154, 219, 243, .13);
+  box-shadow: inset 0 0 0 1px #bbeaff52, inset 0 1px #ffffff5c;
+}
+.tb-win-btn.is-close::before {
+  background: linear-gradient(145deg, #ffffff26, transparent 64%), #c62042;
+  box-shadow: inset 0 0 0 1px #ffd4dc70;
+}
+.tb-win-btn svg { position: relative; pointer-events: none; }
+.tb-win-btn:is(:hover,:active,:focus-visible)::before { opacity: 1; }
+#auroraTitlebar .tb-win-btn.is-close:is(:hover,:active,:focus-visible) { color: white; }
+@media (prefers-reduced-motion:no-preference) {
+  .tb-win-btn::before { transition: opacity 110ms ease-out, transform 110ms ease-out; }
+  .tb-win-btn:active::before { transform: scale(.92); }
+}
+@media (forced-colors:active) {
+  .tb-win-btn:is(:hover,:active,:focus-visible)::before { outline: 1px solid Highlight; }
 }
 
 /* Bottom Status Bar */

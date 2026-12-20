@@ -196,6 +196,31 @@ async function run(browser) {
     assert.ok(await page.locator("#northAdd").evaluate(el => el.offsetWidth > 90));
     if (width === 1428) await page.screenshot({path:"desktop-night.png"});
   }
+  async function checkWindowTiles() {
+    for (const id of ["tbMinBtn", "tbMaxBtn", "tbCloseBtn"]) {
+      const button = page.locator("#" + id);
+      const initial = await button.boundingBox();
+      await button.hover();
+      assert.deepEqual(await button.boundingBox(), initial);
+      const tile = await button.evaluate(btn=>{
+        const box = getComputedStyle(btn,"::before");
+        const target = btn.getBoundingClientRect();
+        const icon = btn.querySelector("svg").getBoundingClientRect();
+        return {
+          width:parseFloat(box.width), height:parseFloat(box.height),
+          opacity:box.opacity, radius:parseFloat(box.borderRadius),
+          centered:Math.abs(target.x+target.width/2-icon.x-icon.width/2)<1 &&
+            Math.abs(target.y+target.height/2-icon.y-icon.height/2)<1,
+          fullGlow:btn.hasAttribute("data-glint") || getComputedStyle(btn).boxShadow!=="none"
+        };
+      });
+      assert.ok(tile.centered && !tile.fullGlow && tile.opacity==="1" &&
+        tile.width===tile.height && tile.width<=32 && tile.width>=24 &&
+        tile.radius===9, id+" "+JSON.stringify(tile));
+    }
+    await page.mouse.move(5,120);
+  }
+  await checkWindowTiles();
   const drawer = page.locator("#auroraWorkspaceDrawer");
   const today = page.locator("#calendarGrid [aria-current=date] .cal-today-ring");
   assert.equal(await today.count(), 1);
@@ -276,6 +301,7 @@ async function run(browser) {
   await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
   await page.waitForTimeout(350);
   await checkGlass();
+  await checkWindowTiles();
   await page.screenshot({path:"desktop-morning.png"});
   await page.evaluate(() => document.getElementById("desktopPrefGlass").click());
   await page.waitForTimeout(350);

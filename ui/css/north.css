@@ -2690,7 +2690,7 @@ html.desktop-app:root:root:root[data-theme="dark"] body #seasonalAuroraTopGlow {
     background-color: rgba(9, 24, 38, 0.36) !important;
   }
 
-  html.desktop-app:root:root body #auroraTitlebar :is(.tb-tool-btn, .tb-nav-btn, .tb-win-btn) {
+  html.desktop-app:root:root body #auroraTitlebar :is(.tb-tool-btn, .tb-nav-btn) {
     border-radius: 999px;
     transition: background-color 200ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms ease, box-shadow 200ms ease !important;
   }

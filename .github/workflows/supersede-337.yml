@@ -1,0 +1,21 @@
+name: Supersede Aurora v3.3.7 before publishing
+on:
+  push:
+    branches: ['queue/supersede-3.3.7']
+permissions:
+  actions: write
+jobs:
+  stop-previous-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Stop only the superseded Windows and macOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          url="repos/$GITHUB_REPOSITORY/actions/runs/50693004808"
+          run=$(gh api "$url")
+          jq -e '.path == ".github/workflows/release.yml" and .head_branch == "main" and .head_sha == "5090373127a47d26e7863f5688341c8b3b4be81fbb2143a8d757a492cd172365" and .run_attempt == 1' <<< "$run"
+          if jq -e '.status == "in_progress" or .status == "queued"' <<< "$run"; then
+            gh api -X POST "$url/cancel"
+          fi

@@ -89,6 +89,7 @@
 
     items: {
       create: (item) => backend.items.create(item),
+      createWeek: (week) => backend.items.createWeek(week),
       update: (id, item) => backend.items.update(id, item),
       delete: (id) => backend.items.delete(id),
     },

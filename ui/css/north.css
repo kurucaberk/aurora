@@ -184,7 +184,7 @@ body .ai-hub-msg.is-user .ai-hub-bubble {background:var(--accent)}
     animation-timing-function:linear,ease-in-out;
   }
 }
-html:is(.is-switching-view,.is-aurora-ai-view,.prefs-open,.desktop-sleeping) :is(#seasonalStarfield,#seasonalAuroraTopGlow) canvas,
+html.desktop-sleeping :is(#seasonalStarfield,#seasonalAuroraTopGlow) canvas,
 html.demo-scrolling :is(#seasonalStarfield,#seasonalAuroraTopGlow) canvas {animation-play-state:paused}
 html:root:root body #seasonalAuroraTopGlow {opacity:1!important;background:linear-gradient(90deg,#021327bd,transparent 82%),url(../aurora-night.webp?v=polar322) center 45% /cover!important;mask-image:linear-gradient(black 27%,transparent);-webkit-mask-image:linear-gradient(black 27%,transparent)}
 #northWeek .week-short {display:none}
@@ -1023,6 +1023,16 @@ html:root body :is(.view-subtitle,.hero-meta-row,.live-datetime){
 html:root body :is(.settings-card,.ai-hub-shell,.aurora-ambient-bar,.note-card,.summary-card,.holiday-card,.day-detail-panel){
  --glass-fill:rgba(var(--glass-base),.72)
 }
+/* Keep snow in the background visible through the conversation, away from text. */
+@media (prefers-contrast: no-preference) {
+  html:root:root:not([data-glass=off]) body #view-aurora-ai .ai-hub-shell {
+    --glass-fill: rgba(var(--glass-base),.50);
+    --card-blur: blur(2px) saturate(125%);
+  }
+}
+#aiHubMessages .ai-hub-act-btn[data-week-start] {
+  max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere;line-height:1.5;
+}
 html body #aiHubMessages .ai-hub-msg-text{font-weight:450}
 #aiHubMessages .chat-author{font-weight:700}
 #aiHubMessages .ai-hub-msg-text strong{font-weight:720}
@@ -1126,7 +1136,7 @@ html:root:root body .holiday-card {
   transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
 }
 
-html.demo-app.perf-lite :is(.sidebar, .calendar-board, .day-detail-panel, .ai-daily-card, .summary-card, .note-card, .holiday-card, .ai-hub-shell) {
+html.demo-app.perf-lite :is(.sidebar, .calendar-board, .day-detail-panel, .ai-daily-card, .summary-card, .note-card, .holiday-card) {
   -webkit-backdrop-filter: blur(16px) saturate(155%) !important;
   backdrop-filter: blur(16px) saturate(155%) !important;
 }

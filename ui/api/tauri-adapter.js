@@ -56,6 +56,7 @@
 
     items: {
       create: (item) => invokeSafe("create_item", { item }),
+      createWeek: (week) => invokeSafe("create_week", { week }),
       update: (id, item) => invokeSafe("update_item", { id, item }),
       delete: (id) => invokeSafe("delete_item", { id }),
     },

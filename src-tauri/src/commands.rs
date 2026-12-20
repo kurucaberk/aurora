@@ -44,6 +44,15 @@ pub fn create_item(item: Value, state: State<'_, AppState>) -> Result<Value, Str
 }
 
 #[tauri::command]
+pub fn create_week(week: Value, state: State<'_, AppState>) -> Result<Value, String> {
+    let items = state.db.create_week(&week)?;
+    for item in &items {
+        let _ = vault::sync_item_to_vault(&state.paths, item);
+    }
+    Ok(json!({ "items": items }))
+}
+
+#[tauri::command]
 pub fn update_item(id: String, item: Value, state: State<'_, AppState>) -> Result<Value, String> {
     let updated = state.db.update_item(&id, &item)?;
     let _ = vault::sync_item_to_vault(&state.paths, &updated);

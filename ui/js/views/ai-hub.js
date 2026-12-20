@@ -717,6 +717,76 @@ const AmbientAiManager = {
 // Unified Aurora AI Hub (Chat, Sessions, Vision & Personalization Drawer)
 // ==========================================================================
 
+// A week is a calendar interval in local time, not "today + seven days".
+// Resolve explicit marking requests before a model can collapse them to one date.
+const WeekPlan = {
+  suggest(message, today = new Date()) {
+    const text = DateTimeParser.normalize(message).replace(/[^\w]+/g, " ").trim();
+    if (!/\b(?:isaret(?:le|ler|leyebilir)?|ekle|ekler|kaydet|koy|belirt|boya|ata|ayir)\b/.test(text)) return null;
+    if (/\b(?:sil|kaldir|iptal|haric|disinda|yalnizca|sadece|saat|bugun|yarin|hafta (?:sonu|ici)|isaretleme|ekleme)\b|\d/.test(text)) return null;
+    if (/\b(?:pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar)\w*\b/.test(text)) return null;
+    const ref = text.match(/\b(gelecek|onumuzdeki|bir sonraki|sonraki|obur|diger|bu) hafta(?:m|mi|ma|yi|ya|nin|ki)?\b/);
+    const later = /\b(?:haftaya degil (?:de )?(?:obur|diger) hafta|iki hafta sonra(?:ki)?)\b/.test(text);
+    if (!ref && !later && !/\bhaftaya\b/.test(text)) return null;
+    const themes = [
+      [/\bfinal(?:ler)?\b/,"Final"], [/\bvize(?:ler)?\b/,"Vize"],
+      [/\bbutunleme\b/,"Bütünleme"], [/\bsinav(?:lar)?\b/,"Sınav"],
+      [/\btatil\b/,"Tatil"], [/\bizin\b/,"İzin"], [/\bstaj\b/,"Staj"],
+      [/\bproje\b/,"Proje"], [/\bcalisma\b/,"Çalışma"]
+    ];
+    const matches = themes.filter(([pattern]) => pattern.test(text));
+    if (!matches.length || !/\bhaftasi\w*\b|\b(?:tum|butun|o|tam) haftayi\b|\bhafta boyunca\b/.test(text)) return null;
+    const weeks = later ? 2 : ref?.[1]==="bu" ? 0 : 1;
+    const monday = DateUtils.addDays(today, weeks*7 - (today.getDay()+6)%7);
+    return {
+      op:"addWeek", title:matches[0][1]+" haftası",
+      date:DateUtils.toLocalDateStr(monday), endDate:DateUtils.toLocalDateStr(DateUtils.addDays(monday,6))
+    };
+  },
+
+  dates(plan) {
+    if (plan?.op!=="addWeek" || typeof plan.title!=="string" || !plan.title.trim() ||
+        plan.title.length>100 || plan.time || typeof plan.date!=="string") return null;
+    const start = DateUtils.parseLocalDate(plan.date);
+    if (start?.getDay()!==1) return null;
+    const days = Array.from({length:7},(_,i)=>DateUtils.toLocalDateStr(DateUtils.addDays(start,i)));
+    return days[6]===plan.endDate ? days : null;
+  },
+
+  button(plan) {
+    if (!this.dates(plan)) return null;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ai-hub-act-btn";
+    btn.dataset.weekStart = plan.date;
+    const range = DateUtils.formatShortTurkish(plan.date)+" – "+DateUtils.formatShortTurkish(plan.endDate);
+    const label = plan.title+" · "+range+" · 7 günü işaretle";
+    btn.textContent = label;
+    btn.addEventListener("click", async () => {
+      if (btn.disabled) return;
+      if (btn.dataset.saved) {
+        CalendarView.focusDate(plan.date);
+        Router.navigate("calendar");
+        return;
+      }
+      btn.disabled = true;
+      try {
+        const saved = await DataStore.createWeek(plan);
+        if (!saved) {
+          Toast.show("Hafta kaydedilemedi. Tekrar dene.");
+          return;
+        }
+        btn.dataset.saved = "true";
+        btn.textContent = "Takvimde aç · "+range;
+        Toast.show(saved.length ? plan.title+" için 7 gün işaretlendi." : "Bu hafta zaten işaretli.");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    return btn;
+  },
+};
+
 const AuroraAiHub = {
   sessions: [],
   activeSessionId: "",
@@ -1244,6 +1314,11 @@ const AuroraAiHub = {
         const actsWrap = document.createElement("div");
         actsWrap.className = "ai-hub-actions";
         m.actions.forEach((act) => {
+          if (act?.op === "addWeek") {
+            const week = WeekPlan.button(act);
+            if (week) actsWrap.appendChild(week);
+            return;
+          }
           const btn = document.createElement("button");
           btn.type = "button";
           if (!act || typeof act !== "object") return;
@@ -1371,6 +1446,7 @@ const AuroraAiHub = {
     try {
       const d = await AuroraApi.ai.chat({
         message: text,
+        weekPlan: imgs.length ? null : WeekPlan.suggest(text),
         sessionId: targetSessionId,
         history: histSnapshot,
         imageDataUrls: imgs,

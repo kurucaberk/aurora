@@ -330,6 +330,7 @@ pub fn run() {
             commands::get_state,
             commands::update_settings,
             commands::create_item,
+            commands::create_week,
             commands::update_item,
             commands::delete_item,
             commands::update_habit_profile,

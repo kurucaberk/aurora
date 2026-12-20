@@ -4,7 +4,7 @@ use crate::models::{
 };
 use crate::paths::AppPaths;
 use crate::secrets::{is_masked_key, mask_api_key, SecretStore};
-use chrono::{Local, NaiveDate, NaiveDateTime, TimeDelta};
+use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, TimeDelta};
 use regex::Regex;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
@@ -343,8 +343,42 @@ impl Database {
 
     pub fn upsert_item(&self, raw: &Value, explicit_id: Option<&str>) -> Result<Item, String> {
         let item = local_enrich_item(sanitize_item(raw, explicit_id));
-        let tags_json = serde_json::to_string(&item.tags).unwrap_or_else(|_| "[]".to_string());
         let conn = self.conn.lock().unwrap();
+        Self::write_item(&conn, &item)?;
+        Ok(item)
+    }
+
+    pub fn create_week(&self, week: &Value) -> Result<Vec<Item>, String> {
+        let start = week_start(week).ok_or("Geçersiz hafta aralığı.")?;
+        let title = week["title"].as_str().unwrap_or_default().trim();
+        let folded = tr_fold(title);
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let mut added = Vec::new();
+        {
+            let mut query = tx.prepare(
+                "SELECT title FROM items WHERE date=?1 AND type='event' AND COALESCE(time,'')=''"
+            ).map_err(|e| e.to_string())?;
+            for offset in 0..7 {
+                let date = (start + TimeDelta::days(offset)).to_string();
+                let existing = query.query_map([&date], |row| row.get::<_,String>(0))
+                    .map_err(|e| e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e| e.to_string())?;
+                if existing.iter().any(|name| tr_fold(name.trim()) == folded) { continue; }
+                let id: String = tx.query_row("SELECT 'item_' || lower(hex(randomblob(16)))", [], |r| r.get(0))
+                    .map_err(|e| e.to_string())?;
+                let item = sanitize_item(&json!({
+                    "type":"event", "source":"ai-hub", "title":title, "shortLabel":title, "date":date
+                }), Some(&id));
+                Self::write_item(&tx, &item)?;
+                added.push(item);
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(added)
+    }
+
+    fn write_item(conn: &Connection, item: &Item) -> Result<(), String> {
+        let tags_json = serde_json::to_string(&item.tags).unwrap_or_else(|_| "[]".to_string());
         conn.execute(
             "INSERT OR REPLACE INTO items
              (id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, duration_min)
@@ -368,7 +402,7 @@ impl Database {
         .map_err(|e| e.to_string())?;
         let today = Local::now().format("%Y-%m-%d").to_string();
         let _ = conn.execute("DELETE FROM ai_cache WHERE cache_date = ?1", params![today]);
-        Ok(item)
+        Ok(())
     }
 
     pub fn update_item(&self, id: &str, partial: &Value) -> Result<Item, String> {
@@ -822,6 +856,17 @@ fn row_to_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
     })
 }
 
+// Never expand untrusted chat actions into an arbitrary range.
+pub fn week_start(week: &Value) -> Option<NaiveDate> {
+    if week["op"] != "addWeek" || !week["time"].as_str().unwrap_or("").is_empty() { return None; }
+    let title = week["title"].as_str()?.trim();
+    if title.is_empty() || title.chars().count() > 100 { return None; }
+    let start = NaiveDate::parse_from_str(week["date"].as_str()?, "%Y-%m-%d").ok()?;
+    let end = start.checked_add_signed(TimeDelta::days(6))?;
+    (start.weekday() == chrono::Weekday::Mon && start.to_string() == week["date"].as_str()?
+        && end.to_string() == week["endDate"].as_str()?).then_some(start)
+}
+
 pub fn sanitize_item(raw: &Value, explicit_id: Option<&str>) -> Item {
     let content = raw.get("content").and_then(|v| v.as_str()).unwrap_or("").to_string();
     let mut title = raw.get("title").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
@@ -1152,6 +1197,30 @@ mod tests {
         let secrets = SecretStore::new(paths.clone());
         let db = Database::open(paths, &secrets).unwrap();
         (dir, db)
+    }
+
+    #[test]
+    fn week_is_atomic_and_preserves_individual_plans() {
+        let (_dir,db) = setup();
+        let week = json!({"op":"addWeek","date":"2026-12-28","endDate":"2027-01-03","title":"Final haftası"});
+        let mut bad = week.clone();
+        bad["endDate"] = json!("2027-01-04");
+        assert!(db.create_week(&bad).is_err());
+        db.upsert_item(&json!({"type":"event","title":"Final haftası","date":"2026-12-28"}),Some("first")).unwrap();
+        db.upsert_item(&json!({"type":"event","title":"Final haftası","date":"2026-12-30","time":"10:00"}),Some("exam")).unwrap();
+        db.conn.lock().unwrap().execute_batch(
+            "CREATE TRIGGER fail_midweek BEFORE INSERT ON items WHEN NEW.date='2026-12-31'
+             BEGIN SELECT RAISE(ABORT,'write failed'); END;"
+        ).unwrap();
+        assert!(db.create_week(&week).is_err());
+        assert_eq!(db.list_items().len(),2);
+        db.conn.lock().unwrap().execute_batch("DROP TRIGGER fail_midweek").unwrap();
+        let added = db.create_week(&week).unwrap();
+        assert_eq!(added.len(),6);
+        assert_eq!(added.last().unwrap().date, "2027-01-03");
+        assert!(db.create_week(&week).unwrap().is_empty());
+        assert_eq!(db.list_items().len(),8);
+        assert!(db.item_exists("first") && db.item_exists("exam"));
     }
 
     #[test]

@@ -382,6 +382,19 @@ class DataStoreClass {
     }
   }
 
+  async createWeek(plan) {
+    // Publish one state change only after the complete batch has been accepted.
+    const result = await this._enqueueWrite(() => AuroraApi.items.createWeek(plan));
+    if (!Array.isArray(result?.items) || result.error || result.ok === false) return null;
+    const added = result.items.map(item => this._normalize(item)).filter(Boolean);
+    if (added.length) {
+      this.state.items.unshift(...added);
+      this._save();
+      this._notify("items");
+    }
+    return added;
+  }
+
   createItem(payload, onWrite) {
     const item = this._normalize({ ...payload, updatedAt: new Date().toISOString() });
     this.state.items.unshift(item);

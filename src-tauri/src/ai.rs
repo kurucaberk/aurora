@@ -1,4 +1,4 @@
-use crate::db::{local_enrich_item, Database};
+use crate::db::{local_enrich_item, week_start, Database};
 use crate::models::{utc_now_iso, Item, UserSettings, DEFAULT_MODEL, MAX_VISION_IMAGES};
 use crate::schedule::analyze_day_schedule;
 use crate::secrets::{key_hash, SecretStore};
@@ -336,7 +336,15 @@ impl AiClient {
         let settings = db.preferences();
         let api_key = secrets.get_api_key();
 
-        let (reply, actions, fallback) = if api_key.is_empty() {
+        let week = &payload["weekPlan"];
+        let (reply, actions, fallback) = if images.is_empty() && week_start(week).is_some() {
+            let title = week["title"].as_str().unwrap_or_default();
+            (
+                format!("{title} için pazartesiden pazara 7 günü hazırladım. Aşağıdan takvimine ekleyebilirsin."),
+                vec![week.clone()],
+                false,
+            )
+        } else if api_key.is_empty() {
             (
                 "Sohbete başlamak için Ayarlar’dan NVIDIA anahtarını ekle.".to_string(),
                 Vec::new(),
@@ -348,6 +356,7 @@ impl AiClient {
                 "Sen Aurora kişisel asistanısın. Yanıtını kısa ve sade Türkçeyle yaz. İlk cümlede sonucu söyle. Gerekirse en fazla üç kısa adım öner. Saat ve tarihi açıkça yaz. Kullanıcıya teknik kod, iç talimat veya ham hata gösterme. Bilgi eksikse tek soru sor. Kullanıcı onaylamadan işlemi tamamladığını söyleme. Bugün: {today}. Kullanıcı bağlamı:\n{ctx}\n\n\
                  SADECE JSON döndür: {{\"reply\":\"doğal Türkçe yanıt\",\"actions\":[...]}}.\n\
                  Eklemek için action: {{\"op\":\"add\",\"label\":\"...\",\"title\":\"...\",\"shortLabel\":\"...\",\"content\":\"...\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"priority\":0-3,\"tags\":[\"plan\"]}}.\n\
+                 Kullanıcı tüm haftayı işaretlemek isterse tek bir işlem öner: {{\"op\":\"addWeek\",\"title\":\"Final haftası\",\"date\":\"YYYY-MM-DD\",\"endDate\":\"YYYY-MM-DD\"}}. Başlangıç pazartesi, bitiş aynı haftanın pazarıdır. Haftanın belirli günü veya saati için normal add kullan. Onaydan önce eklendi deme.\n\
                  Silmek için YALNIZCA yukarıdaki listede id'si açıkça bulunan kaydı seç: {{\"op\":\"delete\",\"itemId\":\"GERCEK_ID\",\"label\":\"...\"}}.\n\
                  {}",
                 tone_directive(&settings)
@@ -391,6 +400,8 @@ impl AiClient {
                                         .as_str()
                                         .map(|id| db.item_exists(id))
                                         .unwrap_or(false)
+                                } else if a["op"] == "addWeek" {
+                                    week_start(a).is_some()
                                 } else {
                                     a["op"].as_str() == Some("add") && a["title"].as_str().map(|t| !t.trim().is_empty()).unwrap_or(false)
                                 }

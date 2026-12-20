@@ -484,14 +484,6 @@ a:focus-visible,
     font-size: 12.5px;
   }
 
-  .cal-today-dot {
-    position: absolute;
-    top: 4px;
-    left: 4px;
-    width: 5px;
-    height: 5px;
-  }
-
   .cal-mobile-prio {
     display: block;
     position: absolute;
@@ -844,11 +836,6 @@ html.perf-lite .cal-hover-glow,
 html.perf-lite .cal-day-cell.is-past,
 html.perf-lite .cal-day-cell.is-past:hover {
   transition: none !important;
-}
-
-html.perf-lite .cal-today-dot {
-  animation: none !important;
-  box-shadow: none !important;
 }
 
 html.perf-lite .cmd-overlay {

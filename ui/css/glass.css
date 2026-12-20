@@ -57,3 +57,145 @@ html.palette-swap body,html.palette-swap body *,
 html.palette-swap body *::before,html.palette-swap body *::after{
  transition-duration:0s!important;transition-delay:0s!important
 }
+
+/* One refractive surface per panel. Inner controls use a tint, never a second blur. */
+:root {
+  --panel-tint: rgba(var(--glass-base), .58);
+  --panel-dense: rgba(var(--glass-base), .74);
+  --panel-sheen: var(--glass-sheen);
+  --panel-filter: var(--glass-blur);
+  --panel-offset: 36px;
+  --panel-time: 240ms;
+  --panel-curve: cubic-bezier(.22, .75, .24, 1);
+}
+:root[data-glass="off"] {
+  --panel-tint: var(--surface);
+  --panel-dense: var(--surface);
+  --panel-sheen: none;
+  --panel-filter: none;
+}
+@media (prefers-contrast: more), (forced-colors: active) {
+  :root {
+    --panel-tint: var(--surface);
+    --panel-dense: var(--surface);
+    --panel-sheen: none;
+    --panel-filter: none;
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root:not([data-glass="off"]) {
+    --panel-tint: rgba(var(--glass-base), .89);
+    --panel-dense: rgba(var(--glass-base), .95);
+  }
+}
+
+#view-calendar #northWeek button {
+  border: 1px solid var(--glass-edge);
+  background: var(--panel-sheen) var(--panel-tint);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--panel-filter);
+  backdrop-filter: var(--panel-filter);
+}
+#view-calendar #northWeek button[aria-pressed="true"] {
+  background-color: color-mix(in srgb, var(--accent) 87%, var(--panel-tint));
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+@media (hover:hover) {
+  #view-calendar #northWeek button:not([aria-pressed="true"]):hover {
+    border-color: var(--accent);
+    background-color: color-mix(in srgb, var(--accent) 10%, var(--panel-tint));
+  }
+}
+
+/* Keep selection, holiday ornaments and event markers separate from today. */
+.cal-today-ring {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  pointer-events: none;
+  color: var(--accent);
+  box-shadow: inset 0 0 0 2px currentColor, inset 0 0 12px color-mix(in srgb, currentColor 46%, transparent);
+  opacity: .8;
+}
+#northWeek [aria-pressed="true"] .cal-today-ring { color: var(--on-accent); }
+@keyframes auroraToday {
+  0%, 100% { opacity: .24; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cal-today-ring { animation: auroraToday 3.6s ease-in-out infinite; }
+  html.desktop-sleeping .cal-today-ring { animation-play-state: paused; }
+  #view-calendar #northWeek button {
+    transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+  }
+}
+@media (forced-colors: active) {
+  .cal-today-ring { border: 2px solid Highlight; animation: none; opacity: 1; }
+}
+
+/* The modal stays inside the chat shell. Keep the dimmer free of filters. */
+html:root:root body #aiHubPrefsBackdrop {
+  position: absolute !important;
+  inset: 0 !important;
+  z-index: 60 !important;
+  padding: 0 !important;
+  border-radius: inherit;
+  overflow: hidden;
+  background: rgba(6, 18, 32, .24);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+#aiHubPrefsBackdrop #aiHubPrefsDrawer {
+  width: min(540px, 100%) !important;
+  max-height: 100%;
+  margin: 0;
+  background: var(--panel-sheen) var(--panel-dense);
+  border: 0 !important;
+  border-inline-start: 1px solid var(--glass-edge) !important;
+  border-radius: 20px 0 0 20px !important;
+  box-shadow: var(--glass-shadow), -12px 0 36px rgba(var(--glass-depth), .22);
+  -webkit-backdrop-filter: var(--panel-filter);
+  backdrop-filter: var(--panel-filter);
+}
+#aiHubPrefsDrawer .ai-hub-prefs-head {
+  flex: 0 0 auto;
+  padding: 16px 20px;
+  background: rgba(var(--glass-base), .15);
+  border-bottom: 1px solid var(--glass-edge);
+}
+@media (max-width: 768px) {
+  #aiHubPrefsBackdrop #aiHubPrefsDrawer {
+    width: 100% !important;
+    border-inline-start: 0 !important;
+    border-radius: 0 !important;
+  }
+}
+html:root:root body #aiHubPrefsBackdrop[inert] {
+  pointer-events: none;
+  visibility: hidden;
+  background: transparent;
+}
+#aiHubPrefsBackdrop[inert] #aiHubPrefsDrawer {
+  transform: translateX(var(--panel-offset));
+  opacity: 0;
+}
+
+/* Visibility changes only after exit. Reopening reverses the running transition. */
+@media (prefers-reduced-motion: no-preference) {
+  #auroraWorkspaceDrawer, #aiHubPrefsBackdrop #aiHubPrefsDrawer {
+    transition: transform var(--panel-time) var(--panel-curve), opacity 185ms ease-out;
+  }
+  html:root:root body #aiHubPrefsBackdrop { transition: background-color 190ms ease; }
+  #auroraWorkspaceDrawer:not(.is-open) {
+    transition: transform var(--panel-time) ease-in-out, opacity 190ms 45ms ease-in,
+                visibility 0s var(--panel-time);
+  }
+  html:root:root body #aiHubPrefsBackdrop[inert] {
+    transition: background-color 200ms ease, visibility 0s var(--panel-time);
+  }
+  #aiHubPrefsBackdrop[inert] #aiHubPrefsDrawer {
+    transition: transform var(--panel-time) ease-in-out, opacity 190ms 45ms ease-in;
+  }
+}

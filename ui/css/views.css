@@ -146,26 +146,6 @@
   justify-content: center;
 }
 
-.cal-today-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background-color: #38bdf8;
-  box-shadow: 0 0 8px rgba(56, 189, 248, 0.85);
-  animation: todayDotPulse 2.4s ease-in-out infinite;
-  flex-shrink: 0;
-}
-
-:root:not([data-theme="dark"]) .cal-today-dot {
-  background-color: #0284c7;
-  box-shadow: 0 0 6px rgba(2, 132, 199, 0.55);
-}
-
-@keyframes todayDotPulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.45; transform: scale(0.76); }
-}
-
 .cal-day-cell.is-today .cal-day-num {
   background: var(--accent);
   color: var(--on-accent);

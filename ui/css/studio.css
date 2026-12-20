@@ -109,7 +109,6 @@ body .holiday-card {contain-intrinsic-block-size:auto 280px}
 body .ai-hub-session-row {contain-intrinsic-block-size:auto 58px}
 html.web-app .view {animation:none}
 @media(prefers-reduced-motion:no-preference) {
-  #aiHubPrefsBackdrop:not(.is-hidden) #aiHubPrefsDrawer {animation:auroraEnter var(--motion)}
   @keyframes auroraEnter {from {transform:translateX(16px);opacity:.5} to{transform:none;opacity:1}}
 }
 @media(min-width:769px) {
@@ -166,7 +165,7 @@ html.web-app #view-aurora-ai {width:100%;max-width:none}
 .is-aurora-ai-view :is(#seasonalStarfield,#seasonalSnowCanvas),
 .prefs-open .seasonal-snow-cap {display:none!important}
 .prefs-open #aiHubPrefsBody {
-  background:var(--bg); will-change:scroll-position;
+  will-change:scroll-position;
   transform:translateZ(0); -webkit-overflow-scrolling:touch;
 }
 .prefs-open #aiHubPrefsBody :is(.settings-card,.ai-tone-card,.field-input) {
@@ -177,7 +176,6 @@ html.web-app #view-aurora-ai {width:100%;max-width:none}
    WebKit can then scroll the already painted cards without rasterizing each border. */
 .prefs-open #aiHubPrefsBody .ai-profile-stack {
   transform:translateZ(0);
-  background:var(--bg);
 }
 
 /* Compact rhythm and independent content heights. */

@@ -88,6 +88,7 @@
       drawer.id = "auroraWorkspaceDrawer";
       drawer.className = "aurora-workspace-drawer";
       drawer.setAttribute("aria-label", "Çekmece");
+      drawer.inert = true;
       drawer.setAttribute("aria-hidden", "true");
       drawer.innerHTML = `
         <header class="drawer-header">
@@ -809,6 +810,7 @@
       PluginManager.closeAll("drawer");
       this.isOpen = true;
       const drawerEl = document.getElementById("auroraWorkspaceDrawer");
+      if (drawerEl) drawerEl.inert = false;
       drawerEl?.classList.add("is-open");
       drawerEl?.setAttribute("aria-hidden", "false");
       document.getElementById("tbDrawerBtn")?.classList.add("is-active");
@@ -830,6 +832,10 @@
       this.isOpen = false;
       this.editingId = "";
       const drawerEl = document.getElementById("auroraWorkspaceDrawer");
+      if (drawerEl?.contains(document.activeElement)) {
+        document.getElementById("tbDrawerBtn")?.focus({ preventScroll: true });
+      }
+      if (drawerEl) drawerEl.inert = true;
       drawerEl?.classList.remove("is-open");
       drawerEl?.setAttribute("aria-hidden", "true");
       document.getElementById("tbDrawerBtn")?.classList.remove("is-active");

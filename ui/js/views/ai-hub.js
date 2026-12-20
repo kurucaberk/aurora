@@ -830,7 +830,7 @@ const AuroraAiHub = {
             </div>
           </div>
 
-          <div class="ai-hub-prefs-backdrop is-hidden" id="aiHubPrefsBackdrop">
+          <div class="ai-hub-prefs-backdrop" id="aiHubPrefsBackdrop" inert>
             <div class="ai-hub-prefs-drawer" id="aiHubPrefsDrawer" role="dialog" aria-modal="true" aria-label="AI Kişiselleştirme">
               <div class="ai-hub-prefs-head">
                 <div>
@@ -865,14 +865,14 @@ const AuroraAiHub = {
     if (typeof AiProfileManager !== "undefined") AiProfileManager.renderForm();
     this.settingsOpen = true;
     document.documentElement.classList.add("prefs-open");
-    $("aiHubPrefsBackdrop")?.classList.remove("is-hidden");
+    $("aiHubPrefsBackdrop").inert = false;
     $("aiHubClosePrefsBtn")?.focus({preventScroll:true});
   },
 
   closeSettingsDrawer() {
     this.settingsOpen = false;
     document.documentElement.classList.remove("prefs-open");
-    $("aiHubPrefsBackdrop")?.classList.add("is-hidden");
+    $("aiHubPrefsBackdrop").inert = true;
     $("aiHubOpenPrefsBtn")?.focus({preventScroll:true});
   },
 

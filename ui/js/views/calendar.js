@@ -318,6 +318,16 @@ const CalendarView = {
     });
   },
 
+  markToday(button) {
+    button.setAttribute("aria-current", "date");
+    const ring = document.createElement("span");
+    ring.className = "cal-today-ring";
+    ring.setAttribute("aria-hidden", "true");
+    // Continue the same cycle when a selection rebuilds the grid.
+    ring.style.animationDelay = "-" + (performance.now() % 3600) + "ms";
+    button.append(ring);
+  },
+
   renderGrid() {
     const grid = $("calendarGrid");
     if (!grid) return;
@@ -389,7 +399,6 @@ const CalendarView = {
       if (str === this.selectedDate) cell.classList.add("is-selected");
 
       cell.setAttribute("aria-pressed",String(str===this.selectedDate));
-      if(str===today)cell.setAttribute("aria-current","date");
       cell.setAttribute("aria-label",[DateUtils.formatLongTurkish(str),holiday?.name,
         ...dayItems.map(item=>[item.time,item.title].filter(Boolean).join(" ")),
         ...calExams.map(item=>item.course),calShift?.label].filter(Boolean).join(", "));
@@ -402,16 +411,6 @@ const CalendarView = {
       num.className = "cal-day-num";
       num.textContent = String(dt.getDate());
       numGroup.appendChild(num);
-      if (str === today) {
-        const pulseDot = document.createElement("span");
-        pulseDot.className = "cal-today-dot";
-        pulseDot.title = "Bugün";
-        pulseDot.setAttribute("aria-hidden", "true");
-        // Preserve pulse animation phase across re-renders
-        const pulsePhaseSec = ((performance.now() % 2400) / 1000).toFixed(3);
-        pulseDot.style.animationDelay = `-${pulsePhaseSec}s`;
-        numGroup.appendChild(pulseDot);
-      }
       top.appendChild(numGroup);
       if (dayItems.length > 1) {
         const progress = document.createElement("span");
@@ -573,6 +572,7 @@ const CalendarView = {
         cell.appendChild(dotsWrap);
       }
 
+      if (str === today) this.markToday(cell);
       cell.addEventListener("click", () => {
         if (!inMonth) {
           this.selectedDate = str;
@@ -955,7 +955,6 @@ const CalendarView = {
       button.dataset.date = key;
       button.setAttribute("aria-pressed",String(key===this.selectedDate));
       button.setAttribute("aria-label",DateUtils.formatLongTurkish(key)+", "+list.length+" plan");
-      if (key===today) button.setAttribute("aria-current","date");
       const marks = node("span");
       for (const item of list.slice(0,4)) {
         const mark = node("i");
@@ -968,6 +967,7 @@ const CalendarView = {
       const caption = node("small",list.length ? list.length+" plan" : "Boş");
       caption.className = "week-count";
       button.append(caption);
+      if (key === today) this.markToday(button);
       days.append(button);
       if (!list.length) continue;
       const row = node("button");

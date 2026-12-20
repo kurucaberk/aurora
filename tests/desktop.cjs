@@ -120,6 +120,35 @@ async function run(browser) {
     assert.ok(await page.locator("#northAdd").evaluate(el => el.offsetWidth > 90));
     if (width === 1428) await page.screenshot({path:"desktop-night.png"});
   }
+  const drawer = page.locator("#auroraWorkspaceDrawer");
+  const today = page.locator("#calendarGrid [aria-current=date] .cal-today-ring");
+  assert.equal(await today.count(), 1);
+  assert.equal(await today.evaluate(el => getComputedStyle(el).animationName), "none");
+  await media.send("Emulation.setEmulatedMedia", {features: []});
+  await page.waitForFunction(() => getComputedStyle(document.querySelector(".cal-today-ring")).animationName === "auroraToday");
+  await page.click("#tbDrawerBtn");
+  await drawer.waitFor({state:"visible"});
+  await page.waitForFunction(() => getComputedStyle(document.querySelector("#auroraWorkspaceDrawer")).opacity === "1");
+  assert(await drawer.evaluate(el => {
+    const hasAlpha = node => /^rgba\(.*0\.\d+\)$/.test(getComputedStyle(node).backgroundColor);
+    return getComputedStyle(el).backdropFilter.includes("blur") && hasAlpha(el) &&
+      [".drawer-top-controls",".drawer-composer",".drawer-footer-extras",".drawer-search-input"].every(s => hasAlpha(el.querySelector(s)));
+  }), "Drawer uses one glass layer and translucent controls");
+  await page.screenshot({path:"desktop-drawer.png"});
+  assert(await drawer.evaluate(el => {
+    el.querySelector("#drawerCloseBtn").click();
+    return el.inert && getComputedStyle(el).visibility === "visible" &&
+      el.getAnimations().some(a => a.transitionProperty === "transform");
+  }), "The closing drawer remains visible during its exit");
+  await drawer.waitFor({state:"hidden",timeout:1500});
+  await page.click("#tbDrawerBtn");
+  await page.click("#tbDrawerBtn");
+  await page.click("#tbDrawerBtn");
+  await page.waitForFunction(() => !document.querySelector("#auroraWorkspaceDrawer").inert &&
+    getComputedStyle(document.querySelector("#auroraWorkspaceDrawer")).opacity === "1");
+  await page.click("#drawerCloseBtn");
+  await drawer.waitFor({state:"hidden",timeout:1500});
+  await emulate("no-preference");
   await page.click('[data-cal-mode="timeline"]');
   await page.waitForSelector("#calTlTrack");
   assert(await page.evaluate(()=>{

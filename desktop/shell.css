@@ -461,8 +461,7 @@ html.desktop-sleeping #seasonalAuroraTopGlow::after,
 html.desktop-sleeping #seasonalStarfield,
 html.desktop-sleeping .seasonal-led,
 html.desktop-sleeping .globe-flake,
-html.desktop-sleeping .aurora-star-ring,
-html.desktop-sleeping .cal-today-dot {
+html.desktop-sleeping .aurora-star-ring {
   animation-play-state: paused !important;
 }
 
@@ -646,8 +645,7 @@ html.perf-full #seasonalAuroraTopGlow::after,
 html.perf-full #seasonalStarfield,
 html.perf-full .seasonal-led,
 html.perf-full .globe-flake,
-html.perf-full .aurora-star-ring,
-html.perf-full .cal-today-dot {
+html.perf-full .aurora-star-ring {
   animation-play-state: running !important;
 }
 

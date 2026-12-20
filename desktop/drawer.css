@@ -8,16 +8,22 @@
   top: var(--desktop-titlebar-h);
   right: 0;
   bottom: var(--desktop-statusbar-h);
-  width: 410px;
+  width: 396px;
+  contain: layout style;
   max-width: 94vw;
   z-index: 615;
-  background-color: var(--surface);
-  border-left: 1px solid var(--border);
-  box-shadow: -14px 0 38px rgba(0, 0, 0, 0.28);
+  --drawer-field: rgba(var(--glass-base), .40);
+  color: var(--text);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--glass-radius);
+  background: var(--panel-sheen) var(--panel-tint);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--panel-filter);
+  backdrop-filter: var(--panel-filter);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  transition: border-color 0.15s ease;
+
 }
 
 .aurora-workspace-drawer.is-drag-over {
@@ -49,7 +55,7 @@
   font-size: 10.5px;
   font-weight: 600;
   color: var(--muted);
-  background-color: var(--bg);
+  background-color: var(--drawer-field);
   border: 1px solid var(--border);
   padding: 1px 6px;
   border-radius: 5px;
@@ -61,7 +67,7 @@
   display: flex;
   flex-direction: column;
   gap: 9px;
-  background-color: var(--bg);
+  background-color: rgba(var(--glass-base), .20);
 }
 
 .drawer-search-wrap {
@@ -76,7 +82,7 @@
   padding: 0 30px 0 30px;
   border-radius: 9px;
   border: 1px solid var(--border);
-  background-color: var(--surface);
+  background-color: var(--drawer-field);
   color: var(--text);
   font-size: 12.5px;
   outline: none;
@@ -108,7 +114,7 @@
 }
 
 .drawer-search-clear:hover {
-  background-color: var(--bg);
+  background-color: var(--drawer-field);
   color: var(--text);
 }
 
@@ -124,7 +130,7 @@
   padding: 0 8px;
   border-radius: 9px;
   border: 1px solid var(--border);
-  background-color: var(--surface);
+  background-color: var(--drawer-field);
   color: var(--muted);
   font-size: 12px;
   font-weight: 700;
@@ -155,7 +161,7 @@
   height: 16px;
   line-height: 16px;
   border-radius: 999px;
-  background-color: var(--bg);
+  background-color: var(--drawer-field);
   color: var(--muted);
 }
 
@@ -176,7 +182,7 @@
   padding: 8px;
   border-radius: 10px;
   border: 1px dashed var(--border);
-  background-color: var(--surface);
+  background-color: var(--drawer-field);
 }
 
 .drawer-capture-box:focus-within {
@@ -215,7 +221,7 @@
   padding: 0 8px;
   border-radius: 7px;
   border: 1px solid var(--border);
-  background-color: var(--bg);
+  background-color: var(--drawer-field);
   color: var(--muted);
   font-size: 11px;
   font-weight: 600;
@@ -265,7 +271,7 @@
   gap: 6px;
   padding: 10px 11px;
   border-radius: 11px;
-  background-color: var(--bg);
+  background-color: var(--lg-subsurface);
   border: 1px solid var(--border);
   transition: border-color 0.14s ease;
 }
@@ -348,7 +354,7 @@
   border-radius: 8px;
   border: 1px solid var(--border);
   cursor: zoom-in;
-  background-color: var(--surface);
+  background-color: var(--drawer-field);
 }
 
 .drawer-item-note {
@@ -368,7 +374,7 @@
   font-weight: 600;
   padding: 1px 7px;
   border-radius: var(--radius-pill);
-  background-color: var(--surface);
+  background-color: var(--drawer-field);
   border: 1px solid var(--border);
   color: var(--muted);
   cursor: pointer;
@@ -393,7 +399,7 @@
   padding: 0 9px;
   border-radius: 7px;
   border: 1px solid var(--border);
-  background-color: var(--surface);
+  background-color: var(--drawer-field);
   color: var(--text);
   font-size: 12px;
 }
@@ -401,7 +407,7 @@
 /* Collapsible scratchpad and pinned shortcuts */
 .drawer-footer-extras {
   border-top: 1px solid var(--border);
-  background-color: var(--bg);
+  background-color: rgba(var(--glass-base), .20);
   padding: 8px 14px;
 }
 
@@ -429,7 +435,7 @@
   padding: 8px 10px;
   border-radius: 8px;
   border: 1px solid var(--border);
-  background-color: var(--surface);
+  background-color: var(--drawer-field);
   color: var(--text);
   font-size: 12px;
   line-height: 1.45;
@@ -453,7 +459,7 @@
   gap: 6px;
   padding: 5px 8px;
   border-radius: 8px;
-  background-color: var(--surface);
+  background-color: var(--drawer-field);
   border: 1px solid var(--border);
 }
 
@@ -531,11 +537,6 @@
 }
 
 /* Drawer layout refinements */
-.aurora-workspace-drawer {
-  width: 396px;
-  box-shadow: -6px 0 20px rgba(0, 0, 0, 0.16);
-  contain: layout style;
-}
 
 .drawer-count-pill {
   font-size: 10.5px;
@@ -565,7 +566,7 @@
   padding: 9px 10px;
   border-radius: 10px;
   border: 1px solid var(--border);
-  background-color: var(--surface);
+  background-color: var(--drawer-field);
   transition: border-color 0.14s ease;
 }
 
@@ -617,7 +618,7 @@
 
 .drawer-item-card.is-editing {
   border-color: var(--accent);
-  background-color: var(--surface);
+  background-color: var(--lg-subsurface);
 }
 
 .drawer-edit-form textarea {
@@ -628,7 +629,7 @@
   padding: 7px 9px;
   border-radius: 7px;
   border: 1px solid var(--border);
-  background-color: var(--bg);
+  background-color: var(--drawer-field);
   color: var(--text);
   font-size: 12.5px;
   line-height: 1.48;
@@ -655,20 +656,33 @@
 }
 
 
-/* GPU-composited drawer visibility to avoid layout thrash on first open */
-.aurora-workspace-drawer {
+/* The shared panel transition keeps the drawer painted until it has slid out. */
+.aurora-workspace-drawer:not(.is-open) {
   visibility: hidden;
-  opacity: 0;
   pointer-events: none;
-  transform: translate3d(16px, 0, 0);
-  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease, visibility 0.14s ease, border-color 0.15s ease;
+  opacity: 0;
+  transform: translateX(var(--panel-offset));
 }
 
-.aurora-workspace-drawer.is-open {
-  visibility: visible;
-  opacity: 1;
-  pointer-events: auto;
-  transform: translate3d(0, 0, 0);
+#auroraWorkspaceDrawer :is(.drawer-search-input, .drawer-composer, .drawer-item-card, .drawer-scratchpad) {
+  box-shadow: inset 0 1px rgba(var(--glass-rim), .14);
+  border-color: var(--lg-field-edge);
+}
+#auroraWorkspaceDrawer :is(.drawer-search-input:focus, .drawer-composer:focus-within, .drawer-scratchpad:focus) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+#auroraWorkspaceDrawer .drawer-tab-btn.is-active {
+  background: color-mix(in srgb, var(--accent) 18%, var(--drawer-field));
+  border-color: var(--accent);
+}
+.drawer-footer-extras[open] summary > :last-child { transform: rotate(180deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .drawer-footer-extras summary > :last-child { transition: transform 200ms ease; }
+  .drawer-footer-extras[open] > :not(summary) { animation: drawerReveal 200ms ease-out backwards; }
+  @keyframes drawerReveal {
+    from { opacity: 0; transform: translateY(5px); }
+  }
 }
 
 /* Highlight pulse when jumping to a drawer item from search */

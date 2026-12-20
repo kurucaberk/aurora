@@ -286,10 +286,7 @@ pub fn normalize_duration(v: i64) -> i32 {
 
 pub fn normalize_date(raw: &str) -> String {
     let s = raw.trim();
-    if s.len() < 10 {
-        return String::new();
-    }
-    let slice = &s[..10];
+    let Some(slice) = s.get(..10) else { return String::new() };
     if chrono::NaiveDate::parse_from_str(slice, "%Y-%m-%d").is_ok() {
         slice.to_string()
     } else {
@@ -332,4 +329,11 @@ pub fn tr_fold(input: &str) -> String {
         }
     }
     out
+}
+
+#[test]
+fn date_prefix_does_not_split_utf8() {
+    assert_eq!(normalize_date("2026-12-01T08:15:00"), "2026-12-01");
+    assert_eq!(normalize_date("2026-12-0ş"), "");
+    assert_eq!(normalize_date("2025-02-29"), "");
 }

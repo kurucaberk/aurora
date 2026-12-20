@@ -26,7 +26,31 @@ fn tr_month_name(m: u32) -> &'static str {
     }
 }
 
-fn collect_exams_in_range(start_str: &str, end_str: &str, items: &[Item], settings: &UserSettings) -> Vec<Value> {
+const SLOT_DAYS: i64 = 4;
+
+fn selected_day(date: &str) -> NaiveDate {
+    NaiveDate::parse_from_str(&normalize_date(date), "%Y-%m-%d")
+        .unwrap_or_else(|_| Local::now().date_naive())
+}
+
+pub(crate) fn week_bounds(date: &str) -> (String, String) {
+    let day = selected_day(date);
+    let monday = day - TimeDelta::days(day.weekday().num_days_from_monday() as i64);
+    (monday.to_string(), (monday + TimeDelta::days(6)).to_string())
+}
+
+fn first_slot_day(date: &str) -> NaiveDate {
+    selected_day(date).max(Local::now().date_naive())
+}
+
+pub(crate) fn slot_bounds(date: &str) -> (String, String) {
+    let start = first_slot_day(date);
+    (start.to_string(), (start + TimeDelta::days(SLOT_DAYS - 1)).to_string())
+}
+
+fn collect_exams_in_range<'a>(
+    start_str: &str, end_str: &str, items: impl IntoIterator<Item = &'a Item>, settings: &UserSettings,
+) -> Vec<Value> {
     let mut found: Vec<Value> = Vec::new();
     let mut seen: HashSet<(String, String)> = HashSet::new();
 
@@ -106,18 +130,8 @@ fn collect_exams_in_range(start_str: &str, end_str: &str, items: &[Item], settin
 }
 
 fn compute_exam_week(d_norm: &str, items: &[Item], settings: &UserSettings) -> Value {
-    let Ok(dt) = NaiveDate::parse_from_str(d_norm, "%Y-%m-%d") else {
-        return Value::Null;
-    };
-    let mon_offset = dt.weekday().num_days_from_monday() as i64;
-    let mon = dt - TimeDelta::days(mon_offset);
-    let sun = mon + TimeDelta::days(6);
-    let week_exams = collect_exams_in_range(
-        &mon.format("%Y-%m-%d").to_string(),
-        &sun.format("%Y-%m-%d").to_string(),
-        items,
-        settings,
-    );
+    let (start, end) = week_bounds(d_norm);
+    let week_exams = collect_exams_in_range(&start, &end, items, settings);
     if week_exams.len() < 2 {
         return Value::Null;
     }
@@ -183,6 +197,42 @@ fn compute_exam_week(d_norm: &str, items: &[Item], settings: &UserSettings) -> V
     })
 }
 
+fn interval(it: &Item) -> Option<(i32, i32)> {
+    let start = time_to_min(&it.time)?;
+    Some((start, (start + normalize_duration(it.duration_min as i64)).min(1440)))
+}
+
+fn first_available_minute(today: bool, now_min: i32) -> i32 {
+    if today { (((now_min + 29) / 15) * 15).min(1440) } else { 0 }
+}
+
+#[derive(Debug, PartialEq)]
+struct Gap {
+    start: i32,
+    end: i32,
+    after_event: bool,
+}
+
+// Sorted intervals can be merged while walking them. Overlaps and nested
+// intervals never move the cursor backwards. Keep the original 30-minute floor.
+fn gaps(busy: impl IntoIterator<Item = (i32, i32)>, mut cursor: i32) -> Vec<Gap> {
+    let mut result = Vec::new();
+    let mut after_event = false;
+    for (start, end) in busy {
+        if start - cursor >= 30 {
+            result.push(Gap { start: cursor, end: start, after_event });
+        }
+        if end > cursor {
+            cursor = end;
+            after_event = true;
+        }
+    }
+    if 1440 - cursor >= 30 {
+        result.push(Gap { start: cursor, end: 1440, after_event });
+    }
+    result
+}
+
 pub fn analyze_day_schedule(date_str: &str, items: &[Item], settings: &UserSettings) -> Value {
     let now = Local::now();
     let today_str = now.format("%Y-%m-%d").to_string();
@@ -198,9 +248,8 @@ pub fn analyze_day_schedule(date_str: &str, items: &[Item], settings: &UserSetti
     let mut all_day_items: Vec<&Item> = Vec::new();
 
     for it in items.iter().filter(|i| i.date == d_norm) {
-        if let Some(sm) = time_to_min(&it.time) {
+        if let Some((sm, em)) = interval(it) {
             let dur = normalize_duration(it.duration_min as i64);
-            let em = (sm + dur).min(24 * 60);
             blocks.push(json!({
                 "id": it.id,
                 "title": it.title,
@@ -238,12 +287,16 @@ pub fn analyze_day_schedule(date_str: &str, items: &[Item], settings: &UserSetti
         if blocks[i]["completed"].as_bool().unwrap_or(false) {
             continue;
         }
+        let as_m = blocks[i]["startMin"].as_i64().unwrap_or(0);
+        let ae_m = blocks[i]["endMin"].as_i64().unwrap_or(0);
         for j in (i + 1)..len {
+            // Blocks are sorted by start, so later pairs cannot overlap either.
+            let bs_m = blocks[j]["startMin"].as_i64().unwrap_or(0);
+            if bs_m >= ae_m { break; }
             if blocks[j]["completed"].as_bool().unwrap_or(false) {
                 continue;
             }
-            let (as_m, ae_m) = (blocks[i]["startMin"].as_i64().unwrap_or(0), blocks[i]["endMin"].as_i64().unwrap_or(0));
-            let (bs_m, be_m) = (blocks[j]["startMin"].as_i64().unwrap_or(0), blocks[j]["endMin"].as_i64().unwrap_or(0));
+            let be_m = blocks[j]["endMin"].as_i64().unwrap_or(0);
             if as_m < be_m && bs_m < ae_m {
                 let ta = blocks[i]["title"].as_str().unwrap_or("").to_string();
                 let tb = blocks[j]["title"].as_str().unwrap_or("").to_string();
@@ -272,57 +325,23 @@ pub fn analyze_day_schedule(date_str: &str, items: &[Item], settings: &UserSetti
         }
     }
 
-    let mut free_slots: Vec<Value> = Vec::new();
-    if !is_past {
-        let mut cursor = if is_today {
-            (((now_min + 15 + 14) / 15) * 15).min(24 * 60)
-        } else {
-            0
-        };
-        let mut busy: Vec<(i32, i32)> = blocks
-            .iter()
-            .filter(|b| !b["completed"].as_bool().unwrap_or(false))
-            .map(|b| (b["startMin"].as_i64().unwrap_or(0) as i32, b["endMin"].as_i64().unwrap_or(0) as i32))
-            .collect();
-        busy.sort_by_key(|x| x.0);
-        let mut merged: Vec<(i32, i32)> = Vec::new();
-        for (s, e) in busy {
-            if let Some(last) = merged.last_mut() {
-                if s <= last.1 {
-                    last.1 = last.1.max(e);
-                    continue;
-                }
-            }
-            merged.push((s, e));
-        }
-        let mut prev_event = false;
-        for (s, e) in merged {
-            if s > cursor && (s - cursor) >= 30 {
-                free_slots.push(json!({
-                    "startMin": cursor,
-                    "endMin": s.min(24 * 60),
-                    "start": min_to_time(cursor),
-                    "end": min_to_time(s.min(24 * 60)),
-                    "durationMin": s.min(24 * 60) - cursor,
-                    "hasPrevBlock": prev_event
-                }));
-            }
-            if e > cursor {
-                cursor = e;
-                prev_event = true;
-            }
-        }
-        if cursor < 24 * 60 && (24 * 60 - cursor) >= 30 {
-            free_slots.push(json!({
-                "startMin": cursor,
-                "endMin": 24 * 60,
-                "start": min_to_time(cursor),
-                "end": "24:00",
-                "durationMin": 24 * 60 - cursor,
-                "hasPrevBlock": prev_event
-            }));
-        }
-    }
+    let free_slots: Vec<Value> = if is_past {
+        Vec::new()
+    } else {
+        let busy = blocks.iter()
+            .filter(|b| b["completed"] == false)
+            .map(|b| (b["startMin"].as_i64().unwrap_or(0) as i32, b["endMin"].as_i64().unwrap_or(0) as i32));
+        gaps(busy, first_available_minute(is_today, now_min)).into_iter().map(|gap| {
+            json!({
+                "startMin": gap.start,
+                "endMin": gap.end,
+                "start": min_to_time(gap.start),
+                "end": if gap.end == 1440 { "24:00".to_string() } else { min_to_time(gap.end) },
+                "durationMin": gap.end - gap.start,
+                "hasPrevBlock": gap.after_event
+            })
+        }).collect()
+    };
 
     let exam_busy = collect_exams_in_range(&d_norm, &d_norm, items, settings);
     let exam_week = compute_exam_week(&d_norm, items, settings);
@@ -401,69 +420,59 @@ pub fn find_best_free_slot(
     exclude_id: &str,
 ) -> Value {
     let dur = normalize_duration(duration_min as i64);
-    let today_str = Local::now().format("%Y-%m-%d").to_string();
-    let start_str = {
-        let n = normalize_date(target_date);
-        if n.is_empty() || n < today_str { today_str.clone() } else { n }
-    };
-    let base_dt = NaiveDate::parse_from_str(&start_str, "%Y-%m-%d")
-        .unwrap_or_else(|_| Local::now().date_naive());
-    let filtered: Vec<Item> = items.iter().filter(|i| i.id != exclude_id).cloned().collect();
+    let base_dt = first_slot_day(target_date);
+    let now = Local::now();
+    let now_min = (now.hour() * 60 + now.minute()) as i32;
 
     let instr = tr_fold(&settings.ai_personal_instructions);
     let prefers_morning = instr.contains("sabah") || instr.contains("09:00");
     let prefers_evening = instr.contains("aksam") || instr.contains("gece");
 
     let mut cands: Vec<(f64, String, String, String, String)> = Vec::new();
-    for offset in 0..4i64 {
+    for offset in 0..SLOT_DAYS {
         let cand_dt = base_dt + TimeDelta::days(offset);
-        let cand_date = cand_dt.format("%Y-%m-%d").to_string();
-        let analysis = analyze_day_schedule(&cand_date, &filtered, settings);
-        let load = analysis["blocks"]
-            .as_array()
-            .map(|a| a.iter().filter(|b| !b["completed"].as_bool().unwrap_or(false)).count())
-            .unwrap_or(0) as f64;
-        let has_exam = analysis["examBusy"].as_array().map(|a| !a.is_empty()).unwrap_or(false);
+        let cand_date = cand_dt.to_string();
+        // Scoring only consumes busy intervals and exam presence, not the full
+        // presentation JSON or every conflicting pair in the day.
+        let active = items.iter().filter(|it| !it.completed && it.date == cand_date && it.id != exclude_id);
+        let mut busy: Vec<_> = active.clone().filter_map(interval).collect();
+        busy.sort_unstable();
+        let load = busy.len() as f64;
+        let has_exam = !collect_exams_in_range(&cand_date, &cand_date, active, settings).is_empty();
+        let cursor = first_available_minute(cand_dt == now.date_naive(), now_min);
 
-        if let Some(slots) = analysis["freeSlots"].as_array() {
-            for slot in slots {
-                let s_min = slot["startMin"].as_i64().unwrap_or(0) as i32;
-                let e_min = slot["endMin"].as_i64().unwrap_or(0) as i32;
-                if e_min - s_min < dur {
-                    continue;
+        for Gap { start: s_min, end: e_min, after_event: has_prev } in gaps(busy, cursor) {
+            if e_min - s_min < dur { continue; }
+            let mut earliest = if has_prev && e_min - (s_min + 15) >= dur { s_min + 15 } else { s_min };
+            earliest = ((earliest + 14) / 15) * 15;
+            if earliest + dur > e_min {
+                earliest = s_min;
+            }
+            let mut starts = vec![earliest];
+            for anchor in [9 * 60, 14 * 60, 19 * 60] {
+                if anchor > earliest && anchor + dur <= e_min {
+                    starts.push(anchor);
                 }
-                let has_prev = slot["hasPrevBlock"].as_bool().unwrap_or(false);
-                let mut earliest = if has_prev && e_min - (s_min + 15) >= dur { s_min + 15 } else { s_min };
-                earliest = ((earliest + 14) / 15) * 15;
-                if earliest + dur > e_min {
-                    earliest = s_min;
+            }
+            for st in starts {
+                let hr = st / 60;
+                let mut score = 100.0 - (offset as f64) * 18.0 - load * 4.0;
+                if has_exam { score -= 45.0; }
+                if (9..=12).contains(&hr) {
+                    score += if priority >= 2 || prefers_morning { 12.0 } else { 6.0 };
+                } else if (14..=17).contains(&hr) {
+                    score += 9.0;
+                } else if (18..=20).contains(&hr) {
+                    score += if prefers_evening { 10.0 } else { 2.0 };
+                } else if !(8..22).contains(&hr) {
+                    score -= 48.0;
                 }
-                let mut starts = vec![earliest];
-                for anchor in [9 * 60, 14 * 60, 19 * 60] {
-                    if anchor > earliest && anchor + dur <= e_min {
-                        starts.push(anchor);
-                    }
-                }
-                for st in starts {
-                    let hr = st / 60;
-                    let mut score = 100.0 - (offset as f64) * 18.0 - load * 4.0;
-                    if has_exam { score -= 45.0; }
-                    if (9..=12).contains(&hr) {
-                        score += if priority >= 2 || prefers_morning { 12.0 } else { 6.0 };
-                    } else if (14..=17).contains(&hr) {
-                        score += 9.0;
-                    } else if (18..=20).contains(&hr) {
-                        score += if prefers_evening { 10.0 } else { 2.0 };
-                    } else if !(8..22).contains(&hr) {
-                        score -= 48.0;
-                    }
-                    let reason = if offset == 0 {
-                        "Çakışmasız ilk uygun saat".to_string()
-                    } else {
-                        format!("{} {} en ferah aralık", cand_dt.day(), tr_month_name(cand_dt.month()))
-                    };
-                    cands.push((score, cand_date.clone(), min_to_time(st), min_to_time(st + dur), reason));
-                }
+                let reason = if offset == 0 {
+                    "Çakışmasız ilk uygun saat".to_string()
+                } else {
+                    format!("{} {} en ferah aralık", cand_dt.day(), tr_month_name(cand_dt.month()))
+                };
+                cands.push((score, cand_date.clone(), min_to_time(st), min_to_time(st + dur), reason));
             }
         }
     }
@@ -503,12 +512,12 @@ pub fn find_best_free_slot(
     })
 }
 
-pub fn suggest_conflict_resolutions(date_str: &str, items: &[Item], settings: &UserSettings) -> Value {
+pub fn suggest_conflict_resolutions(date_str: &str, mut items: Vec<Item>, settings: &UserSettings) -> Value {
     let d_norm = {
         let n = normalize_date(date_str);
         if n.is_empty() { Local::now().format("%Y-%m-%d").to_string() } else { n }
     };
-    let analysis = analyze_day_schedule(&d_norm, items, settings);
+    let analysis = analyze_day_schedule(&d_norm, &items, settings);
     let Some(conflicts) = analysis["conflicts"].as_array() else {
         return json!({ "ok": true, "date": d_norm, "proposals": [] });
     };
@@ -516,31 +525,27 @@ pub fn suggest_conflict_resolutions(date_str: &str, items: &[Item], settings: &U
         return json!({ "ok": true, "date": d_norm, "proposals": [] });
     }
 
-    let mut working = items.to_vec();
+    let by_id: HashMap<String, usize> = items.iter().enumerate()
+        .map(|(i, item)| (item.id.clone(), i)).collect();
     let mut moved: HashSet<String> = HashSet::new();
     let mut proposals: Vec<Value> = Vec::new();
 
     for c in conflicts {
         let a_id = c["aId"].as_str().unwrap_or("");
         let b_id = c["bId"].as_str().unwrap_or("");
-        let by_id: HashMap<String, Item> = working.iter().map(|i| (i.id.clone(), i.clone())).collect();
-        let (Some(a), Some(b)) = (by_id.get(a_id), by_id.get(b_id)) else { continue };
-
-        let (mover, anchor) = if a.priority >= b.priority { (b.clone(), a.clone()) } else { (a.clone(), b.clone()) };
+        let (Some(&a), Some(&b)) = (by_id.get(a_id), by_id.get(b_id)) else { continue };
+        let (index, anchor) = if items[a].priority >= items[b].priority { (b, a) } else { (a, b) };
+        let mover = &items[index];
         if !moved.insert(mover.id.clone()) {
             continue;
         }
         let dur = normalize_duration(mover.duration_min as i64);
-        let res = find_best_free_slot(dur, &d_norm, &working, settings, mover.priority, &mover.id);
+        let res = find_best_free_slot(dur, &d_norm, &items, settings, mover.priority, &mover.id);
         let slot = &res["slot"];
         let to_date = slot["date"].as_str().unwrap_or(&d_norm).to_string();
         let to_time = slot["time"].as_str().unwrap_or("10:00").to_string();
         let to_end = slot["endTime"].as_str().unwrap_or("11:00").to_string();
 
-        if let Some(w) = working.iter_mut().find(|x| x.id == mover.id) {
-            w.date = to_date.clone();
-            w.time = to_time.clone();
-        }
         proposals.push(json!({
             "itemId": mover.id,
             "title": mover.title,
@@ -550,9 +555,45 @@ pub fn suggest_conflict_resolutions(date_str: &str, items: &[Item], settings: &U
             "toTime": to_time,
             "toEndTime": to_end,
             "durationMin": dur,
-            "reason": format!("'{}' ile çakışma giderildi", anchor.title)
+            "reason": format!("'{}' ile çakışma giderildi", items[anchor].title)
         }));
+        items[index].date = to_date;
+        items[index].time = to_time;
     }
 
     json!({ "ok": true, "date": d_norm, "proposals": proposals })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nested_and_touching_blocks_keep_the_same_free_windows() {
+        assert_eq!(gaps([(30,90),(45,60),(90,180),(205,255)],0), vec![
+            Gap {start:0,end:30,after_event:false},
+            Gap {start:255,end:1440,after_event:true},
+        ]);
+        assert!(gaps([(100,1440)],150).is_empty());
+        assert_eq!(first_available_minute(true,1438),1440);
+        assert_eq!(first_available_minute(true,541),570);
+    }
+
+    #[test]
+    fn proposals_follow_prior_moves_and_leave_completed_items_alone() {
+        let settings = UserSettings::default();
+        let day = "2099-12-31";
+        let items = ["A","B","C","D"].iter().map(|id| crate::db::sanitize_item(&json!({
+            "title":id,"date":day,"time":"09:00","completed":*id=="D",
+            "priority":if *id=="A" {3} else {1}
+        }),Some(id))).collect();
+        let out = suggest_conflict_resolutions(day,items,&settings);
+        let proposals = out["proposals"].as_array().unwrap();
+        assert_eq!(proposals.len(),2);
+        assert_eq!(proposals[0]["itemId"], "B");
+        assert_eq!(proposals[1]["itemId"], "C");
+        assert_ne!((&proposals[0]["toDate"],&proposals[0]["toTime"]),
+                   (&proposals[1]["toDate"],&proposals[1]["toTime"]));
+        assert_eq!(slot_bounds(day), (day.into(),"2100-01-03".into()));
+    }
 }

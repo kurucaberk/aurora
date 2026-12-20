@@ -17,13 +17,13 @@ Türkçe bir cümleden takvim kaydı oluşturun, çakışan saatleri görün ve 
 
 ## Güncelleme ve kaldırma
 
-**Windows** · Eski sürümden geçerken bir kez GitHub Releases üzerinden Aurora.exe kurulum paketini çalıştırın. Varsayılan kurulum klasörünü ve mevcut AuroraKasa klasörünüzü seçin. Yeni kurulumlarda veriler `%LOCALAPPDATA%\Aurora\AuroraKasa` altında saklanır.
+**Windows** · Eski sürümden geçerken bir kez GitHub Releases üzerinden Aurora.exe kurulum paketini çalıştırın. Varsayılan kurulum klasörünü ve mevcut AuroraKasa klasörünüzü seçin. Yeni kurulumlarda varsayılan klasör `Belgeler\AuroraKasa` olur. `%LOCALAPPDATA%\Aurora\AuroraKasa` mevcutsa eski konum korunur.
 
-Sonraki sürümler otomatik güncelleme açıkken başlangıçta ve altı saatte bir denetlenir. Yeni paket özel önbelleğe alınır. Aurora’dan tamamen çıktığınızda aynı klasöre kurulur. Tepsiye küçültmek çıkış sayılmaz. Otomatik güncellemeyi masaüstü ayarlarından kapatabilirsiniz. GitHub’daki resmî yayının ve paketin otomasyon hesabı, dosya boyutu ve SHA-256 değerleri denetlenir. Paketler yayıncı imzası taşımaz. Windows ilkeniz kurulumu engelleyebilir.
+Sonraki sürümler otomatik güncelleme açıkken başlangıçta ve altı saatte bir denetlenir. Yeni paket özel önbelleğe alınır. Paket doğrulandıktan sonra Aurora etkin düzenlemenin bitmesini bekler, kendini günceller ve yeniden açılır. Tahmini kurulum süresi en fazla 1 dakikadır. İndirme süresi bağlantıya bağlıdır. Otomatik güncellemeyi masaüstü ayarlarından kapatabilirsiniz. GitHub’daki resmî yayının ve paketin otomasyon hesabı, dosya boyutu ve SHA-256 değerleri denetlenir. Paketler yayıncı imzası taşımaz. Windows ilkeniz kurulumu engelleyebilir.
 
-**macOS** · Sürüm bildirimi geldiğinde DMG’yi açıp Aurora’yı Uygulamalar klasörüne sürükleyin ve **Değiştir** seçin.
+**macOS** · İlk kurulumda Aurora’yı Uygulamalar klasörüne sürükleyin. Otomatik güncelleme için uygulamanın bulunduğu klasöre yazma izni gerekir.
 
-Windows’ta Ayarlar → Uygulamalar → Yüklü uygulamalar → Aurora → Kaldır yolunu izleyin veya kurulum klasöründen unins000.exe dosyasını çalıştırın. Kasanız korunur.
+Windows’ta Ayarlar → Uygulamalar → Yüklü uygulamalar → Aurora → Kaldır yolunu izleyin veya kurulum klasöründen unins000.exe dosyasını çalıştırın. Kaldırırken **Evet** varsayılan olarak seçilidir ve AuroraKasa korunur. Silme işlemi için **Hayır** seçildikten sonra ikinci bir onay gerekir. Sessiz kaldırma verileri her zaman korur.
 
 ## Güncellemeden sonra otomatik temizlik
 

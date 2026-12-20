@@ -140,6 +140,29 @@ pub fn start_edge_resize(window: &WebviewWindow, edge: &str) -> bool {
     }
 }
 
+/// Read the installer's per-user registration for a custom target directory.
+pub fn installed_location() -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    let subkey = to_wide(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\com.kurucaberk.aurora_is1");
+    let name = to_wide("InstallLocation");
+    let mut key: HKEY = null_mut();
+    let mut buf = vec![0u16; 32768];
+    let mut size = (buf.len() * 2) as u32;
+    let mut kind = 0u32;
+    unsafe {
+        if RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_READ, &mut key) != 0 {
+            return None;
+        }
+        let status = RegQueryValueExW(key, name.as_ptr(), null(), &mut kind,
+                                      buf.as_mut_ptr().cast(), &mut size);
+        RegCloseKey(key);
+        if status != 0 || kind != REG_SZ || size % 2 != 0 { return None; }
+    }
+    buf.truncate(size as usize / 2);
+    if buf.last() == Some(&0) { buf.pop(); }
+    Some(std::path::PathBuf::from(std::ffi::OsString::from_wide(&buf)))
+}
+
 const RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE_NAME: &str = "AuroraPlanner";
 

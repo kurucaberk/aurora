@@ -128,44 +128,98 @@ fn require_exact_package_and_version() {
 }
 
 pub(crate) fn compute_sha256(path: &Path) -> Result<String, String> {
-    let bytes = fs::read(path).map_err(|e| e.to_string())?;
-    let mut h = Sha256::new();
-    h.update(&bytes);
-    Ok(hex::encode(h.finalize()))
+    let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut hash = Sha256::new();
+    std::io::copy(&mut file, &mut hash).map_err(|e| e.to_string())?;
+    Ok(hex::encode(hash.finalize()))
 }
 
-// Never overwrite another file at the staging path. Reuse a verified interrupted download.
-fn stage_package(path: &Path, bytes: &[u8], expected: &str) -> std::io::Result<()> {
-    use std::io::{Error, ErrorKind, Write};
-    if path.try_exists()? {
-        if crate::cleanup::ordinary(path).is_some_and(|m| m.is_file() && m.len() == bytes.len() as u64)
-            && compute_sha256(path).as_deref() == Ok(expected) { return Ok(()); }
-        return Err(Error::new(ErrorKind::AlreadyExists, "Geçici konumda başka bir dosya var. Dosya korundu."));
+const MAX_MANIFEST: usize = 65_536;
+const MAX_PACKAGE: u64 = 100_000_000;
+
+pub(crate) async fn manifest_hash(mut response: reqwest::Response, asset: &str) -> Result<String, String> {
+    let invalid = "Geçersiz doğrulama dosyası.";
+    if response.content_length().unwrap_or(0) > MAX_MANIFEST as u64 {
+        return Err(invalid.into());
     }
-    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or(ErrorKind::InvalidInput)?)?;
-    tmp.write_all(bytes)?;
-    tmp.as_file().sync_all()?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| invalid)? {
+        if chunk.len() > MAX_MANIFEST - bytes.len() { return Err(invalid.into()); }
+        bytes.extend_from_slice(&chunk);
+    }
+    let text = std::str::from_utf8(&bytes).map_err(|_| invalid)?;
+    let hash = extract_sha256_for_asset(text.trim_start_matches('\u{feff}'), asset);
+    if hash.is_empty() { return Err("SHA-256 bilgisi bulunamadı.".into()); }
+    Ok(hash)
+}
+
+// A failed or cancelled download drops the temporary file. Do not expose the
+// final name until the complete stream matches the expected size and digest.
+pub(crate) async fn stage_package(
+    mut response: reqwest::Response, path: &Path, expected: &str, size: Option<u64>,
+) -> Result<(), String> {
+    use tokio::io::{AsyncWriteExt, BufWriter};
+    let invalid = "Dosya doğrulanamadı. İndirme iptal edildi.";
+    let limit = size.unwrap_or(MAX_PACKAGE).min(MAX_PACKAGE);
+    if limit == 0 || response.content_length().is_some_and(|len| len > limit) {
+        return Err(invalid.into());
+    }
+    if path.try_exists().map_err(|e| e.to_string())? {
+        if crate::cleanup::ordinary(path).is_some_and(|m| m.is_file() && m.len() <= limit
+            && size.map_or(true, |s| m.len() == s))
+            && compute_sha256(path).as_deref() == Ok(expected) { return Ok(()); }
+        return Err("Geçici konumda başka bir dosya var. Dosya korundu.".into());
+    }
+
+    let dir = path.parent().ok_or("Güncelleme klasörü bulunamadı.")?;
+    let (file, tmp) = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?.into_parts();
+    let mut writer = BufWriter::with_capacity(64 * 1024, tokio::fs::File::from_std(file));
+    let mut hash = Sha256::new();
+    let mut count = 0u64;
+    while let Some(chunk) = response.chunk().await.map_err(|_| "İndirme tamamlanamadı.")? {
+        if chunk.len() as u64 > limit - count { return Err(invalid.into()); }
+        writer.write_all(&chunk).await.map_err(|e| e.to_string())?;
+        hash.update(&chunk);
+        count += chunk.len() as u64;
+    }
+    if count == 0 || size.is_some_and(|s| count != s) || hex::encode(hash.finalize()) != expected {
+        return Err(invalid.into());
+    }
+    writer.flush().await.map_err(|e| e.to_string())?;
+    writer.get_ref().sync_all().await.map_err(|e| e.to_string())?;
+    drop(writer);
     #[cfg(windows)]
     {
-        // Preserve the internet zone when downloading outside a browser.
-        let mut zone = tmp.path().as_os_str().to_os_string();
+        let mut zone = tmp.as_os_str().to_os_string();
         zone.push(":Zone.Identifier");
-        fs::write(std::path::PathBuf::from(zone), b"[ZoneTransfer]\r\nZoneId=3\r\n")?;
+        fs::write(std::path::PathBuf::from(zone), b"[ZoneTransfer]\r\nZoneId=3\r\n")
+            .map_err(|e| e.to_string())?;
     }
-    tmp.persist_noclobber(path).map_err(|e| e.error)?;
-    Ok(())
+    tmp.persist_noclobber(path).map_err(|e| e.error.to_string())
 }
 
 #[test]
-fn staging_preserves_unrecognized_files_and_reuses_matching_packages() {
-    let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("Aurora.update.new.exe");
-    let hash = hex::encode(Sha256::digest(b"next"));
-    stage_package(&path,b"next",&hash).unwrap();
-    stage_package(&path,b"next",&hash).unwrap();
-    fs::write(&path,b"mine").unwrap();
-    assert!(stage_package(&path,b"next",&hash).is_err());
-    assert_eq!(fs::read(&path).unwrap(),b"mine");
+fn streaming_checks_size_digest_and_preserves_unrecognized_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Aurora.update.new.exe");
+    let body = vec![7u8; 150_000];
+    let size = body.len() as u64;
+    let hash = hex::encode(Sha256::digest(&body));
+    let response = || reqwest::Response::from(tauri::http::Response::new(body.clone()));
+    tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(async {
+        assert!(manifest_hash(response(), "Aurora.exe").await.is_err());
+        assert!(stage_package(response(), &path, "bad", None).await.is_err());
+        for invalid in [0, size - 1, size + 1] {
+            assert!(stage_package(response(), &path, &hash, Some(invalid)).await.is_err());
+        }
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+        stage_package(response(), &path, &hash, Some(size)).await.unwrap();
+        assert_eq!(compute_sha256(&path).unwrap(), hash);
+        stage_package(response(), &path, &hash, Some(size)).await.unwrap();
+        fs::write(&path, b"mine").unwrap();
+        assert!(stage_package(response(), &path, &hash, None).await.is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"mine");
+    });
 }
 
 pub async fn check_for_updates(repo_override: &str, configured_repo: &str) -> Value {
@@ -303,33 +357,19 @@ pub async fn apply_update(download_url: &str, asset_name: &str, checksum_url: &s
         Err(e) => return json!({ "ok": false, "error": e.to_string() }),
     };
 
-    let mut expected_sha = String::new();
-    {
-        if let Ok(r) = client.get(checksum_url).send().await {
-            if r.status().is_success() {
-                if let Ok(txt) = r.text().await {
-                    expected_sha = extract_sha256_for_asset(&txt, asset_name);
-                }
-            }
-        }
-    }
-
-    if expected_sha.len() != 64 || !expected_sha.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return json!({ "ok": false, "error": "SHA-256 bilgisi doğrulanamadı. Güncelleme iptal edildi." });
-    }
+    let manifest = match client.get(checksum_url).send().await {
+        Ok(r) if r.status().is_success() => r,
+        _ => return json!({"ok":false, "error":"SHA-256 bilgisi doğrulanamadı. Güncelleme iptal edildi."}),
+    };
+    let expected_sha = match manifest_hash(manifest, asset_name).await {
+        Ok(hash) => hash,
+        Err(e) => return json!({"ok":false, "error":e}),
+    };
     let resp = match client.get(download_url).send().await {
         Ok(r) if r.status().is_success() => r,
         Ok(r) => return json!({ "ok": false, "error": format!("İndirme hatası: HTTP {}", r.status().as_u16()) }),
         Err(e) => return json!({ "ok": false, "error": format!("İndirilemedi: {e}") }),
     };
-    let bytes = match resp.bytes().await {
-        Ok(b) => b,
-        Err(e) => return json!({ "ok": false, "error": format!("İndirme tamamlanamadı: {e}") }),
-    };
-
-    if hex::encode(Sha256::digest(&bytes)) != expected_sha {
-        return json!({ "ok": false, "error": "SHA-256 uyuşmuyor. Güncelleme iptal edildi." });
-    }
     #[cfg(target_os = "macos")]
     let staged = {
         let Some(dir) = crate::cleanup::cache_dir() else {
@@ -340,7 +380,7 @@ pub async fn apply_update(download_url: &str, asset_name: &str, checksum_url: &s
     #[cfg(not(target_os = "macos"))]
     let staged = exe_dir.join("Aurora.update.new.exe");
 
-    if let Err(e) = stage_package(&staged, &bytes, &expected_sha) {
+    if let Err(e) = stage_package(resp, &staged, &expected_sha, None).await {
         return json!({ "ok": false, "error": format!("Dosya yazılamadı: {e}") });
     }
 
@@ -425,13 +465,11 @@ pub(crate) async fn fetch_release(url: &str, asset: &str, sums: &str, dir: &Path
         .user_agent(format!("Aurora-Desktop/{APP_VERSION}")).build().map_err(|e|e.to_string())?;
     let fail = |_: reqwest::Error| "GitHub bağlantısı kurulamadı. Tekrar dene.".to_string();
     let manifest = client.get(sums).send().await.and_then(|r|r.error_for_status()).map_err(fail)?;
-    if manifest.content_length().unwrap_or(0)>65536 {return Err("Geçersiz doğrulama dosyası.".into());}
-    let hash = extract_sha256_for_asset(&manifest.text().await.map_err(fail)?,asset);
-    if hash.is_empty() {return Err("SHA-256 bilgisi bulunamadı.".into());}
+    let hash = manifest_hash(manifest, asset).await?;
     if pinned.is_some_and(|(digest, _)| digest != hash) {
         return Err("Paket ve yayın bilgileri eşleşmiyor.".into());
     }
-    let valid_size = |size| (1..=100_000_000).contains(&size)
+    let valid_size = |size| (1..=MAX_PACKAGE).contains(&size)
         && pinned.map_or(true, |(_, expected)| size == expected);
     let name = if pinned.is_some() { if asset == "Aurora.exe" { format!("setup-{hash}.exe") } else { format!("update-{hash}.dmg") } } else if asset == "Aurora.exe" { format!("Aurora-{tag}-Setup.exe") } else { format!("Aurora-{tag}.dmg") };
     let dest = dir.join(&name);
@@ -441,15 +479,7 @@ pub(crate) async fn fetch_release(url: &str, asset: &str, sums: &str, dir: &Path
         }
         return Err("Aynı konumda farklı bir dosya var. Dosya korundu.".into());
     }
-    let mut response = client.get(url).send().await.and_then(|r|r.error_for_status()).map_err(fail)?;
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(fail)? {
-        if bytes.len()+chunk.len()>100_000_000 {return Err("Paket boyutu beklenenden büyük.".into());}
-        bytes.extend_from_slice(&chunk);
-    }
-    if !valid_size(bytes.len() as u64) || hex::encode(Sha256::digest(&bytes))!=hash {
-        return Err("Dosya doğrulanamadı. İndirme iptal edildi.".into());
-    }
-    stage_package(&dest,&bytes,&hash).map_err(|e|e.to_string())?;
+    let response = client.get(url).send().await.and_then(|r|r.error_for_status()).map_err(fail)?;
+    stage_package(response, &dest, &hash, pinned.map(|(_, size)| size)).await?;
     Ok(name)
 }

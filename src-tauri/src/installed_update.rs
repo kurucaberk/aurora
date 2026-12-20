@@ -21,9 +21,17 @@ struct Package {
 fn installed_dir() -> Option<PathBuf> {
     let local = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
     let programs = local.join("Programs");
-    let dir = programs.join("Aurora");
-    if !local.is_absolute() || ![&local, &programs, &dir].iter().all(|p| cleanup::directory(p))
-        || std::env::current_exe().ok()? != dir.join("Aurora.exe")
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?.to_owned();
+    if dir == programs.join("Aurora") {
+        if !cleanup::directory(&programs) { return None; }
+    } else {
+        let registered = crate::platform::installed_location()?;
+        if !registered.is_absolute() || !cleanup::directory(&registered)
+            || registered.canonicalize().ok()? != dir.canonicalize().ok()? { return None; }
+    }
+    if !local.is_absolute() || !cleanup::directory(&local) || !dir.is_absolute()
+        || !cleanup::directory(&dir) || exe != dir.join("Aurora.exe")
         || !["Aurora.exe", "unins000.exe", "vault.path"].iter().all(|p|
              cleanup::ordinary(&dir.join(p)).is_some_and(|m| m.is_file())) {
         return None;
@@ -85,7 +93,7 @@ pub async fn prepare(url: &str, asset: &str, sums: &str, automatic: bool, relaun
         return Err(INVALID.into());
     }
     if installed_dir().is_none() {
-        return Err("Otomatik kurulum için Aurora’yı bir kez varsayılan klasöre kur.".into());
+        return Err("Otomatik güncelleme için kurulum sihirbazıyla yüklenen Aurora’yı aç.".into());
     }
     let enabled = || !UNINSTALL.load(Ordering::SeqCst)
         && (!automatic || state.config.lock().unwrap().auto_update_check);
@@ -198,3 +206,7 @@ mod tests {
         assert!(!path.exists() && unrelated.exists());
     }
 }
+
+#[cfg(test)]
+#[path = "update_smoke.rs"]
+mod update_smoke;

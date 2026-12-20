@@ -4,7 +4,6 @@ use crate::schedule::analyze_day_schedule;
 use crate::secrets::{key_hash, SecretStore};
 use chrono::{Local, TimeDelta};
 use serde_json::{json, Value};
-use std::collections::HashSet;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -143,16 +142,19 @@ impl AiClient {
             }
         }
 
-        let settings = db.get_settings(secrets, false);
-        let items = db.list_items();
+        let settings = db.preferences();
         let api_key = secrets.get_api_key();
+        let daily_fallback = || {
+            let (start, end) = crate::schedule::week_bounds(&today);
+            build_local_daily(&today, &db.calendar_items(&start, &end, None), &settings)
+        };
 
         if api_key.is_empty() {
-            let local = build_local_daily(&today, &items, &settings);
+            let local = daily_fallback();
             return json!({ "cached": false, "fallback": true, "data": local });
         }
 
-        let summary = build_context_summary(&today, &items, &settings);
+        let summary = build_context_summary(&today, &db.active_context(), &settings);
         let sys = format!(
             "Sen Aurora kişisel planlama asistanısın. SADECE geçerli JSON döndür: \
              {{\"headline\":\"kısa başlık\",\"suggestion\":\"2 cümle doğal Türkçe tavsiye\",\"quickActions\":[{{\"label\":\"kısa buton\",\"title\":\"etkinlik başlığı\",\"shortLabel\":\"tek kelime\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"priority\":2,\"tags\":[\"plan\"]}}]}}. \
@@ -173,25 +175,24 @@ impl AiClient {
                         return json!({ "cached": false, "fallback": false, "data": obj });
                     }
                 }
-                let local = build_local_daily(&today, &items, &settings);
+                let local = daily_fallback();
                 json!({ "cached": false, "fallback": true, "errorReason": "AI çıktısı ayrıştırılamadı.", "data": local })
             }
             Err(err) => {
-                let local = build_local_daily(&today, &items, &settings);
+                let local = daily_fallback();
                 json!({ "cached": false, "fallback": true, "errorReason": err, "data": local })
             }
         }
     }
 
     pub async fn get_ambient(&self, force: bool, db: &Database, secrets: &SecretStore) -> Value {
-        let settings = db.get_settings(secrets, false);
+        let settings = db.preferences();
         if !settings.ai_ambient_enabled {
             return json!({ "ok": true, "disabled": true, "mode": "off", "insights": {} });
         }
         let today = Local::now().format("%Y-%m-%d").to_string();
-        let items = db.list_items();
         // Cache the exact context and instructions used to generate these insights.
-        let ctx = build_context_summary(&today, &items, &settings);
+        let ctx = build_context_summary(&today, &db.active_context(), &settings);
         let fp = key_hash(&format!("{ctx}\0{}", tone_directive(&settings)));
 
         if !force {
@@ -209,7 +210,8 @@ impl AiClient {
         }
 
         let api_key = secrets.get_api_key();
-        let local = build_local_ambient(&today, &items, &settings);
+        let (start, end) = crate::schedule::week_bounds(&today);
+        let local = build_local_ambient(&today, &db.calendar_items(&start, &end, None), &settings, db.unscheduled_count());
         if api_key.is_empty() {
             return json!({ "ok": true, "mode": "local", "cached": false, "insights": local, "updatedAt": utc_now_iso() });
         }
@@ -254,7 +256,7 @@ impl AiClient {
         if prompt.is_empty() {
             return json!({ "fallback": true, "summary": "Plan metni boş.", "actions": [] });
         }
-        let settings = db.get_settings(secrets, false);
+        let settings = db.preferences();
         let api_key = secrets.get_api_key();
 
         let local_fb = || {
@@ -331,8 +333,7 @@ impl AiClient {
         }
 
         let today = Local::now().format("%Y-%m-%d").to_string();
-        let settings = db.get_settings(secrets, false);
-        let items = db.list_items();
+        let settings = db.preferences();
         let api_key = secrets.get_api_key();
 
         let (reply, actions, fallback) = if api_key.is_empty() {
@@ -342,7 +343,7 @@ impl AiClient {
                 true,
             )
         } else {
-            let ctx = build_context_summary(&today, &items, &settings);
+            let ctx = build_context_summary(&today, &db.active_context(), &settings);
             let sys = format!(
                 "Sen Aurora kişisel asistanısın. Yanıtını kısa ve sade Türkçeyle yaz. İlk cümlede sonucu söyle. Gerekirse en fazla üç kısa adım öner. Saat ve tarihi açıkça yaz. Kullanıcıya teknik kod, iç talimat veya ham hata gösterme. Bilgi eksikse tek soru sor. Kullanıcı onaylamadan işlemi tamamladığını söyleme. Bugün: {today}. Kullanıcı bağlamı:\n{ctx}\n\n\
                  SADECE JSON döndür: {{\"reply\":\"doğal Türkçe yanıt\",\"actions\":[...]}}.\n\
@@ -381,7 +382,6 @@ impl AiClient {
                     secrets.set_verified_hash(&key_hash(&api_key));
                     if let Some(obj) = extract_json_object(&raw) {
                         let r = obj["reply"].as_str().unwrap_or(&raw).trim().to_string();
-                        let valid_ids: HashSet<&str> = items.iter().map(|i| i.id.as_str()).collect();
                         let raw_acts = obj["actions"].as_array().cloned().unwrap_or_default();
                         let safe_acts: Vec<Value> = raw_acts
                             .into_iter()
@@ -389,7 +389,7 @@ impl AiClient {
                                 if a["op"].as_str() == Some("delete") {
                                     a["itemId"]
                                         .as_str()
-                                        .map(|id| valid_ids.contains(id))
+                                        .map(|id| db.item_exists(id))
                                         .unwrap_or(false)
                                 } else {
                                     a["op"].as_str() == Some("add") && a["title"].as_str().map(|t| !t.trim().is_empty()).unwrap_or(false)
@@ -459,7 +459,7 @@ impl AiClient {
             .map(|s| s.to_string())
             .unwrap_or_else(|| Local::now().format("%Y-%m-%d").to_string());
         let hint = payload["hint"].as_str().unwrap_or("").trim();
-        let settings = db.get_settings(secrets, false);
+        let settings = db.preferences();
 
         let sys = format!(
             "Sen Aurora Vision AI'sın. Görsellerdeki ders programı, sınav takvimi, uçak/tren bileti veya notları çıkar. \
@@ -542,9 +542,10 @@ impl AiClient {
             let needs_label = it.short_label.trim().is_empty();
             let needs_tags = it.tags.is_empty();
             if needs_label || needs_tags {
-                let enriched = local_enrich_item(it.clone());
-                if enriched.short_label != it.short_label || enriched.tags != it.tags || enriched.priority != it.priority {
-                    db.update_item_enrichment(&it.id, &enriched.short_label, &enriched.tags, enriched.priority);
+                let before = (it.short_label.clone(), it.tags.clone(), it.priority);
+                let enriched = local_enrich_item(it);
+                if enriched.short_label != before.0 || enriched.tags != before.1 || enriched.priority != before.2 {
+                    db.update_item_enrichment(&enriched.id, &enriched.short_label, &enriched.tags, enriched.priority);
                     updated += 1;
                 }
             }
@@ -592,7 +593,7 @@ impl AiClient {
         }
 
         let today = Local::now().format("%Y-%m-%d").to_string();
-        let settings = db.get_settings(secrets, false);
+        let settings = db.preferences();
         let sys = format!(
             "Notu/kaydı temizle, imlayı düzelt ve yapılandır. Mod: {mode}. Bugün: {today}. \
              SADECE JSON döndür: {{\"title\":\"...\",\"content\":\"...\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD veya boş\",\"time\":\"HH:MM veya boş\",\"priority\":0-3,\"tags\":[\"not\"],\"shortLabel\":\"...\"}}. {}",
@@ -673,7 +674,7 @@ fn build_context_summary(today: &str, items: &[Item], settings: &UserSettings) -
 }
 
 fn build_local_daily(today: &str, items: &[Item], settings: &UserSettings) -> Value {
-    let active_today: Vec<&Item> = items.iter().filter(|i| !i.completed && i.date == today).collect();
+    let active_today = items.iter().any(|i| !i.completed && i.date == today);
     let sched = analyze_day_schedule(today, items, settings);
     let has_conflict = sched["conflicts"].as_array().map(|a| !a.is_empty()).unwrap_or(false);
     let tomorrow = (Local::now().date_naive() + TimeDelta::days(1))
@@ -685,7 +686,7 @@ fn build_local_daily(today: &str, items: &[Item], settings: &UserSettings) -> Va
             "Saat Çakışması Tespit Edildi",
             "Bugün üst üste binen etkinliklerin var. Takvim → Günlük Akış görünümünden tek tıkla çakışmaları çözebilirsin.",
         )
-    } else if !active_today.is_empty() {
+    } else if active_today {
         (
             "Günün Planı Hazır",
             "Bugünkü öncelikli görevine odaklanıp aralarda kısa molalar vererek sakin bir tempo yakalayabilirsin.",
@@ -712,9 +713,8 @@ fn build_local_daily(today: &str, items: &[Item], settings: &UserSettings) -> Va
     })
 }
 
-fn build_local_ambient(today: &str, items: &[Item], settings: &UserSettings) -> Value {
+fn build_local_ambient(today: &str, items: &[Item], settings: &UserSettings, unscheduled: usize) -> Value {
     let sched = analyze_day_schedule(today, items, settings);
-    let unscheduled = items.iter().filter(|i| !i.completed && i.date.is_empty()).count();
     json!({
         "home": sched["dayInsight"].as_str().unwrap_or("Günün sakin görünüyor."),
         "calendar": "Aylık görünüm ile 24 saatlik Günlük Akış arasında geçerek çakışmaları kolayca yönetebilirsin.",

@@ -1,7 +1,7 @@
 ﻿[Setup]
 AppId=com.kurucaberk.aurora
 AppName=Aurora
-AppVersion=3.3.0
+AppVersion=3.3.1
 DefaultDirName={localappdata}\Programs\Aurora
 DisableDirPage=no
 PrivilegesRequired=lowest
@@ -99,28 +99,44 @@ begin
     end;
   end;
 end;
+// The first button in MB_YESNO is Yes. Silent runs never ask or delete data.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-var VaultFile: String;
-    VaultRaw: AnsiString;
-    VaultDir: String;
+var
+  Raw: AnsiString;
+  Dir: String;
+  Shell, Parent, Folder: Variant;
+  IsDirectory, IsLink: Boolean;
+  ResolvedPath: String;
 begin
-  if (CurUninstallStep = usUninstall) and (not UninstallSilent) then
+  if (CurUninstallStep <> usUninstall) or UninstallSilent then exit;
+  if not LoadStringFromFile(ExpandConstant('{app}\vault.path'), Raw) then exit;
+  Dir := RemoveBackslashUnlessRoot(Trim(Utf8Decode(Raw)));
+  if Dir = '' then exit;
+  if (CompareText(ExtractFileName(Dir), 'AuroraKasa') <> 0) or
+     (CompareText(ExpandFileName(Dir), Dir) <> 0) or
+     (Length(Dir) < 4) or (Copy(Dir, 2, 2) <> ':\') or
+     (not DirExists(Dir)) then exit;
+  if SuppressibleMsgBox('Not ve planlarınızın bulunduğu klasör korunsun mu?' + #13#10 +
+      Dir + #13#10 + #13#10 + 'Evet: Verileri koru (önerilen).' + #13#10 +
+      'Hayır: Silme seçeneklerini aç.', mbConfirmation, MB_YESNO, IDYES) <> IDNO then exit;
+  if not FileExists(Dir + '\.aurora\planner.db') then
   begin
-    VaultFile := ExpandConstant('{app}\vault.path');
-    if FileExists(VaultFile) and LoadStringFromFile(VaultFile, VaultRaw) then
-    begin
-      VaultDir := Trim(String(VaultRaw));
-      if (VaultDir <> '') and DirExists(VaultDir) then
-      begin
-        if MsgBox('Aurora kaldırılıyor.' + #13#10 + #13#10 +
-          'Not ve planlarınızın bulunduğu "' + VaultDir + '" klasörü korunsun mu?' + #13#10 +
-          '(Evet = Verileriniz güvende kalır, Hayır = Kasa klasörü de silinir)',
-          mbConfirmation, MB_YESNO) = IDNO then
-        begin
-          DelTree(VaultDir, True, True, True);
-        end;
-      end;
-    end;
+    MsgBox('Kasa doğrulanamadı. Dosyalarınız korundu.', mbInformation, MB_OK);
+    exit;
+  end;
+  if SuppressibleMsgBox('Bu klasör ve içindeki tüm dosyalar silinsin mi?' + #13#10 + Dir,
+      mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) <> IDYES then exit;
+  try
+    Shell := CreateOleObject('Shell.Application');
+    Parent := Shell.NameSpace(ExtractFileDir(Dir));
+    Folder := Parent.ParseName(ExtractFileName(Dir));
+    IsDirectory := Folder.IsFolder;
+    IsLink := Folder.IsLink;
+    ResolvedPath := Folder.Path;
+    if IsDirectory and (not IsLink) and (CompareText(ResolvedPath, Dir) = 0) then
+      Folder.InvokeVerb('delete');
+  except
+    Log('Windows could not open the vault deletion action.');
   end;
 end;
 [UninstallDelete]

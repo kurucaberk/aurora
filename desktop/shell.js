@@ -334,6 +334,18 @@
 
   const RESUME_STATE_KEY = "aurora_update_resume_v1";
 
+  let failedRestartVersion = "";
+
+  // Do not interrupt an unsaved note or calendar form. Quick and chat text
+  // are restored separately by saveUpdateResumeState.
+  function hasUnfinishedEdit() {
+    return ["noteTitleInput", "noteContentInput", "noteTagsInput", "calItemTitle",
+      "calItemContent", "calItemTags"].some(id => document.getElementById(id)?.value.trim())
+      || [...document.querySelectorAll("dialog[open], [role=dialog][aria-modal=true]:not(.aurora-update-modal)")].some(el =>
+        !el.closest('[hidden], .is-hidden, [aria-hidden=true]') && el.getClientRects().length && getComputedStyle(el).visibility === "visible")
+      || (document.hasFocus() && document.activeElement?.matches("textarea:focus, input:focus:not([readonly]), [contenteditable=true]:focus"));
+  }
+
   function saveUpdateResumeState(targetVersion) {
     try {
       const activeViewEl = document.querySelector(".view.is-active");
@@ -368,6 +380,10 @@
     try {
       const st = JSON.parse(raw);
       if (!st || (Date.now() - Number(st.savedAt || 0)) > 30 * 60 * 1000) return;
+      if (ctx.status.version && st.fromVersion === ctx.status.version) {
+        // Never restart in a loop if the operating system declined installation.
+        failedRestartVersion = st.toVersion;
+      }
       setTimeout(() => {
         if (st.activeView && typeof Router !== "undefined" && typeof Router.navigate === "function") {
           Router.navigate(st.activeView);
@@ -408,8 +424,9 @@
       ctx.checking = false;
       if (info.hasUpdate) {
         setDeferredUpdateBadge(info);
-        if (background) await startDirectUpdate(info, true, false);
-        else showStartupUpdatePopup(info);
+        if (ctx.status.autoUpdateCheck && failedRestartVersion !== info.latestVersion) {
+          await startDirectUpdate(info, true);
+        } else if (!background) showStartupUpdatePopup(info);
       } else {
         setUpToDate();
         if (!background) showToast("Güncelsiniz (v" + (info.currentVersion || ctx.status.version) + ")");
@@ -422,37 +439,35 @@
     }
   }
 
-  async function startDirectUpdate(info, background = false, relaunchNow = false) {
+  async function startDirectUpdate(info, background = false) {
     if (ctx.isUpdating) return;
-    if (info.pending && !relaunchNow) {
-      showStartupUpdatePopup(info);
-      return;
-    }
     ctx.isUpdating = true;
     const action = document.getElementById("updModalInstallBtn");
-    const laterInstall = document.getElementById("updModalExitInstallBtn");
     syncDeferredUpdateButton();
     if (action) action.disabled = true;
-    if (laterInstall) laterInstall.disabled = true;
     try {
-      const targetUrl = info.pending ? "" : info.downloadUrl;
-      const result = await desktopBridge().prepareUpdate(targetUrl, info.assetName, background, relaunchNow);
+      const result = await desktopBridge().prepareUpdate(info.downloadUrl, info.assetName, background, true);
       if (!result?.pending) throw new Error("Güncelleme hazırlanamadı.");
       if (background && !ctx.status.autoUpdateCheck) return;
       info.pending = true;
       info.automatic = background;
-      if (relaunchNow) {
-        saveUpdateResumeState(info.latestVersion);
-        document.getElementById("updModalCloseBtn")?.click();
-        showToast("Güncelleme kuruluyor, Aurora kaldığın yerden yeniden açılacak…");
-        setTimeout(() => { desktopBridge()?.quitApp(); }, 350);
-        return;
+      document.getElementById("updModalCloseBtn")?.click();
+      syncDeferredUpdateButton();
+      if (hasUnfinishedEdit()) showToast("Düzenlemen bitince Aurora otomatik güncellenecek.");
+      const enabled = () => !background || ctx.status.autoUpdateCheck;
+      const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+      do {
+        while (enabled() && hasUnfinishedEdit()) await delay(1500);
+        if (!enabled()) return;
+        showToast("Aurora güncellenip yeniden açılacak. Tahmini kurulum süresi en fazla 1 dk.");
+        await delay(2500);
+      } while (enabled() && hasUnfinishedEdit());
+      if (!enabled()) return;
+      saveUpdateResumeState(info.latestVersion);
+      if (!await desktopBridge().quitApp()) {
+        info.pending = false;
+        showToast("Yeniden başlatılamadı. Güncellemeyi tekrar dene.");
       }
-      if (!background) {
-        document.getElementById("updModalCloseBtn")?.click();
-        showToast("Hazır. Aurora’dan tamamen çıktığında otomatik kurulacak.");
-      }
-      return;
     } catch (error) {
       if (isMac && !background) {
         try {
@@ -470,7 +485,6 @@
     } finally {
       ctx.isUpdating = false;
       if (action) action.disabled = false;
-      if (laterInstall) laterInstall.disabled = false;
       setDeferredUpdateBadge(background && !ctx.status.autoUpdateCheck ? null : info);
     }
   }
@@ -479,8 +493,8 @@
     const info = ctx.deferredUpdateInfo;
     const busy = Boolean(ctx.checking || ctx.isUpdating);
     const [label, title] = ctx.checking ? ["Denetleniyor…", "Yeni sürüm aranıyor"] :
-      ctx.isUpdating ? (info?.downloaded ? ["Açılıyor…", "İndirilenler açılıyor"] : ["İndiriliyor…", "Yeni sürüm indiriliyor"]) :
-      info?.pending ? ["Yeniden başlat", "Aurora v" + info.latestVersion + " hazır — Çıkışta kurulacak veya şimdi yeniden başlat"] :
+      info?.pending ? ["Güncelleniyor…", "Aurora yeniden açılacak. Tahmini kurulum süresi en fazla 1 dk."] :
+      ctx.isUpdating ? ["İndiriliyor…", "Yeni sürüm indiriliyor"] :
       info?.downloaded ? ["Klasörü aç", "İndirilen kurulumu göster"] :
       info ? [isMac ? "İndir" : "Güncelle", "Aurora v" + info.latestVersion + " sürümünü indir"] :
       ctx.updateUpToDate ? ["Güncelsiniz", "Aurora v" + ctx.status.version + " güncel. Tekrar denetle"] :
@@ -739,8 +753,8 @@
         </label>
         <label class="desktop-toggle-row">
           <span class="desktop-toggle-info">
-            <strong>${isMac ? "Güncellemeleri otomatik denetle" : "Otomatik güncelle"}</strong>
-            <small>${isMac ? "Yeni bir sürüm olduğunda haber verilir." : "Yeni sürüm arka planda hazırlanır ve Aurora’dan çıkınca kurulur. Tepsiye küçültmek uygulamayı kapatmaz. Paketler yayıncı imzası taşımaz."}</small>
+            <strong>Otomatik güncelle</strong>
+            <small>Yeni sürüm indirilip doğrulanınca Aurora otomatik güncellenir ve yeniden açılır. Tahmini kurulum süresi en fazla 1 dk. Paketler yayıncı imzası taşımaz.</small>
           </span>
           <span class="desktop-switch">
             <input type="checkbox" id="desktopPrefAutoUpdate" />
@@ -834,7 +848,7 @@
     bindPref("desktopPrefNotify", "notifyEnabled", "Masaüstü bildirimleri açıldı", "Masaüstü bildirimleri kapatıldı");
     bindPref("desktopPrefPin", "alwaysOnTop", "Pencere üstte sabitlendi", "Üstte tutma kapatıldı");
     bindPref("desktopPrefBackup", "autoBackup", "Otomatik günlük yedekleme açıldı", "Otomatik günlük yedekleme kapatıldı");
-    bindPref("desktopPrefAutoUpdate", "autoUpdateCheck", "Otomatik güncelleme denetimi açık", "Otomatik güncelleme denetimi kapalı");
+    bindPref("desktopPrefAutoUpdate", "autoUpdateCheck", "Otomatik güncelleme açık", "Otomatik güncelleme kapalı");
 
     document.getElementById("desktopPerfModeSelect")?.addEventListener("change", (e) => {
       applyPerfMode(e.target.value);
@@ -1244,11 +1258,10 @@
           <button type="button" class="icon-action-btn" id="updModalCloseBtn" aria-label="Kapat">${SVG_CLOSE}</button>
         </div>
         <p class="upd-modal-meta">Mevcut sürüm: v${esc(info.currentVersion)}${pubDateTr ? " • " + esc(pubDateTr) : ""}</p>
-        <p class="upd-modal-desc">${info.pending ? "Yeni sürüm indirildi ve SHA-256 ile doğrulandı. Kurulduğunda eski paket otomatik temizlenir ve kaldığın yerden devam edersin." : "Yeni sürüm doğrulanarak indirilir, eski paket temizlenir ve kurulum sonrası kaldığın yerden otomatik açılır."} Yayıncı imzası yok.</p>
+        <p class="upd-modal-desc">Aurora güncellenip yeniden açılacak. Tahmini kurulum süresi en fazla 1 dk. Yayıncı imzası yok.</p>
         ${cleanedNotes ? `<div class="desktop-update-notes">${esc(cleanedNotes)}</div>` : ""}
         <div class="upd-modal-actions">
           <button type="button" class="btn-soft" id="updModalLaterBtn">Daha Sonra</button>
-          <button type="button" class="btn-soft" id="updModalExitInstallBtn">Çıkışta Kur</button>
           <button type="button" class="btn-soft" id="updModalGithubBtn">GitHub'da Gör</button>
           <button type="button" class="btn-primary" id="updModalInstallBtn">${SVG_DOWNLOAD}<span>Şimdi Kur ve Yeniden Başlat</span></button>
         </div>
@@ -1279,10 +1292,7 @@
 
     const installBtn = document.getElementById("updModalInstallBtn");
     installBtn?.addEventListener("click", () => {
-      startDirectUpdate(info, false, true);
-    });
-    document.getElementById("updModalExitInstallBtn")?.addEventListener("click", () => {
-      startDirectUpdate(info, false, false);
+      startDirectUpdate(info);
     });
   }
 
@@ -1293,7 +1303,7 @@
       if (!ctx.updateUpToDate) checkUpdates(true);
     }, 2200);
     setInterval(() => {
-      if (!isMac || !document.hidden) checkUpdates(true);
+      checkUpdates(true);
     }, 6 * 60 * 60 * 1000);
   }
 

@@ -75,6 +75,7 @@ jobs:
             [IO.File]::WriteAllText($payload, $version)
             & $compiler /Q installer.iss
             if ($LASTEXITCODE -ne 0) { throw 'Installer compile failed' }
+            if ($version -eq 'previous') { & .\.github\scripts\check-windows-vault.ps1 }
             $argsList = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOCLOSEAPPLICATIONS','/SP-',('/DIR="' + $app + '"'))
             if ($version -eq 'previous') { $argsList += '/TASKS="!desktopicon,!startmenu,!autostart"' }
             $proc = Start-Process -FilePath 'dist\Aurora.exe' -ArgumentList $argsList -Wait -PassThru
@@ -86,6 +87,9 @@ jobs:
           if ((Get-ChildItem $app -Filter 'unins*.exe').Count -ne 1) { throw 'Unexpected uninstaller count' }
           if (Test-Path ([IO.Path]::Combine([Environment]::GetFolderPath('DesktopDirectory'),'Aurora.lnk'))) { throw 'Shortcut preference lost' }
 
+          $uninstall = Start-Process -FilePath "$app\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw 'Custom installation cleanup failed' }
+
       - name: Rust
         uses: dtolnay/rust-toolchain@stable
 
@@ -96,6 +100,15 @@ jobs:
 
       - name: Test Aurora
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+
+      - name: Test native update on exit with a disposable installation
+        timeout-minutes: 4
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib -- --ignored installed_auto_update --nocapture
+
+      - name: Validate current published release assets without executing them
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/')
+        timeout-minutes: 4
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib -- --ignored published_update_integrity --nocapture
 
   interface:
     runs-on: ubuntu-latest

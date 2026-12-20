@@ -369,7 +369,7 @@ html:root:not([data-theme=dark]){
  --shadow-md:0 10px 28px #24547812;--shadow-sm:0 3px 12px #2454780b
 }
 html:root:root:not([data-theme=dark]) body #seasonalAuroraTopGlow {
- background:linear-gradient(100deg,#f1f8ff54,transparent 62%),url(../polar-morning.webp?v=323a) 54% 50% / cover no-repeat!important;
+ background:var(--scene-shade),linear-gradient(100deg,#f1f8ff54,transparent 62%),url(../polar-morning.webp?v=323a) 54% 50% / cover no-repeat!important;
  -webkit-mask-image:linear-gradient(#000 38%,#000d 64%,transparent 100%);
  mask-image:linear-gradient(#000 38%,#000d 64%,transparent 100%)
 }
@@ -680,7 +680,8 @@ html:root:root[data-theme=dark]{
 }
 html:root:root:root body #seasonalAuroraTopGlow{
  inset:0!important;width:100%;height:100vh!important;height:100dvh!important;
- background-size:cover,cover!important;background-position:center,center 54%!important;
+ --scene-shade:linear-gradient(rgb(0 0 0 / 6%),rgb(0 0 0 / 6%));
+ background-size:cover!important;background-position:center,center,center 54%!important;
  -webkit-mask-image:none!important;mask-image:none!important
 }
 html:root:root:root body .sidebar .nav-list .nav-item{color:var(--text);border-radius:999px}
@@ -745,12 +746,12 @@ html[data-theme=dark] #view-calendar[data-mode=month] {
 /* Frame the morning lake at the same low horizon as the night panorama. */
 @media(max-aspect-ratio: 23/9){
  html.desktop-app:root:root:root:not([data-theme=dark]) body #seasonalAuroraTopGlow{
-  background-size:cover,auto 150%!important;background-position:center,31% top!important
+  background-size:cover,cover,auto 150%!important;background-position:center,center,31% top!important
  }
 }
 html:root:root:root[data-theme=dark] body #seasonalAuroraTopGlow{
  
- background-image:linear-gradient(110deg,#001225b3 5%,#00122545 56%,#00122510 80%),url(../aurora-night.webp?v=polar322)!important;
+ background-image:var(--scene-shade),linear-gradient(110deg,#001225b3 5%,#00122545 56%,#00122510 80%),url(../aurora-night.webp?v=polar322)!important;
  background-color:#001225!important
 }
 html:root:root:root body #seasonalAuroraTopGlow canvas{opacity:.19}

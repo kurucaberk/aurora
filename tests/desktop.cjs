@@ -19,6 +19,7 @@ async function run(browser) {
     window.__AURORA_PRELOAD__ = { userSettings: {theme:"dark",lastView:"calendar"}, items:[] };
     window.__TAURI__ = { core: { invoke: async (cmd, args) => {
       window.calls.push({cmd, args});
+      if (cmd === "desktop_quit_app") return true;
       if (cmd === "desktop_get_status") return {version:"3.2.3", autoUpdateCheck:true};
       if (cmd === "desktop_check_updates") return {ok:true, hasUpdate:true, latestVersion:"3.2.4",
         assetName:"Aurora.exe",downloadUrl:"https://github.com/kurucaberk/aurora/releases/download/v3.2.4/Aurora.exe"};
@@ -39,6 +40,15 @@ async function run(browser) {
     });
   });
   const checkGlass = async () => {
+    const scene = await page.locator("#seasonalAuroraTopGlow").evaluate(el => {
+      const {backgroundImage, backgroundSize, backgroundPosition} = getComputedStyle(el);
+      return {image:backgroundImage, size:backgroundSize, position:backgroundPosition,
+        dark:document.documentElement.dataset.theme === "dark"};
+    });
+    assert.match(scene.image, /^linear-gradient\(rgba\(0, 0, 0, 0\.06\)/);
+    assert.ok(scene.image.includes(scene.dark ? "aurora-night.webp" : "polar-morning.webp"));
+    assert.equal(scene.size.split(", ").at(-1), scene.dark ? "cover" : "auto 150%");
+    assert.equal(scene.position.split(", ").at(-1), scene.dark ? "50% 54%" : "31% 0%");
     const values = await surfaces();
     console.log("Surfaces", values);
     for (const [color, filter] of values) {
@@ -52,7 +62,9 @@ async function run(browser) {
   const calls = await page.evaluate(() => window.calls.filter(c => /prepare_update|download_update/.test(c.cmd)));
   assert.deepEqual(calls.map(c => [c.cmd,c.args.automatic]), [["desktop_prepare_update",true]]);
   assert.equal(await page.locator("#updModalInstallBtn").count(), 0);
-  assert.match(await page.locator("#tbUpdate").getAttribute("aria-label"), /Çıkışta kurulacak/);
+  assert.equal(calls[0].args.relaunch, true);
+  assert.equal(await page.locator("#updModalExitInstallBtn").count(), 0);
+  await page.waitForFunction(() => window.calls.some(c => c.cmd === "desktop_quit_app"), null, {timeout:8000});
   for (const width of [1310,1360,1428,1531,1920]) {
     await page.setViewportSize({width, height:width === 1360 ? 870 : 969});
     const blocked = await page.evaluate(() => {

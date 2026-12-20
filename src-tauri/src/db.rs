@@ -137,10 +137,12 @@ impl Database {
         })
     }
 
-    pub fn get_settings(&self, secrets: &SecretStore, mask_secret: bool) -> UserSettings {
+    // Calendar, theme and local inference need preferences only. Never hold the
+    // SQLite lock while calling the OS credential store.
+    pub fn preferences(&self) -> UserSettings {
         let conn = self.conn.lock().unwrap();
         let mut s = UserSettings::default();
-        if let Ok(mut stmt) = conn.prepare("SELECT key, value FROM settings") {
+        if let Ok(mut stmt) = conn.prepare_cached("SELECT key, value FROM settings WHERE key <> 'nvidiaApiKey'") {
             if let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) {
                 for (k, v) in rows.flatten() {
                     match k.as_str() {
@@ -167,6 +169,11 @@ impl Database {
             }
         }
         s.nvidia_model = DEFAULT_MODEL.to_string();
+        s
+    }
+
+    pub fn get_settings(&self, secrets: &SecretStore, mask_secret: bool) -> UserSettings {
+        let mut s = self.preferences();
         let api_key = secrets.get_api_key();
         s.has_api_key = !api_key.is_empty();
         s.ai_key_verified = secrets.is_key_verified(&api_key);
@@ -271,36 +278,54 @@ impl Database {
         Ok((self.get_settings(secrets, true), key_changed))
     }
 
-    pub fn list_items(&self) -> Vec<Item> {
+    fn query_items(&self, clause: &'static str, args: impl rusqlite::Params) -> Vec<Item> {
         let conn = self.conn.lock().unwrap();
-        let mut out = Vec::new();
-        if let Ok(mut stmt) = conn.prepare(
-            "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60)
-             FROM items ORDER BY updated_at DESC",
-        ) {
-            if let Ok(rows) = stmt.query_map([], row_to_item) {
-                for it in rows.flatten() {
-                    out.push(it);
-                }
-            }
-        }
-        out
+        let sql = format!("SELECT id, type, title, content, date, time, tags, source, updated_at,
+            priority, completed, short_label, COALESCE(duration_min, 60) FROM items {clause}");
+        let Ok(mut stmt) = conn.prepare_cached(&sql) else { return Vec::new() };
+        let Ok(rows) = stmt.query_map(args, row_to_item) else { return Vec::new() };
+        rows.flatten().collect()
     }
 
-    pub fn list_items_in_range(&self, start_date: &str, end_date: &str) -> Vec<Item> {
+    pub fn list_items(&self) -> Vec<Item> {
+        self.query_items("ORDER BY updated_at DESC", [])
+    }
+
+    // Keep the same order as list_items, including ties. Conflict resolution can
+    // require a past day plus four upcoming days without loading the gap.
+    pub fn calendar_items(&self, start: &str, end: &str, extra: Option<&str>) -> Vec<Item> {
+        self.query_items(
+            "WHERE date BETWEEN ?1 AND ?2 OR date = ?3 ORDER BY updated_at DESC, rowid ASC",
+            params![start, end, extra],
+        )
+    }
+
+    pub fn active_context(&self) -> Vec<Item> {
+        self.query_items("WHERE COALESCE(completed, 0) = 0 ORDER BY updated_at DESC, rowid ASC LIMIT 28", [])
+    }
+
+    pub fn unscheduled_count(&self) -> usize {
+        self.conn.lock().unwrap().query_row(
+            "SELECT COUNT(*) FROM items WHERE (date = '' OR date IS NULL) AND COALESCE(completed, 0) = 0",
+            [], |row| row.get(0),
+        ).unwrap_or_default()
+    }
+
+    pub fn reminders_at(&self, date: &str, time: &str) -> Vec<(String, String)> {
         let conn = self.conn.lock().unwrap();
-        let mut out = Vec::new();
-        if let Ok(mut stmt) = conn.prepare(
-            "SELECT id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, COALESCE(duration_min, 60)
-             FROM items WHERE date >= ?1 AND date <= ?2 ORDER BY date ASC, time ASC",
-        ) {
-            if let Ok(rows) = stmt.query_map(params![start_date, end_date], row_to_item) {
-                for it in rows.flatten() {
-                    out.push(it);
-                }
-            }
-        }
-        out
+        let Ok(mut stmt) = conn.prepare_cached(
+            "SELECT id, COALESCE(title, 'Başlıksız Kayıt') FROM items
+             WHERE date = ?1 AND time = ?2 AND COALESCE(completed, 0) = 0 ORDER BY rowid"
+        ) else { return Vec::new() };
+        let Ok(rows) = stmt.query_map(params![date, time], |r| Ok((r.get(0)?, r.get(1)?)))
+            else { return Vec::new() };
+        rows.flatten().collect()
+    }
+
+    pub fn item_exists(&self, id: &str) -> bool {
+        self.conn.lock().unwrap().query_row(
+            "SELECT EXISTS(SELECT 1 FROM items WHERE id = ?1)", [id], |r| r.get(0),
+        ).unwrap_or(false)
     }
 
     pub fn get_item(&self, id: &str) -> Option<Item> {
@@ -465,7 +490,7 @@ impl Database {
         if let Ok(mut stmt) = conn.prepare(
             "SELECT s.id, s.title, s.created_at, s.updated_at,
                     (SELECT COUNT(*) FROM chat_messages m WHERE m.session_id = s.id) AS cnt,
-                    COALESCE((SELECT content FROM chat_messages m WHERE m.session_id = s.id ORDER BY m.created_at DESC LIMIT 1), '') AS prev
+                    COALESCE((SELECT content FROM chat_messages m WHERE m.session_id = s.id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1), '') AS prev
              FROM chat_sessions s ORDER BY s.updated_at DESC LIMIT ?1",
         ) {
             if let Ok(rows) = stmt.query_map(params![limit], |r| {
@@ -527,7 +552,7 @@ impl Database {
         let mut messages = Vec::new();
         if let Ok(mut stmt) = conn.prepare(
             "SELECT id, role, COALESCE(content, ''), COALESCE(actions_json, '[]'), COALESCE(images_count, 0), COALESCE(created_at, '')
-             FROM chat_messages WHERE session_id = ?1 ORDER BY created_at ASC",
+             FROM chat_messages WHERE session_id = ?1 ORDER BY created_at ASC, rowid ASC",
         ) {
             if let Ok(rows) = stmt.query_map(params![session_id], |r| {
                 let acts_str: String = r.get(3)?;
@@ -568,11 +593,13 @@ impl Database {
     }
 
     pub fn delete_chat_session(&self, session_id: &str) -> Result<bool, String> {
-        let conn = self.conn.lock().unwrap();
-        let _ = conn.execute("DELETE FROM chat_messages WHERE session_id = ?1", params![session_id]);
-        let n = conn
-            .execute("DELETE FROM chat_sessions WHERE id = ?1", params![session_id])
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM chat_messages WHERE session_id = ?1", [session_id])
             .map_err(|e| e.to_string())?;
+        let n = tx.execute("DELETE FROM chat_sessions WHERE id = ?1", [session_id])
+            .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
         Ok(n > 0)
     }
 
@@ -587,19 +614,15 @@ impl Database {
         if session_id.trim().is_empty() {
             return None;
         }
-        let now1 = utc_now_iso();
-        std::thread::sleep(std::time::Duration::from_millis(2));
-        let now2 = utc_now_iso();
-        let ms = chrono::Utc::now().timestamp_millis();
-        let uid = format!("msg_{ms}u");
-        let aid = format!("msg_{ms}a");
-
-        let conn = self.conn.lock().unwrap();
-        let existing_title: Option<String> = conn
-            .query_row("SELECT title FROM chat_sessions WHERE id = ?1", params![session_id], |r| r.get(0))
-            .optional()
-            .ok()
-            .flatten();
+        // A turn is one transaction. rowid is the tie-breaker for equal timestamps.
+        let acts_json = serde_json::to_string(actions).ok()?;
+        let mut conn = self.conn.lock().ok()?;
+        let tx = conn.transaction().ok()?;
+        let now = utc_now_iso();
+        let token: String = tx.query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0)).ok()?;
+        let existing_title: Option<String> = tx
+            .query_row("SELECT COALESCE(title,'') FROM chat_sessions WHERE id = ?1", [session_id], |r| r.get(0))
+            .optional().ok()?;
 
         let auto_title: String = user_text
             .lines()
@@ -615,40 +638,23 @@ impl Database {
             auto_title
         };
 
-        let title_out = match existing_title {
-            None => {
-                let _ = conn.execute(
-                    "INSERT INTO chat_sessions (id, title, created_at, updated_at) VALUES (?1, ?2, ?3, ?4)",
-                    params![session_id, fallback_title, now1, now2],
-                );
-                fallback_title
-            }
-            Some(t) => {
-                let next_t = if t.is_empty() || t == "Yeni Sohbet" {
-                    fallback_title
-                } else {
-                    t
-                };
-                let _ = conn.execute(
-                    "UPDATE chat_sessions SET title = ?1, updated_at = ?2 WHERE id = ?3",
-                    params![next_t, now2, session_id],
-                );
-                next_t
-            }
-        };
-
-        let acts_json = serde_json::to_string(actions).unwrap_or_else(|_| "[]".to_string());
-        let _ = conn.execute(
+        let title_out = existing_title
+            .filter(|t| !t.is_empty() && t != "Yeni Sohbet")
+            .unwrap_or(fallback_title);
+        tx.execute(
+            "INSERT INTO chat_sessions (id, title, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)
+             ON CONFLICT(id) DO UPDATE SET title=excluded.title, updated_at=excluded.updated_at",
+            params![session_id, title_out, now],
+        ).ok()?;
+        tx.execute(
             "INSERT INTO chat_messages (id, session_id, role, content, actions_json, images_count, created_at)
-             VALUES (?1, ?2, 'user', ?3, '[]', ?4, ?5)",
-            params![uid, session_id, user_text, images_count as i64, now1],
-        );
-        let _ = conn.execute(
-            "INSERT INTO chat_messages (id, session_id, role, content, actions_json, images_count, created_at)
-             VALUES (?1, ?2, 'assistant', ?3, ?4, 0, ?5)",
-            params![aid, session_id, assistant_reply, acts_json, now2],
-        );
-        Some(json!({ "id": session_id, "title": title_out, "updatedAt": now2 }))
+             VALUES (?1, ?2, 'user', ?3, '[]', ?4, ?5),
+                    (?6, ?2, 'assistant', ?7, ?8, 0, ?5)",
+            params![format!("msg_{token}u"), session_id, user_text, images_count as i64, now,
+                    format!("msg_{token}a"), assistant_reply, acts_json],
+        ).ok()?;
+        tx.commit().ok()?;
+        Some(json!({ "id": session_id, "title": title_out, "updatedAt": now }))
     }
 
     pub fn create_backup(&self, max_keep: usize) -> Result<PathBuf, String> {
@@ -747,7 +753,9 @@ impl Database {
                 }
             }
         }
-        let total = self.list_items().len();
+        let total = self.conn.lock().unwrap()
+            .query_row("SELECT COUNT(*) FROM items", [], |row| row.get::<_, usize>(0))
+            .map_err(|e| e.to_string())?;
         Ok((imported, total))
     }
 
@@ -1120,7 +1128,7 @@ pub fn parse_ics_calendar(ics_text: &str) -> Vec<Item> {
 #[test]
 fn backup_is_readable_and_retention_is_bounded() {
     let dir = tempfile::tempdir().unwrap();
-    let mut paths = AppPaths::resolve();
+    let mut paths = AppPaths::test_paths(dir.path());
     paths.backup_dir = dir.path().to_owned();
     let conn = Connection::open_in_memory().unwrap();
     conn.execute_batch("CREATE TABLE sample(n INTEGER); INSERT INTO sample VALUES(42);").unwrap();
@@ -1132,4 +1140,81 @@ fn backup_is_readable_and_retention_is_bounded() {
         assert_eq!(n, 42);
     }
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setup() -> (tempfile::TempDir, Database) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::test_paths(dir.path());
+        let secrets = SecretStore::new(paths.clone());
+        let db = Database::open(paths, &secrets).unwrap();
+        (dir, db)
+    }
+
+    #[test]
+    fn chat_turns_are_ordered_and_roll_back_together() {
+        let (_dir, db) = setup();
+        db.conn.lock().unwrap().execute_batch(
+            "CREATE TRIGGER fail_reply BEFORE INSERT ON chat_messages WHEN NEW.role='assistant'
+             BEGIN SELECT RAISE(ABORT,'simulate write error'); END;"
+        ).unwrap();
+        assert!(db.append_chat_turn("s", "first", "reply", &[], 0).is_none());
+        assert!(db.get_chat_session("s").is_none());
+        db.conn.lock().unwrap().execute_batch("DROP TRIGGER fail_reply").unwrap();
+        for i in 0..20 {
+            db.append_chat_turn("s", "question", &i.to_string(), &[], 0).unwrap();
+        }
+        let detail = db.get_chat_session("s").unwrap();
+        assert_eq!(detail.messages.len(), 40);
+        for (i, pair) in detail.messages.chunks_exact(2).enumerate() {
+            assert_eq!(pair[0].role, "user");
+            assert_eq!(pair[1].role, "assistant");
+            assert_eq!(pair[1].content, i.to_string());
+        }
+        assert_eq!(db.list_chat_sessions(1)[0].preview, "19");
+        assert!(db.delete_chat_session("s").unwrap());
+        assert!(db.get_chat_session("s").is_none());
+    }
+
+    #[test]
+    fn bounded_calendar_and_ai_queries_match_full_history() {
+        use crate::schedule::{analyze_day_schedule, week_bounds};
+        let (_dir, db) = setup();
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute_batch("WITH RECURSIVE counter(n) AS (
+                SELECT 1 UNION ALL SELECT n+1 FROM counter WHERE n < 5000
+            ) INSERT INTO items(id,title,date,updated_at,completed)
+              SELECT 'old-'||n, 'note', CASE WHEN n%2=0 THEN '' ELSE '2018-05-10' END,
+                     '2018-05-10', n%5=0 FROM counter").unwrap();
+        }
+        for (id, date, time, done) in [
+            ("Final A","2030-01-06","09:00",false),
+            ("Vize B","2029-12-31","11:00",false),
+            ("Morning","2030-01-01","10:00",false),
+            ("Archive","2030-01-01","10:00",true),
+            ("Lunch","2030-01-01","",false),
+        ] {
+            db.upsert_item(&json!({"title":id,"date":date,"time":time,"completed":done,
+                "updatedAt":"2029-12-01T00:00:00Z"}), Some(id)).unwrap();
+        }
+        let full = db.list_items();
+        let (start,end) = week_bounds("2030-01-01");
+        assert_eq!((&*start, &*end), ("2029-12-31","2030-01-06"));
+        let week = db.calendar_items(&start,&end,None);
+        assert_eq!(week.len(), 5);
+        let settings = db.preferences();
+        assert_eq!(analyze_day_schedule("2030-01-01",&full,&settings),
+                   analyze_day_schedule("2030-01-01",&week,&settings));
+        assert_eq!(db.calendar_items("2030-01-06","2030-01-09",Some("2030-01-01")).len(),4);
+        assert_eq!(db.reminders_at("2030-01-01","10:00"), vec![("Morning".to_string(),"Morning".to_string())]);
+        assert_eq!(db.unscheduled_count(), 2000);
+        let ids = db.active_context().into_iter().map(|i| i.id).collect::<Vec<_>>();
+        assert_eq!(ids,full.iter().filter(|i| !i.completed).take(28).map(|i| i.id.clone()).collect::<Vec<_>>());
+        assert!(db.item_exists("Lunch"));
+        assert!(!db.item_exists("missing"));
+    }
 }

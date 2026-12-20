@@ -2,6 +2,33 @@
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright-core");
 
+async function checkPanorama(page, dark) {
+  await page.waitForFunction(mode=>document.getElementById("seasonalAuroraTopGlow")?.dataset.light===mode,
+    dark ? "aurora" : "lake");
+  const coverage = await page.evaluate(() => {
+    const sky = document.getElementById("seasonalAuroraTopGlow");
+    const crop = getComputedStyle(sky).backgroundPosition.split(",").pop().trim();
+    return [...sky.querySelectorAll("canvas")].map(layer=>{
+      const css = getComputedStyle(layer);
+      const {width:w,height:h} = layer;
+      const pixels = layer.getContext("2d").getImageData(0,0,w,h).data;
+      let sky=0, water=0, shore=0;
+      for(let y=0; y<h; y++) for(let x=0; x<w; x++) {
+        if(pixels[(y*w+x)*4+3]<12) continue;
+        if(y/h<.59) sky++;
+        else if(y/h>=.685) water++;
+        else shore++;
+      }
+      return {sky,water,shore,aligned:css.objectFit==="cover" && css.objectPosition===crop};
+    });
+  });
+  assert.equal(coverage.length,3);
+  for(const c of coverage) {
+    assert.ok(c.aligned && !c.shore,JSON.stringify(c));
+    assert.ok(dark ? c.sky>100 : c.sky===0 && c.water>50, JSON.stringify(c));
+  }
+}
+
 async function run(browser) {
   const page = await browser.newPage({ viewport: { width: 1428, height: 969 }, locale: "tr-TR" });
   const media = await page.context().newCDPSession(page);
@@ -57,6 +84,7 @@ async function run(browser) {
     assert.ok(scene.image.includes(scene.dark ? "aurora-night.webp" : "polar-morning.webp"));
     assert.equal(scene.size.split(", ").at(-1), "cover");
     assert.equal(scene.position.split(", ").at(-1), "50% 54%");
+    await checkPanorama(page,scene.dark);
     const values = await surfaces();
     console.log("Surfaces", values);
     for (const [color, filter] of values) {

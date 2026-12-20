@@ -1,6 +1,6 @@
 /**
  * Aurora — Sürekli Kuzey Işıkları, Kış / Yılbaşı Atmosferi
- * - Kuzey Işıkları (#seasonalAuroraTopGlow) yılın her günü aktiftir.
+ * - Panorama gece kutup ışıklarını, gündüz göldeki yansımaları izler.
  * - Her kart kendi kimliğine (item.id / başlık hash) bağlı sabit, benzersiz kar şekline sahiptir.
  */
 
@@ -119,50 +119,118 @@ const SeasonalAtmosphere = (() => {
     return `${card.className}|${fallbackIndex}`;
   }
 
-  /* --- 0. Sürekli Aktif Kuzey Işıkları Perdesi --- */
+  // All coordinates refer to the panorama, including when most of it is
+  // cropped off a narrow display. Only opacity changes after a theme loads.
+  const unit = n => Math.max(0, Math.min(1, n));
+
+  function sceneTextures(photo, night) {
+    const sample = document.createElement("canvas");
+    const h = sample.height = _isPerfLite() ? 192 : 320;
+    const w = sample.width = Math.round(h * photo.naturalWidth / photo.naturalHeight);
+    const ctx = sample.getContext("2d", {willReadFrequently:true});
+    if (!ctx) return null;
+    ctx.drawImage(photo, 0, 0, w, h);
+    const pixels = ctx.getImageData(0, 0, w, h).data;
+    const frames = Array.from({length:3}, () => ctx.createImageData(w,h));
+    // Split the light along each fold. Adjacent phases crossfade, so a crest
+    // travels through the surrounding rays without shifting the landscape.
+    function light(i, phase, r, g, b, strength) {
+      const base = Math.floor(phase);
+      const mix = phase - base;
+      for (let n=0; n<2; n++) {
+        const a = frames[(base+n)%3].data;
+        a[i]=r; a[i+1]=g; a[i+2]=b;
+        a[i+3]=strength * (n ? mix : 1-mix);
+      }
+    }
+    for (let y=0; y<h; y++) {
+      const v = y/h;
+      if (night && v < .59) {
+        const fade = unit((.59-v)/.17);
+        for (let x=0; x<w; x++) {
+          const i = (y*w+x)*4;
+          const r=pixels[i], g=pixels[i+1], b=pixels[i+2];
+          // Trace the actual emerald bands and their cooler fringes. Reject
+          // neutral snow, unlit sky and the blue rock faces below the arcs.
+          const arc = unit((g-r-22)/76) * unit((g-b+28)/52) * unit((g-48)/92);
+          if (!arc) continue;
+          const u = x/w;
+          const ray = u - v*(.045 + .035*Math.cos(u*11));
+          const fold = ray*47 + Math.sin(ray*25)*1.8 + Math.sin(ray*91)*.4;
+          const shafts = .71 + .15*Math.sin(ray*424) + .09*Math.cos(ray*177) + .05*Math.sin(ray*961);
+          light(i,fold+6,66+g*.24,255,Math.max(187,b+47),172*arc*fade*shafts);
+        }
+      }
+      if (v < .685) continue;
+      // Perspective ripples below the far shore. Leave both rocky banks,
+      // foreground ice and white snow untouched.
+      const depth = (v-.685)/.315;
+      const shore = unit(depth*12)*unit((1-depth)*10);
+      const row = Math.sin(y*73.731)*1733;
+      for (let x=Math.floor(.18*w); x<.78*w; x++) {
+        const i=(y*w+x)*4, u=x/w;
+        const r=pixels[i], g=pixels[i+1], b=pixels[i+2];
+        const water = night ? unit((g-r-28)/85)*unit((g-b+23)/43)
+          : unit((b-r-12)/42)*unit((g-92)/60)*unit((g-r)/23);
+        if (!water) continue;
+        const edge = unit((u-.18)/.13)*unit((.78-u-.11*depth)/.10);
+        const wave = row + u*(230-143*depth);
+        const glint = unit(.53*Math.cos(wave)+.34*Math.sin(wave*2.6)+.22*Math.cos(u*52-y*.43));
+        if (!glint) continue;
+        const phase = 8+depth*30+Math.sin(u*37+y*.08)+Math.sin(row);
+        light(i,phase,night?81:248,255,night?214:255,
+          (night?105:218)*water*shore*edge*glint*glint);
+      }
+    }
+    return frames;
+  }
+
   function mountAuroraGlow() {
     if (document.getElementById("seasonalAuroraTopGlow")) return;
     const sky = document.createElement("div");
     sky.id = "seasonalAuroraTopGlow";
-    sky.setAttribute("aria-hidden", "true");
-    // Build a luminous fringe and soft shafts once. The scene itself never pans.
-    ["57,255,182", "59,211,246", "163,131,255"].forEach((rgb,i)=>{
-      const ribbon = document.createElement("canvas");
-      const resolution = _isPerfLite() ? .65 : Math.min(1.5, Math.max(1,innerWidth/1550));
-      ribbon.width = Math.round(620*resolution);
-      ribbon.height = Math.round(280*resolution);
-      const ctx = ribbon.getContext("2d");
-      if (!ctx) return;
-      const veil = ctx.createLinearGradient(0,0,0,240);
-      for (const [stop,a] of [[0,0],[.27,.08],[.58,.31],[.73,.73],[.76,.85],[.8,.52],[.95,.06],[1,0]]) {
-        veil.addColorStop(stop,"rgba("+rgb+","+a+")");
-      }
-      ctx.fillStyle = veil;
-      for(let x=0;x<620;x++){
-        const t=x/620;
-        const crest=114+i*24+40*Math.sin(t*5.8-i*1.7)+9*Math.sin(t*13+i);
-        const scale=.84+.22*Math.sin(t*10+2*i)+.09*Math.sin(x*.25)+.03*Math.sin(x*2.39);
-        const lean=(i===0?-.19:.13)+.08*Math.sin(t*3.4);
-        ctx.globalAlpha=Math.sin(Math.PI*t)**2*(.47+.18*Math.sin(x*.13)+.12*Math.cos(x*.055)+.08*Math.sin(x*1.449));
-        ctx.setTransform(resolution,0,lean*resolution,scale*resolution,(x-lean*182)*resolution,(crest-182*scale)*resolution);
-        ctx.fillRect(0,0,1.45,240);
-      }
-      ctx.setTransform(resolution,0,0,resolution,0,0);
-      ctx.globalAlpha=1;
-      // Flecks stay local to each shaft, brightening and fading with the light.
-      for(let j=0;j<31;j++) {
-        const x=(j*137+83*i)%620, y=(j*j*41+53*i)%235;
-        const r=j%6===0?4:1.35;
-        const halo=ctx.createRadialGradient(x,y,0,x,y,r);
-        halo.addColorStop(0,"#f1fffd");
-        halo.addColorStop(.25,"rgba("+rgb+",.65)");
-        halo.addColorStop(1,"rgba("+rgb+",0)");
-        ctx.fillStyle=halo;
-        ctx.fillRect(x-r,y-r,2*r,2*r);
-      }
-      sky.append(ribbon);
-    });
+    sky.setAttribute("aria-hidden","true");
+    const layers = Array.from({length:3}, () => document.createElement("canvas"));
+    sky.append(...layers);
     document.body.prepend(sky);
+    const cache = new Map();
+    let generation = 0;
+    function syncLight() {
+      const version = ++generation;
+      const css = getComputedStyle(sky);
+      const src = css.backgroundImage.match(/url\(["']?([^"')]+)["']?\)/)?.[1];
+      const position = css.backgroundPosition.split(",").pop().trim();
+      const night = document.documentElement.dataset.theme === "dark";
+      delete sky.dataset.light;
+      if (!src) return;
+      function show(frames) {
+        if (!frames || version !== generation) return;
+        layers.forEach((layer,i) => {
+          layer.width = frames[i].width;
+          layer.height = frames[i].height;
+          layer.style.objectPosition = position;
+          layer.getContext("2d")?.putImageData(frames[i],0,0);
+        });
+        sky.dataset.light = night ? "aurora" : "lake";
+      }
+      if (cache.has(src)) return show(cache.get(src));
+      const photo = new Image();
+      photo.onload = () => {
+        if (version !== generation) return;
+        try {
+          const frames = sceneTextures(photo, night);
+          if (frames) cache.set(src, frames);
+          show(frames);
+        } catch (error) {
+          // A blocked canvas read must not break navigation or the photograph.
+          console.warn("Aurora panorama", error);
+        }
+      };
+      photo.src = src;
+    }
+    syncLight();
+    new MutationObserver(syncLight).observe(document.documentElement,
+      {attributes:true,attributeFilter:["data-theme"]});
   }
 
   function _isPerfLite() {
@@ -465,79 +533,87 @@ const SeasonalAtmosphere = (() => {
     document.querySelectorAll(".seasonal-snow-cap").forEach((el) => el.remove());
   }
 
-  function _makeSprite(size, drawFn) {
-    const c = document.createElement("canvas");
-    c.width = size;
-    c.height = size;
-    const g = c.getContext("2d");
-    drawFn(g, size / 2);
-    return c;
-  }
-
-  function _buildSprites(rgb) {
-    const crystal = _makeSprite(28, (g, mid) => {
-      g.translate(mid, mid);
-      g.strokeStyle = `rgba(${rgb}, 0.92)`;
-      g.lineWidth = 1.25;
-      g.lineCap = "round";
-      for (let i = 0; i < 6; i++) {
-        g.save();
-        g.rotate((i * Math.PI) / 3);
-        g.beginPath();
-        g.moveTo(0, 0);
-        g.lineTo(0, -10);
-        g.moveTo(0, -5.5);
-        g.lineTo(-2.6, -7.8);
-        g.moveTo(0, -5.5);
-        g.lineTo(2.6, -7.8);
-        g.stroke();
-        g.restore();
+  // A contrasting rim keeps the ice visible over both sky and snow.
+  function crystalSprite(variant, night) {
+    const sprite = document.createElement("canvas");
+    sprite.width = sprite.height = 48;
+    const c = sprite.getContext("2d");
+    if (!c) return sprite;
+    c.translate(24,24);
+    c.lineCap = c.lineJoin = "round";
+    c.beginPath();
+    for (let arm=0; arm<6; arm++) {
+      c.rotate(Math.PI/3);
+      c.moveTo(0,0);
+      c.lineTo(0,-21);
+      for (const side of [-1,1]) {
+        c.moveTo(0,-11-variant);
+        c.lineTo(side*(6-variant),-17);
+        if (variant) {
+          c.moveTo(0,-6);
+          c.lineTo(side*4,-9);
+        }
       }
-      g.fillStyle = `rgba(${rgb}, 0.95)`;
-      g.beginPath();
-      g.arc(0, 0, 1.5, 0, Math.PI * 2);
-      g.fill();
-    });
-
-    return { crystal };
+      if (variant===2) {
+        c.moveTo(0,-6);
+        c.lineTo(5.2,-3);
+      }
+    }
+    c.strokeStyle = night ? "rgba(99,214,255,.36)" : "rgba(25,95,155,.76)";
+    c.lineWidth = 4;
+    c.stroke();
+    c.strokeStyle = "#f5fdff";
+    c.lineWidth = 2.1;
+    c.stroke();
+    return sprite;
   }
 
-  // Reuse the six-point crystals as tiny cached textures.
   function mountSnowLayers() {
-    if (document.getElementById("seasonalStarfield")) return;
-    const stars = document.createElement("div");
-    stars.id = "seasonalStarfield";
-    stars.setAttribute("aria-hidden", "true");
-    const count = Math.min(_isPerfLite() ? 29 : 44, Math.max(16, Math.round(innerWidth/32)));
+    if (_snowCleanup) return;
+    const snow = document.createElement("div");
+    snow.id = "seasonalStarfield";
+    snow.setAttribute("aria-hidden","true");
+    const count = Math.min(_isPerfLite()?36:64, Math.max(21,Math.round(innerWidth/25)));
     for (let i=0; i<count; i++) {
       const flake = document.createElement("canvas");
-      const size = 8 + Math.random()*11;
-      const duration = 57 + Math.random()*54;
-      flake.width = flake.height = 28;
-      flake.style.cssText = `width:${size}px;height:${size}px;left:${(i+Math.random())*100/count}%;opacity:${.36+Math.random()*.37};--fall:${duration}s;--offset:-${duration*((i*.618+.13)%1)}s;--wind:${Math.random()*42-21}px;--rest:${(i*.618+.13)%1*100}%`;
-      stars.appendChild(flake);
+      const depth = Math.random();
+      const size = 10+depth*13;
+      const fall = 82-depth*43+Math.random()*7;
+      const phase = (i*.618034+Math.random()*.06)%1;
+      const wind = (i%2?1:-1)*(12+Math.random()*25);
+      flake.width = flake.height = 48;
+      flake.style.cssText = `width:${size}px;height:${size}px;left:${(i+Math.random())*100/count}%;
+        opacity:${.52+depth*.39};--rest:${phase*100}%;--wind:${wind}px;--fall:${fall}s;
+        --offset:-${fall*phase}s;--turn:${wind*9}deg`;
+      snow.append(flake);
     }
     function tint() {
-      const dark = document.documentElement.dataset.theme === "dark";
-      const sprites = _buildSprites(dark ? "229,246,255" : "80,142,186");
-      Array.from(stars.children).forEach((flake,i)=>{
+      const night = document.documentElement.dataset.theme==="dark";
+      const sprites = [0,1,2].map(n=>crystalSprite(n,night));
+      Array.from(snow.children).forEach((flake,i)=>{
         const ctx = flake.getContext("2d");
-        ctx.clearRect(0,0,28,28);
-        ctx.drawImage(sprites.crystal,0,0,28,28);
+        if (!ctx) return;
+        ctx.clearRect(0,0,48,48);
+        ctx.drawImage(sprites[i%3],0,0);
       });
     }
     tint();
     const observer = new MutationObserver(tint);
     observer.observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
-    document.body.prepend(stars);
-    _snowCleanup = () => { observer.disconnect(); stars.remove(); };
+    document.getElementById("seasonalAuroraTopGlow").after(snow);
+    _snowCleanup = () => { observer.disconnect(); snow.remove(); };
   }
 
-  function unmountSeasonVisuals() {
-    if (typeof _snowCleanup === "function") {
+  // Keep snowfall through February without extending New Year decorations.
+  function syncSnow() {
+    if (_isActive || new Date().getMonth()<2) mountSnowLayers();
+    else if (_snowCleanup) {
       _snowCleanup();
       _snowCleanup = null;
     }
+  }
+
+  function unmountSeasonVisuals() {
     if (typeof _garlandCleanup === "function") {
       _garlandCleanup();
       _garlandCleanup = null;
@@ -550,9 +626,10 @@ const SeasonalAtmosphere = (() => {
   function applySeasonState(active) {
     mountAuroraGlow();
     _isActive = Boolean(active);
+    syncSnow();
     if (_isActive) {
       document.body.classList.add("season-newyear");
-      mountSnowLayers();
+
       mountSidebarGarland();
       decorateCardsWithSnow(document);
       observeDynamicCards();
@@ -586,7 +663,9 @@ const SeasonalAtmosphere = (() => {
       });
     });
     const sync = () => {
-      if (!document.hidden && isNewYearSeason() !== _isActive) { visited = new WeakSet(); applySeasonState(!_isActive); }
+      if (document.hidden) return;
+      syncSnow();
+      if (isNewYearSeason() !== _isActive) { visited = new WeakSet(); applySeasonState(!_isActive); }
     };
     document.addEventListener("visibilitychange", sync);
     setInterval(sync, 60000);

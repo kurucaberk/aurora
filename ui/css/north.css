@@ -142,34 +142,40 @@ body .ai-hub-msg.is-user .ai-hub-bubble {background:var(--accent)}
  body .view-header .view-subtitle {display:none}
 }
 #seasonalAuroraTopGlow canvas {
-  position:absolute;top:0;left:16%;width:53%;height:92%;opacity:.36;
-  transform-origin:50% 0;
+  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+  pointer-events:none;opacity:.32;
 }
-#seasonalAuroraTopGlow canvas:nth-child(2) {left:47%;width:49%;height:84%;opacity:.28}
-#seasonalAuroraTopGlow canvas:nth-child(3) {left:68%;width:32%;height:100%;opacity:.25}
+#seasonalAuroraTopGlow:not([data-light]) canvas {visibility:hidden}
 #seasonalStarfield canvas {position:absolute;top:var(--rest)}
 @keyframes crystalFall {
-  0% {transform:translate3d(0,-24px,0)}
-  35% {transform:translate3d(var(--wind),35vh,0) rotate(40deg)}
-  72% {transform:translate3d(0,72vh,0) rotate(72deg)}
-  100% {transform:translate3d(var(--wind),101vh,0) rotate(105deg)}
+  0% {translate:0 -30px;rotate:0deg}
+  12% {translate:calc(.8 * var(--wind)) calc(12vh - 22.8px);rotate:calc(.12 * var(--turn))}
+  17% {translate:var(--wind) calc(17vh - 19.8px);rotate:calc(.17 * var(--turn))}
+  23% {translate:calc(.88 * var(--wind)) calc(23vh - 16.2px);rotate:calc(.23 * var(--turn))}
+  46% {translate:calc(-.6 * var(--wind)) calc(46vh - 2.4px);rotate:calc(.46 * var(--turn))}
+  53% {translate:calc(-.68 * var(--wind)) calc(53vh + 1.8px);rotate:calc(.53 * var(--turn))}
+  78% {translate:calc(.85 * var(--wind)) calc(78vh + 16.8px);rotate:calc(.78 * var(--turn))}
+  84% {translate:calc(.96 * var(--wind)) calc(84vh + 20.4px);rotate:calc(.84 * var(--turn))}
+  100% {translate:0 calc(100vh + 30px);rotate:var(--turn)}
 }
 @keyframes polarCurtain {
-  0%,100% {opacity:.21;transform:scaleY(.84)}
-  24% {opacity:.83;transform:scaleY(1.14) skewY(2deg)}
-  55% {opacity:.34;transform:scaleY(.97) skewY(-1deg)}
-  78% {opacity:.72;transform:scaleY(1.09) skewY(-2deg)}
+  0%,100% {opacity:.05}
+  29% {opacity:.94}
+  57% {opacity:.19}
+  76% {opacity:.48}
 }
 @media(prefers-reduced-motion:no-preference) {
-  #seasonalAuroraTopGlow canvas {animation:polarCurtain 43s ease-in-out infinite}
-  #seasonalAuroraTopGlow canvas:nth-child(2) {animation-duration:59s;animation-delay:-28s}
-  #seasonalAuroraTopGlow canvas:nth-child(3) {animation-duration:71s;animation-delay:-14s}
+  #seasonalAuroraTopGlow canvas {animation:polarCurtain 17s ease-in-out -5s infinite}
+  #seasonalAuroraTopGlow canvas:nth-child(2) {animation-duration:21s;animation-delay:-14s}
+  #seasonalAuroraTopGlow canvas:nth-child(3) {animation-duration:23s;animation-delay:-21s}
+  #seasonalAuroraTopGlow[data-light=lake] canvas:first-child {animation-duration:6.7s}
+  #seasonalAuroraTopGlow[data-light=lake] canvas:nth-child(2) {animation-duration:8.3s}
+  #seasonalAuroraTopGlow[data-light=lake] canvas:nth-child(3) {animation-duration:9.7s}
   #seasonalStarfield canvas {top:0;animation:crystalFall var(--fall) linear var(--offset) infinite}
 }
 html:is(.is-switching-view,.is-aurora-ai-view,.prefs-open,.desktop-sleeping) :is(#seasonalStarfield,#seasonalAuroraTopGlow) canvas,
 html.demo-scrolling :is(#seasonalStarfield,#seasonalAuroraTopGlow) canvas {animation-play-state:paused}
 html:root:root body #seasonalAuroraTopGlow {opacity:1!important;background:linear-gradient(90deg,#021327bd,transparent 82%),url(../aurora-night.webp?v=polar322) center 45% /cover!important;mask-image:linear-gradient(black 27%,transparent);-webkit-mask-image:linear-gradient(black 27%,transparent)}
-html:root body #seasonalAuroraTopGlow canvas {opacity:.36}
 #northWeek .week-short {display:none}
 html:root body .view-header .view-subtitle {color:#f0faff}
 html:root body .view-header .view-title {line-height:1.15}
@@ -224,9 +230,6 @@ html:root:root body #seasonalAuroraTopGlow {
  background:linear-gradient(90deg,#02102252,transparent 65%),url(../aurora-night.webp?v=polar322) center 63% /cover!important;
  -webkit-mask-image:linear-gradient(black 38%,transparent 99%);mask-image:linear-gradient(black 38%,transparent 99%);
 }
-html:root body #seasonalAuroraTopGlow canvas {opacity:.45;left:32%;width:51%;height:74%;transform-origin:50% 42%}
-html:root body #seasonalAuroraTopGlow canvas:nth-child(2){left:54%;width:43%;height:94%}
-html:root body #seasonalAuroraTopGlow canvas:nth-child(3){left:69%;width:31%;height:93%}
 @media(min-width:769px){
  html:root body .sidebar {
    background:linear-gradient(#031321d9,#031321be),linear-gradient(90deg,transparent 35%,#02142655);
@@ -281,9 +284,6 @@ html:root body .sidebar #seasonalGarland canvas {position:absolute;inset:0}
 @media(prefers-reduced-motion:no-preference) {
  #seasonalGarland .starlight {animation:lantern 5.7s ease-in-out infinite alternate}
  #seasonalGarland .starlight:last-child {animation-duration:8.3s;animation-delay:-4.7s}
- html:root body #seasonalAuroraTopGlow canvas {animation-duration:23s}
- html:root body #seasonalAuroraTopGlow canvas:nth-child(2){animation-duration:32s;animation-delay:-14s}
- html:root body #seasonalAuroraTopGlow canvas:nth-child(3){animation-duration:19s;animation-delay:-5s}
 }
 @keyframes lantern {0%{opacity:.15}48%{opacity:.89}75%{opacity:.48}100%{opacity:1}}
 html:is(.demo-scrolling,.desktop-sleeping,.prefs-open,.is-switching-view) #seasonalGarland .starlight{animation-play-state:paused}
@@ -377,10 +377,6 @@ html:root:root:not([data-theme=dark]) body #seasonalAuroraTopGlow {
 @media(max-width:768px){
  html:root:root:not([data-theme=dark]) body #seasonalAuroraTopGlow{height:clamp(275px,43vh,410px);background-position:center,61% 48%!important}
 }
-html:root:root:not([data-theme=dark]) body #seasonalAuroraTopGlow canvas {
- opacity:.16!important
-}
-html:root:root:not([data-theme=dark]) body #seasonalAuroraTopGlow canvas{mix-blend-mode:screen}
 html:root:root:not([data-theme=dark]) body :is(.view-title,.greeting-title,.view-subtitle,.live-datetime,.live-clock,.hero-brand-title,.brand-name,.cal-title,.tb-app-name){
  color:var(--text)!important;text-shadow:none!important
 }
@@ -762,8 +758,6 @@ html:root:root:root[data-theme=dark] body #seasonalAuroraTopGlow{
  background-image:var(--scene-shade),linear-gradient(110deg,#001225b3 5%,#00122545 56%,#00122510 80%),url(../aurora-night.webp?v=polar322)!important;
  background-color:#001225!important
 }
-html:root:root:root body #seasonalAuroraTopGlow canvas{opacity:.19}
-html:root:root:root:not([data-theme=dark]) body #seasonalAuroraTopGlow canvas{opacity:.07}
 #view-calendar[data-mode=month] :is(.calendar-board,.day-detail-panel){--glass-fill:var(--month-pane)}
 html body #view-calendar[data-mode=month] #calendarGrid .cal-day-cell {
  

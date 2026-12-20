@@ -373,14 +373,16 @@
   top: 0;
   left: 0;
   right: 0;
-  background: rgba(128, 134, 152, 0.08);
+  /* The timeline clock sizes this layer to the elapsed minutes.
+     Keep labels, events and the current-time marker above the tint. */
+  background: rgba(37, 72, 105, 0.14);
   pointer-events: none;
   z-index: 1;
   transition: none;
 }
 
 [data-theme="dark"] .cal-tl-past-shade {
-  background: rgba(12, 13, 18, 0.12);
+  background: rgba(155, 183, 204, 0.12);
 }
 
 .cal-tl-hour-row.is-past-hour {

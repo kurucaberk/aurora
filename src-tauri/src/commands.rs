@@ -430,12 +430,12 @@ pub fn desktop_notify_app_ready(app: AppHandle, state: State<'_, AppState>) -> b
             let target_w = if customized {
                 (cfg_w as f64).min(work_w - 20.0).max(900.0)
             } else {
-                (work_w * 0.74).clamp(1280.0, 1440.0).min(work_w - 24.0).max(900.0)
+                (work_w * 0.75).clamp(1280.0, 1440.0).min(work_w - 24.0).max(900.0)
             };
             let target_h = if customized {
                 (cfg_h as f64).min(work_h - 16.0).max(640.0)
             } else {
-                (work_h * 0.92).clamp(820.0, 960.0).min(work_h - 18.0).max(640.0)
+                (work_h * 0.80).clamp(760.0, 860.0).min(work_h - 24.0).max(640.0)
             };
             let _ = w.set_size(Size::Logical(LogicalSize::new(target_w.round(), target_h.round())));
             let _ = w.center();
@@ -765,12 +765,16 @@ pub fn desktop_send_notification(title: String, message: String, app: AppHandle,
         return false;
     }
     crate::platform::ensure_notification_aumid();
-    app.notification()
-        .builder()
-        .title(&title)
-        .body(&message)
-        .show()
-        .is_ok()
+    let mut builder = app.notification().builder().title(&title).body(&message);
+    #[cfg(target_os = "windows")]
+    {
+        builder = builder.sound("Default");
+    }
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.sound("Ping");
+    }
+    builder.show().is_ok()
 }
 
 #[tauri::command]

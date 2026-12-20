@@ -47,8 +47,8 @@ async function run(browser) {
     });
     assert.match(scene.image, /^linear-gradient\(rgba\(0, 0, 0, 0\.06\)/);
     assert.ok(scene.image.includes(scene.dark ? "aurora-night.webp" : "polar-morning.webp"));
-    assert.equal(scene.size.split(", ").at(-1), scene.dark ? "cover" : "auto 150%");
-    assert.equal(scene.position.split(", ").at(-1), scene.dark ? "50% 54%" : "31% 0%");
+    assert.equal(scene.size.split(", ").at(-1), "cover");
+    assert.equal(scene.position.split(", ").at(-1), "50% 54%");
     const values = await surfaces();
     console.log("Surfaces", values);
     for (const [color, filter] of values) {
@@ -58,12 +58,20 @@ async function run(browser) {
   };
   await checkGlass();
   assert.equal(await page.locator(".sidebar").evaluate(el => getComputedStyle(el).backgroundColor), "rgba(0, 0, 0, 0)");
-  await page.waitForFunction(() => window.calls.some(c => c.cmd === "desktop_prepare_update"), null, {timeout:8500});
+  await page.waitForSelector("#auroraUpdateModalBackdrop", {timeout:8500});
+  assert.equal(await page.locator("#updModalInstallBtn").count(), 1);
+  assert.equal(await page.locator("#updModalLaterBtn").count(), 1);
+  assert.match(await page.locator(".upd-modal-desc").textContent(), /20 saniye/);
+  assert.equal(await page.evaluate(() => window.calls.some(c => c.cmd === "desktop_prepare_update")), false);
+  await page.click("#updModalLaterBtn");
+  assert.equal(await page.locator("#auroraUpdateModalBackdrop").count(), 0);
+  assert.equal(await page.evaluate(() => window.calls.some(c => c.cmd === "desktop_quit_app")), false);
+  await page.click("#tbUpdate");
+  await page.waitForSelector("#updModalInstallBtn", {timeout:3000});
+  await page.click("#updModalInstallBtn");
+  await page.waitForFunction(() => window.calls.some(c => c.cmd === "desktop_prepare_update"), null, {timeout:5000});
   const calls = await page.evaluate(() => window.calls.filter(c => /prepare_update|download_update/.test(c.cmd)));
-  assert.deepEqual(calls.map(c => [c.cmd,c.args.automatic]), [["desktop_prepare_update",true]]);
-  assert.equal(await page.locator("#updModalInstallBtn").count(), 0);
   assert.equal(calls[0].args.relaunch, true);
-  assert.equal(await page.locator("#updModalExitInstallBtn").count(), 0);
   await page.waitForFunction(() => window.calls.some(c => c.cmd === "desktop_quit_app"), null, {timeout:8000});
   for (const width of [1310,1360,1428,1531,1920]) {
     await page.setViewportSize({width, height:width === 1360 ? 870 : 969});

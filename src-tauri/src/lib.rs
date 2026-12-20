@@ -184,12 +184,21 @@ fn spawn_background_services(
             }
             for (id, title) in db_rem.reminders_at(&notified_date, &now_hm) {
                 if notified.insert((id, now_hm.clone())) {
-                    let _ = app_rem
+                    crate::platform::ensure_notification_aumid();
+                    let mut builder = app_rem
                         .notification()
                         .builder()
                         .title("Aurora Hatırlatma")
-                        .body(&format!("{now_hm} — {title}"))
-                        .show();
+                        .body(&format!("{now_hm} — {title}"));
+                    #[cfg(target_os = "windows")]
+                    {
+                        builder = builder.sound("Default");
+                    }
+                    #[cfg(target_os = "macos")]
+                    {
+                        builder = builder.sound("Ping");
+                    }
+                    let _ = builder.show();
                 }
             }
         }

@@ -2855,9 +2855,9 @@ html.desktop-app:root:root:not([data-theme="dark"]) {
 }
 
 html.desktop-app:root:root:root:not([data-theme="dark"]) body #seasonalAuroraTopGlow {
-  background-image: var(--scene-shade), linear-gradient(100deg, rgba(241, 248, 255, 0.30) 0%, transparent 62%), url(../polar-morning.webp?v=332) !important;
-  background-size: cover, cover, auto 150% !important;
-  background-position: center, center, 31% 0% !important;
+  background-image: var(--scene-shade), linear-gradient(100deg, rgba(241, 248, 255, 0.30) 0%, transparent 62%), url(../polar-morning.webp?v=333) !important;
+  background-size: cover, cover, cover !important;
+  background-position: center, center, center 54% !important;
 }
 
 /* Dark theme (Gece) Web-parity glowing calendar cells & vibrant aurora sky */

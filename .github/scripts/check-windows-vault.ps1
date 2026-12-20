@@ -28,25 +28,25 @@ function Assert-AuroraVault([string]$expected) {
         throw "Expected $expected, found $actual"
     }
 }
-foreach ($vault in $docs, $legacy) {
-    if ($vault -eq $legacy) {
+foreach ($mode in 'fresh', 'legacy-migrate') {
+    if ($mode -eq 'legacy-migrate') {
         New-Item -Path $legacy -ItemType Directory -Force | Out-Null
         [IO.File]::WriteAllText("$legacy\prior.md", 'existing')
     }
     Invoke-AuroraSetup $setup
-    Assert-AuroraVault $vault
+    Assert-AuroraVault $docs
     foreach ($folder in 'DesktopDirectory','Programs') {
         $link = Join-Path ([Environment]::GetFolderPath($folder)) 'Aurora.lnk'
         if (!(Test-Path -LiteralPath $link)) { throw "Missing default shortcut $folder" }
     }
-    $marker = Join-Path $vault 'Örnek not.md'
+    $marker = Join-Path $docs 'Örnek not.md'
     [IO.File]::WriteAllText($marker, 'koru')
     Invoke-AuroraSetup $setup
-    Assert-AuroraVault $vault
+    Assert-AuroraVault $docs
     if (!(Test-Path "$app\Aurora.exe")) { throw 'Missing application after upgrade' }
     Invoke-AuroraSetup "$app\unins000.exe"
     if ((Test-Path "$app\Aurora.exe") -or (Test-Path "$app\vault.path")) { throw 'Uninstall failed' }
     if ([IO.File]::ReadAllText($marker) -ne 'koru') { throw 'User data changed' }
 }
-if ([IO.File]::ReadAllText("$legacy\prior.md") -ne 'existing' -or
-    [IO.File]::ReadAllText("$docs\Örnek not.md") -ne 'koru') { throw 'Prior vault changed' }
+if ([IO.File]::ReadAllText("$docs\prior.md") -ne 'existing' -or
+    [IO.File]::ReadAllText("$docs\Örnek not.md") -ne 'koru') { throw 'Migrated vault data missing' }

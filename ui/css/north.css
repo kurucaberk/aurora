@@ -146,17 +146,20 @@ body .ai-hub-msg.is-user .ai-hub-bubble {background:var(--accent)}
   pointer-events:none;opacity:.32;
 }
 #seasonalAuroraTopGlow:not([data-light]) canvas {visibility:hidden}
-#seasonalStarfield canvas {position:absolute;top:var(--rest)}
+#seasonalStarfield canvas {
+  position:absolute;top:var(--rest);opacity:var(--alpha);
+}
+/* Separate the steady descent from the irregular drift. Only the smaller
+   particles in the distance need a single straight-line animation. */
 @keyframes crystalFall {
-  0% {translate:0 -30px;rotate:0deg}
-  12% {translate:calc(.8 * var(--wind)) calc(12vh - 22.8px);rotate:calc(.12 * var(--turn))}
-  17% {translate:var(--wind) calc(17vh - 19.8px);rotate:calc(.17 * var(--turn))}
-  23% {translate:calc(.88 * var(--wind)) calc(23vh - 16.2px);rotate:calc(.23 * var(--turn))}
-  46% {translate:calc(-.6 * var(--wind)) calc(46vh - 2.4px);rotate:calc(.46 * var(--turn))}
-  53% {translate:calc(-.68 * var(--wind)) calc(53vh + 1.8px);rotate:calc(.53 * var(--turn))}
-  78% {translate:calc(.85 * var(--wind)) calc(78vh + 16.8px);rotate:calc(.78 * var(--turn))}
-  84% {translate:calc(.96 * var(--wind)) calc(84vh + 20.4px);rotate:calc(.84 * var(--turn))}
-  100% {translate:0 calc(100vh + 30px);rotate:var(--turn)}
+  from {translate:calc(-.5 * var(--carry)) -40px;rotate:0deg}
+  to {translate:calc(.5 * var(--carry)) calc(100vh + 40px);rotate:var(--turn)}
+}
+@keyframes snowFlutter {
+  0%,100% {transform:translateX(calc(-.65 * var(--sway))) rotateY(22deg) rotateZ(-6deg)}
+  27% {transform:translateX(var(--sway)) rotateY(-48deg) rotateZ(15deg)}
+  48% {transform:translateX(calc(.18 * var(--sway))) rotateY(8deg) rotateZ(-9deg)}
+  67% {transform:translateX(calc(.55 * var(--sway))) rotateY(39deg) rotateZ(6deg)}
 }
 @keyframes polarCurtain {
   0%,100% {opacity:.05}
@@ -171,7 +174,15 @@ body .ai-hub-msg.is-user .ai-hub-bubble {background:var(--accent)}
   #seasonalAuroraTopGlow[data-light=lake] canvas:first-child {animation-duration:6.7s}
   #seasonalAuroraTopGlow[data-light=lake] canvas:nth-child(2) {animation-duration:8.3s}
   #seasonalAuroraTopGlow[data-light=lake] canvas:nth-child(3) {animation-duration:9.7s}
-  #seasonalStarfield canvas {top:0;animation:crystalFall var(--fall) linear var(--offset) infinite}
+  #seasonalStarfield canvas {
+    top:0;
+    animation:crystalFall var(--fall) linear var(--offset) infinite;
+  }
+  #seasonalStarfield canvas:not([data-depth=far]) {
+    animation-name:crystalFall,snowFlutter;
+    animation-duration:var(--fall),var(--flutter);
+    animation-timing-function:linear,ease-in-out;
+  }
 }
 html:is(.is-switching-view,.is-aurora-ai-view,.prefs-open,.desktop-sleeping) :is(#seasonalStarfield,#seasonalAuroraTopGlow) canvas,
 html.demo-scrolling :is(#seasonalStarfield,#seasonalAuroraTopGlow) canvas {animation-play-state:paused}

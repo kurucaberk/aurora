@@ -533,39 +533,70 @@ const SeasonalAtmosphere = (() => {
     document.querySelectorAll(".seasonal-snow-cap").forEach((el) => el.remove());
   }
 
-  // A contrasting rim keeps the ice visible over both sky and snow.
-  function crystalSprite(variant, night) {
-    const sprite = document.createElement("canvas");
-    sprite.width = sprite.height = 48;
-    const c = sprite.getContext("2d");
-    if (!c) return sprite;
-    c.translate(24,24);
+  // Depth controls projected size, focal softness and apparent velocity together.
+  // A few out-of-focus flakes pass in front of the sharp six-point crystals.
+  const planes = [
+    { depth:"far",   share:.43, size:[4,8],   fall:[104,74], sway:[3,7],   alpha:[.45,.73] },
+    { depth:"mid",   share:.33, size:[9,14],  fall:[70,51],  sway:[7,15],  alpha:[.56,.81] },
+    { depth:"near",  share:.18, size:[16,23], fall:[48,33],  sway:[14,26], alpha:[.68,.94] },
+    { depth:"front", share:.06, size:[25,34], fall:[31,23],  sway:[22,36], alpha:[.31,.54] }
+  ];
+
+  function snowSprite(depth, variant, night) {
+    const tile = document.createElement("canvas");
+    tile.width = tile.height = depth==="far" ? 16 : 64;
+    const c = tile.getContext("2d");
+    if (!c) return tile;
+    c.scale(tile.width/64, tile.height/64);
+    c.translate(32,32);
+    c.rotate(variant*.34);
+    const ice = night ? "169,225,255" : "52,120,175";
+    // Bake the lens softness into these small textures, never blur moving layers.
+    const glow = c.createRadialGradient(0,0,0,0,0,31);
+    const soft = depth==="front" || depth==="far";
+    glow.addColorStop(0,soft ? "#fff" : "#ffffff96");
+    glow.addColorStop(.32,soft ? "#eefaffd9" : "#e2f8ff2b");
+    glow.addColorStop(.59,"rgba("+ice+","+(soft ? .47 : .08)+")");
+    glow.addColorStop(1,"rgba("+ice+",0)");
+    c.fillStyle = glow;
+    c.fillRect(-32,-32,64,64);
+    if (depth==="far") return tile;
     c.lineCap = c.lineJoin = "round";
     c.beginPath();
-    for (let arm=0; arm<6; arm++) {
+    for (let i=0; i<6; i++) {
       c.rotate(Math.PI/3);
+      const tip = variant===1 && i%2 ? 23 : 28;
       c.moveTo(0,0);
-      c.lineTo(0,-21);
-      for (const side of [-1,1]) {
-        c.moveTo(0,-11-variant);
-        c.lineTo(side*(6-variant),-17);
-        if (variant) {
-          c.moveTo(0,-6);
-          c.lineTo(side*4,-9);
+      c.lineTo(0,-tip);
+      for (const sign of [-1,1]) {
+        c.moveTo(0,-tip*.54);
+        c.lineTo(sign*7,-tip*.8);
+        if (variant!==1) {
+          c.moveTo(0,-8);
+          c.lineTo(sign*4,-12);
         }
       }
       if (variant===2) {
-        c.moveTo(0,-6);
-        c.lineTo(5.2,-3);
+        c.moveTo(0,-9);
+        c.lineTo(7.79,-4.5);
       }
     }
-    c.strokeStyle = night ? "rgba(99,214,255,.36)" : "rgba(25,95,155,.76)";
-    c.lineWidth = 4;
-    c.stroke();
-    c.strokeStyle = "#f5fdff";
-    c.lineWidth = 2.1;
-    c.stroke();
-    return sprite;
+    if (depth==="front") {
+      // Soft branching silhouette near the lens.
+      for (const width of [13,9,5]) {
+        c.lineWidth = width;
+        c.strokeStyle = "rgba(245,252,255,.16)";
+        c.stroke();
+      }
+    } else {
+      c.lineWidth = depth==="mid" ? 6.2 : 4.8;
+      c.strokeStyle = "rgba("+ice+","+(night ? .38 : .74)+")";
+      c.stroke();
+      c.lineWidth = depth==="mid" ? 3.7 : 2.7;
+      c.strokeStyle = "#f8fdff";
+      c.stroke();
+    }
+    return tile;
   }
 
   function mountSnowLayers() {
@@ -573,29 +604,51 @@ const SeasonalAtmosphere = (() => {
     const snow = document.createElement("div");
     snow.id = "seasonalStarfield";
     snow.setAttribute("aria-hidden","true");
-    const count = Math.min(_isPerfLite()?36:64, Math.max(21,Math.round(innerWidth/25)));
-    for (let i=0; i<count; i++) {
-      const flake = document.createElement("canvas");
-      const depth = Math.random();
-      const size = 10+depth*13;
-      const fall = 82-depth*43+Math.random()*7;
-      const phase = (i*.618034+Math.random()*.06)%1;
-      const wind = (i%2?1:-1)*(12+Math.random()*25);
-      flake.width = flake.height = 48;
-      flake.style.cssText = `width:${size}px;height:${size}px;left:${(i+Math.random())*100/count}%;
-        opacity:${.52+depth*.39};--rest:${phase*100}%;--wind:${wind}px;--fall:${fall}s;
-        --offset:-${fall*phase}s;--turn:${wind*9}deg`;
-      snow.append(flake);
+    const lite = _isPerfLite();
+    const budget = Math.min(lite ? 48 : 80, Math.max(30, Math.round(innerWidth/19)));
+    const between = (low,high) => low + Math.random()*(high-low);
+    const flakes = [];
+    let remaining = budget;
+    for (const plane of planes) {
+      const count = plane.depth==="front" ? remaining : Math.round(budget*plane.share);
+      remaining -= count;
+      const start = Math.random();
+      const phase = Math.random();
+      for (let i=0; i<count; i++) {
+        const flake = document.createElement("canvas");
+        flake.dataset.depth = plane.depth;
+        flake.width = flake.height = plane.depth==="far" ? 16 : 64;
+        const z = Math.random();
+        const pick = ([a,b]) => a+(b-a)*z;
+        const size = pick(plane.size);
+        const fall = pick(plane.fall);
+        // Stagger both axes independently. Larger flakes travel faster through
+        // the same light crosswind and tumble at their own pace.
+        const x = (start+(i+Math.random()*.72)/count)%1;
+        const t = (phase + i*.618034 + Math.random()*.06)%1;
+        const turn = between(120,410)*(Math.random()<.5 ? -1 : 1);
+        const drift = pick(plane.sway);
+        const alpha = between(...plane.alpha);
+        flake.style.cssText = `width:${size}px;height:${size}px;left:${100*x}%;
+          --rest:${100*t}%;--fall:${fall}s;--offset:-${fall*t}s;
+          --turn:${turn}deg;--sway:min(${drift}px,2.5vh);--flutter:${between(9,19)}s;
+          --alpha:${alpha};--carry:${between(1.6,2.9)*drift}px`;
+        snow.append(flake);
+        flakes.push({flake,variant:i%3});
+      }
     }
     function tint() {
       const night = document.documentElement.dataset.theme==="dark";
-      const sprites = [0,1,2].map(n=>crystalSprite(n,night));
-      Array.from(snow.children).forEach((flake,i)=>{
+      const sprites = new Map();
+      for (const {flake,variant} of flakes) {
+        const depth = flake.dataset.depth;
+        const key = depth==="far" ? depth : depth+variant;
+        if (!sprites.has(key)) sprites.set(key,snowSprite(depth,variant,night));
         const ctx = flake.getContext("2d");
-        if (!ctx) return;
-        ctx.clearRect(0,0,48,48);
-        ctx.drawImage(sprites[i%3],0,0);
-      });
+        if (!ctx) continue;
+        ctx.clearRect(0,0,flake.width,flake.height);
+        ctx.drawImage(sprites.get(key),0,0);
+      }
     }
     tint();
     const observer = new MutationObserver(tint);

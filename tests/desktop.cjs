@@ -2,6 +2,39 @@
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright-core");
 
+async function checkSnow(page, reduced) {
+  const counts = await page.evaluate(still => {
+    const field = document.getElementById("seasonalStarfield");
+    if (!field || getComputedStyle(field).pointerEvents !== "none") throw Error("Snow must be behind controls");
+    let lastSize = 0, lastTime = Infinity;
+    const result = [];
+    for (const depth of ["far","mid","near","front"]) {
+      const group = Array.from(field.querySelectorAll('[data-depth="'+depth+'"]'));
+      if (!group.length) throw Error("Missing snow depth "+depth);
+      const sizes = [], times = [];
+      for (const flake of group) {
+        const css = getComputedStyle(flake);
+        const size = parseFloat(css.width);
+        const duration = parseFloat(css.getPropertyValue("--fall"));
+        if (!(size>lastSize && duration<lastTime && parseFloat(css.opacity)>0)) throw Error("Incorrect depth "+depth);
+        const motions = flake.getAnimations().map(a=>a.animationName);
+        if (still ? motions.length : !motions.includes("crystalFall") ||
+          (depth!=="far" && !motions.includes("snowFlutter"))) throw Error("Snow motion "+depth+" "+motions);
+        sizes.push(size);
+        times.push(duration);
+      }
+      const example = group[0];
+      if (!example.getContext("2d").getImageData(example.width/2,example.height/2,1,1).data[3]) throw Error("Blank snow");
+      lastSize = Math.max(...sizes);
+      lastTime = Math.min(...times);
+      result.push(group.length);
+    }
+    return result;
+  }, reduced);
+  assert.ok(counts[0]>counts[1] && counts[1]>counts[2] && counts[2]>counts[3]);
+  assert.ok(counts.reduce((sum,n)=>sum+n,0)<=80);
+}
+
 async function checkPanorama(page, dark) {
   await page.waitForFunction(mode=>document.getElementById("seasonalAuroraTopGlow")?.dataset.light===mode,
     dark ? "aurora" : "lake");
@@ -38,6 +71,7 @@ async function run(browser) {
     {name:"prefers-reduced-motion",value:"reduce"}
   ]});
   await emulate("no-preference");
+  await page.clock.setFixedTime(new Date(2026,11,16,10));
   page.on("pageerror", error => console.error(error.message));
   await page.route("**/*", route => route.request().url().startsWith("http://127.0.0.1:4173/")
     ? route.continue() : route.abort());
@@ -94,6 +128,7 @@ async function run(browser) {
     }
   };
   await checkGlass();
+  await checkSnow(page,true);
   assert.equal(await page.locator(".sidebar").evaluate(el => getComputedStyle(el).backgroundColor), "rgba(0, 0, 0, 0)");
   const measureButton = () => page.locator("#tbUpdate").evaluate(btn => {
     const r = btn.getBoundingClientRect();
@@ -227,6 +262,7 @@ async function run(browser) {
   assert.equal(await today.evaluate(el => getComputedStyle(el).animationName), "none");
   await media.send("Emulation.setEmulatedMedia", {features: []});
   await page.waitForFunction(() => getComputedStyle(document.querySelector(".cal-today-ring")).animationName === "auroraToday");
+  await checkSnow(page,false);
   // Exercise the packaged search UI with motion enabled, including the first frame.
   await page.locator("#cmdPaletteBtn").click({trial:true});
   await page.evaluate(()=>{
@@ -302,6 +338,7 @@ async function run(browser) {
   await page.waitForTimeout(350);
   await checkGlass();
   await checkWindowTiles();
+  await checkSnow(page,true);
   await page.screenshot({path:"desktop-morning.png"});
   await page.evaluate(() => document.getElementById("desktopPrefGlass").click());
   await page.waitForTimeout(350);

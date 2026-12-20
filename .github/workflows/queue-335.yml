@@ -1,0 +1,18 @@
+name: Queue Aurora 3.3.5
+on:
+  push:
+    branches: ['queue/aurora-3.3.5']
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Start Windows and macOS release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "f87bbd99d58833c3829f6d078c41634c858af0e4c8f9705001e13323b9c9f8d8"
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag=v3.3.5 -f create_tag=true -f windows_only=false -f use_intel_runner=true

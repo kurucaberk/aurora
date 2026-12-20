@@ -58,7 +58,6 @@
   align-items: flex-start;
   justify-content: center;
   padding: 11vh 16px 24px;
-  animation: viewFadeIn 0.14s ease;
 }
 
 .cmd-dialog {

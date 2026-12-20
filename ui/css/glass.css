@@ -1,3 +1,9 @@
+/* A pointer click should not leave a keyboard ring on text fields or tabs.
+   Layered !important outranks the view-specific focus outlines. */
+@layer pointer-focus {
+  html[data-pointer-focus] :focus { outline: none !important; }
+}
+
 /* Follow the control's own silhouette. Never move the hit area. */
 html body :is(button,a[href],[role=button],[role=tab],.cal-day-cell,summary):focus-visible{
   outline:2px solid var(--accent,currentColor)!important;outline-offset:3px

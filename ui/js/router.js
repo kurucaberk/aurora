@@ -514,6 +514,8 @@ const CommandPalette = {
     const overlay = $("cmdOverlay");
     const input = $("cmdInput");
     if (!overlay || !input) return;
+    if (this.isOpen) return;
+    this.returnFocus = document.activeElement;
     this.isOpen = true;
     this.selectedIndex = 0;
     overlay.classList.remove("is-hidden");
@@ -529,7 +531,7 @@ const CommandPalette = {
         })
         .catch(() => {});
     }
-    requestAnimationFrame(() => input.focus());
+    input.focus({ preventScroll: true });
   },
 
   close() {
@@ -537,6 +539,8 @@ const CommandPalette = {
     if (!overlay) return;
     this.isOpen = false;
     overlay.classList.add("is-hidden");
+    if (this.returnFocus?.isConnected) this.returnFocus.focus({ preventScroll: true });
+    this.returnFocus = null;
   },
 
   _buildCommands() {

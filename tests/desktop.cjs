@@ -164,6 +164,29 @@ async function run(browser) {
   assert.equal(await today.evaluate(el => getComputedStyle(el).animationName), "none");
   await media.send("Emulation.setEmulatedMedia", {features: []});
   await page.waitForFunction(() => getComputedStyle(document.querySelector(".cal-today-ring")).animationName === "auroraToday");
+  // Exercise the packaged search UI with motion enabled, including the first frame.
+  await page.locator("#cmdPaletteBtn").click();
+  const search = () => page.evaluate(() => {
+    const overlay = document.getElementById("cmdOverlay");
+    const dialog = document.getElementById("cmdDialog");
+    const field = document.getElementById("cmdInput");
+    const css = getComputedStyle(dialog);
+    return {active:document.activeElement === field, outline:getComputedStyle(field).outlineStyle,
+      stable:[overlay,dialog].every(el=>getComputedStyle(el).opacity==="1" && !el.getAnimations().length),
+      filter:css.backdropFilter, color:css.backgroundColor};
+  });
+  const first = await search();
+  assert.ok(first.active && first.stable && first.outline==="none", JSON.stringify(first));
+  assert.match(first.color,/^rgba\(/);
+  assert.match(first.filter,/blur/);
+  await page.keyboard.type("Takvim");
+  await page.waitForTimeout(300);
+  assert.deepEqual(await search(),first);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+k");
+  assert.ok((await search()).active);
+  assert.notEqual((await search()).outline,"none");
+  await page.keyboard.press("Escape");
   await page.click("#tbDrawerBtn");
   await drawer.waitFor({state:"visible"});
   await page.waitForFunction(() => getComputedStyle(document.querySelector("#auroraWorkspaceDrawer")).opacity === "1");

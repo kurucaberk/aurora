@@ -44,7 +44,8 @@ async function run(browser) {
   await page.addInitScript(() => {
     window.calls = [];
     window.__AURORA_PRELOAD__ = { userSettings: {theme:"dark",lastView:"calendar"}, items:[] };
-    window.__TAURI__ = { core: { invoke: async (cmd, args) => {
+    window.nativeEvents = {};
+    window.__TAURI__ = { event: {listen:async (name,fn)=>{window.nativeEvents[name]=fn;}}, core: { invoke: async (cmd, args) => {
       window.calls.push({cmd, args});
       if (cmd === "desktop_quit_app") return true;
       if (cmd === "desktop_get_status") return {version:"3.2.3", autoUpdateCheck:true};
@@ -140,11 +141,20 @@ async function run(browser) {
   await page.waitForSelector("#updModalInstallBtn", {timeout:3000});
   await page.click("#updModalInstallBtn");
   await page.waitForFunction(() => !!window.finishPrepare, null, {timeout:5000});
-  await page.evaluate(()=>window.AuroraDesktop.onUpdateProgress({percent:0, received:0}));
+  await page.evaluate(()=>window.nativeEvents["aurora:update-progress"]({payload:{percent:0,received:0}}));
   await page.waitForTimeout(850);
-  await page.evaluate(()=>window.AuroraDesktop.onUpdateProgress({percent:25, received:2500000}));
+  await page.evaluate(()=>window.nativeEvents["aurora:update-progress"]({payload:{percent:25,received:2500000}}));
   assert.match(await page.locator("#updDownloadStatus").innerText(),/%25.*kaldı/);
   assert.equal(await page.locator("#updDownloadProgress").evaluate(el=>el.value),25);
+  assert.equal(await page.locator("#tbUpdate .inline-spinner").isVisible(),false);
+  assert.equal(await page.locator("#tbUpdate span").innerText(),"%25");
+  assert.deepEqual(await page.locator("#tbUpdate").evaluate(btn=>{
+    const r=btn.getBoundingClientRect();
+    const label=btn.querySelector("span").getBoundingClientRect();
+    if (Math.abs(label.y+label.height/2-r.y-r.height/2)>1 || btn.scrollWidth>btn.clientWidth+1)
+      throw Error("Progress label outside compact button");
+    return [r.x,r.y,r.width,r.height];
+  }),busy.slice(0,4));
   await page.click("#updModalLaterBtn");
   await page.click("#tbUpdate");
   assert.match(await page.locator("#tbUpdate").getAttribute("title"), /indiriliyor/);
@@ -193,6 +203,15 @@ async function run(browser) {
   await media.send("Emulation.setEmulatedMedia", {features: []});
   await page.waitForFunction(() => getComputedStyle(document.querySelector(".cal-today-ring")).animationName === "auroraToday");
   // Exercise the packaged search UI with motion enabled, including the first frame.
+  await page.locator("#cmdPaletteBtn").click({trial:true});
+  await page.evaluate(()=>{
+    document.getElementById("cmdPaletteBtn").addEventListener("click",()=>{
+      const overlay=document.getElementById("cmdOverlay");
+      const dialog=document.getElementById("cmdDialog");
+      window.firstSearchPaint=[document.activeElement.id,getComputedStyle(dialog).backgroundColor,
+        getComputedStyle(dialog).backdropFilter,overlay.getAnimations().length,dialog.getAnimations().length];
+    },{once:true});
+  });
   await page.locator("#cmdPaletteBtn").click();
   const search = () => page.evaluate(() => {
     const overlay = document.getElementById("cmdOverlay");
@@ -207,6 +226,9 @@ async function run(browser) {
   assert.ok(first.active && first.stable && first.outline==="none", JSON.stringify(first));
   assert.match(first.color,/^rgba\(/);
   assert.match(first.filter,/blur/);
+  assert.deepEqual(await page.evaluate(()=>window.firstSearchPaint),
+    ["cmdInput",first.color,first.filter,0,0]);
+  await page.screenshot({path:"desktop-search.png"});
   await page.keyboard.type("Takvim");
   await page.waitForTimeout(300);
   assert.deepEqual(await search(),first);

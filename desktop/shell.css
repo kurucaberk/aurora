@@ -835,6 +835,14 @@ dialog.aurora-update-modal-backdrop::backdrop {background:transparent}
 }
 
 #auroraUpdateModalBackdrop .upd-modal-actions button {white-space:nowrap}
+#auroraUpdateModalBackdrop [hidden] {display:none !important}
+#updDownloadStatus {font-size:13px;font-variant-numeric:tabular-nums;color:var(--text)}
+#updDownloadProgress {width:100%;height:7px;accent-color:var(--accent)}
+@media(max-width:1100px),(min-width:1310px) and (max-width:1530px) {
+  html.desktop-app body #tbUpdate[data-download] {grid-template-columns:1fr}
+  #tbUpdate[data-download] .inline-spinner {display:none}
+  #tbUpdate[data-download] span {display:block;font-size:10px;font-variant-numeric:tabular-nums}
+}
 
 .aurora-update-modal-backdrop {
   position: fixed;

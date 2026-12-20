@@ -156,7 +156,14 @@ pub(crate) async fn manifest_hash(mut response: reqwest::Response, asset: &str) 
 // A failed or cancelled download drops the temporary file. Do not expose the
 // final name until the complete stream matches the expected size and digest.
 pub(crate) async fn stage_package(
+    response: reqwest::Response, path: &Path, expected: &str, size: Option<u64>,
+) -> Result<(), String> {
+    stage_with_progress(response, path, expected, size, &|_, _| {}).await
+}
+
+async fn stage_with_progress(
     mut response: reqwest::Response, path: &Path, expected: &str, size: Option<u64>,
+    progress: &(dyn Fn(u8, u64) + Sync),
 ) -> Result<(), String> {
     use tokio::io::{AsyncWriteExt, BufWriter};
     let invalid = "Dosya doğrulanamadı. İndirme iptal edildi.";
@@ -176,11 +183,27 @@ pub(crate) async fn stage_package(
     let mut writer = BufWriter::with_capacity(64 * 1024, tokio::fs::File::from_std(file));
     let mut hash = Sha256::new();
     let mut count = 0u64;
-    while let Some(chunk) = response.chunk().await.map_err(|_| "İndirme tamamlanamadı.")? {
+    let mut reported = 0;
+    let mut last_report = std::time::Instant::now();
+    progress(0, 0);
+    while let Some(chunk) = response.chunk().await.map_err(|err| {
+        if err.is_timeout() { "İndirme durdu. Bağlantını kontrol edip tekrar dene." }
+        else { "İndirme tamamlanamadı. Tekrar dene." }
+    })? {
         if chunk.len() as u64 > limit - count { return Err(invalid.into()); }
         writer.write_all(&chunk).await.map_err(|e| e.to_string())?;
         hash.update(&chunk);
         count += chunk.len() as u64;
+        if let Some(total) = size {
+            // Limit IPC volume, but keep reporting slow transfers between percentages.
+            // Only report 100 after digest verification and persistence.
+            let percent = (count * 100 / total).min(99) as u8;
+            if percent > reported || last_report.elapsed().as_secs() >= 1 {
+                progress(percent, count);
+                last_report = std::time::Instant::now();
+                reported = percent;
+            }
+        }
     }
     if count == 0 || size.is_some_and(|s| count != s) || hex::encode(hash.finalize()) != expected {
         return Err(invalid.into());
@@ -195,7 +218,9 @@ pub(crate) async fn stage_package(
         fs::write(std::path::PathBuf::from(zone), b"[ZoneTransfer]\r\nZoneId=3\r\n")
             .map_err(|e| e.to_string())?;
     }
-    tmp.persist_noclobber(path).map_err(|e| e.error.to_string())
+    tmp.persist_noclobber(path).map_err(|e| e.error.to_string())?;
+    progress(100, count);
+    Ok(())
 }
 
 #[test]
@@ -213,7 +238,16 @@ fn streaming_checks_size_digest_and_preserves_unrecognized_files() {
             assert!(stage_package(response(), &path, &hash, Some(invalid)).await.is_err());
         }
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
-        stage_package(response(), &path, &hash, Some(size)).await.unwrap();
+        let events = std::sync::Mutex::new(Vec::new());
+        let report = |n, bytes| events.lock().unwrap().push((n, bytes));
+        assert!(stage_with_progress(response(), &path, "bad", Some(size), &report).await.is_err());
+        assert!(!events.lock().unwrap().iter().any(|(n, _)| *n == 100));
+        events.lock().unwrap().clear();
+        stage_with_progress(response(), &path, &hash, Some(size), &report).await.unwrap();
+        let values = events.into_inner().unwrap();
+        assert_eq!(values.first(), Some(&(0, 0)));
+        assert_eq!(values.last(), Some(&(100, size)));
+        assert!(values.windows(2).all(|pair| pair[0].0 <= pair[1].0 && pair[0].1 <= pair[1].1));
         assert_eq!(compute_sha256(&path).unwrap(), hash);
         stage_package(response(), &path, &hash, Some(size)).await.unwrap();
         fs::write(&path, b"mine").unwrap();
@@ -451,17 +485,20 @@ fn same_build_is_current() {
 
 // Download only. A checksum is not a publisher signature; never run the installer here.
 pub async fn download_release(url: &str, asset: &str, sums: &str, dir: &Path) -> Result<String,String> {
-    fetch_release(url, asset, sums, dir, None).await
+    fetch_release(url, asset, sums, dir, None, &|_, _| {}).await
 }
 
 pub(crate) async fn fetch_release(url: &str, asset: &str, sums: &str, dir: &Path,
-                                  pinned: Option<(&str, u64)>) -> Result<String,String> {
+                                  pinned: Option<(&str, u64)>, progress: &(dyn Fn(u8, u64) + Sync)) -> Result<String,String> {
     let tag = sums.split('/').rev().nth(1).unwrap_or_default();
     if !matches_release(url,asset,sums) || !is_newer_version(tag,APP_VERSION) {
         return Err("Bu sürüm indirilemez. Güncellemeleri tekrar denetle.".into());
     }
+    // A slow, active transfer should outlive a stalled one.
     let client = reqwest::Client::builder().https_only(true)
-        .timeout(std::time::Duration::from_secs(180))
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .read_timeout(std::time::Duration::from_secs(90))
+        .timeout(std::time::Duration::from_secs(600))
         .user_agent(format!("Aurora-Desktop/{APP_VERSION}")).build().map_err(|e|e.to_string())?;
     let fail = |_: reqwest::Error| "GitHub bağlantısı kurulamadı. Tekrar dene.".to_string();
     let manifest = client.get(sums).send().await.and_then(|r|r.error_for_status()).map_err(fail)?;
@@ -480,6 +517,6 @@ pub(crate) async fn fetch_release(url: &str, asset: &str, sums: &str, dir: &Path
         return Err("Aynı konumda farklı bir dosya var. Dosya korundu.".into());
     }
     let response = client.get(url).send().await.and_then(|r|r.error_for_status()).map_err(fail)?;
-    stage_package(response, &dest, &hash, pinned.map(|(_, size)| size)).await?;
+    stage_with_progress(response, &dest, &hash, pinned.map(|(_, size)| size), progress).await?;
     Ok(name)
 }

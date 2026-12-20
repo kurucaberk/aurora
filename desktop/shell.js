@@ -12,6 +12,7 @@
     showToast,
     esc,
     formatUpdateDateTr,
+    downloadEstimate,
     getPerfModePref,
     setSleepState,
     applyPerfMode,
@@ -461,14 +462,69 @@
     }
   }
 
-  async function installApprovedUpdate(info) {
+  function downloadPreview(bytes) {
+    const size = bytes > 0 ? (bytes / 1e6).toLocaleString("tr-TR", { maximumFractionDigits: 1 }) + " MB · " : "";
+    const estimate = downloadEstimate(bytes, navigator.connection?.downlink);
+    return size + (estimate ? "Tahmini indirme süresi " + estimate : "Süre indirme sırasında hesaplanacak.");
+  }
+
+  let transfer = null;
+
+  function updateTransferLabel() {
+    if (!transfer) return;
+    const { total, received, percent, rate, lastByte } = transfer;
+    const eta = downloadEstimate(total - received, rate);
+    const status = percent == null ? "GitHub’a bağlanılıyor…" :
+      percent === 100 || received === total ? "Paket doğrulanıyor…" :
+      performance.now() - lastByte > 10000 ? "Veri bekleniyor…" :
+      eta ? "Yaklaşık " + eta + " kaldı" : "Hız ölçülüyor…";
+    const label = percent == null ? status : "%" + percent + " · " + status;
+    if (transfer.label === label) return;
+    transfer.label = label;
+    const el = document.getElementById("updDownloadStatus");
+    if (el) el.textContent = label;
+    const bar = document.getElementById("updDownloadProgress");
+    if (bar && percent != null) bar.value = percent;
+    syncDeferredUpdateButton();
+  }
+
+  function onUpdateProgress({ percent, received } = {}) {
+    if (!transfer || !Number.isInteger(percent) || percent < 0 || percent > 100 ||
+        !Number.isFinite(received) || received < transfer.received) return;
+    const now = performance.now();
+    if (transfer.percent == null) transfer.sampleTime = now;
+    const ms = now - transfer.sampleTime;
+    // Exclude the initial connection and smooth out bursts of data.
+    if (ms >= 700 && received > transfer.sampleBytes) {
+      const rate = (received - transfer.sampleBytes) * 8 / (ms * 1000);
+      transfer.rate = transfer.rate ? transfer.rate * .65 + rate * .35 : rate;
+      transfer.sampleTime = now;
+      transfer.sampleBytes = received;
+    }
+    Object.assign(transfer, { percent, received, lastByte: now });
+    updateTransferLabel();
+  }
+
+  async function preparePackage(info, closeProgress) {
+    transfer = { total: info.assetSize, sampleBytes: 0, received: 0, percent: null, rate: 0 };
+    updateTransferLabel();
+    const timer = setInterval(updateTransferLabel, 2000);
+    try {
+      return await desktopBridge().prepareUpdate(info.downloadUrl, info.assetName, false, true);
+    } finally {
+      clearInterval(timer);
+      transfer = null;
+      closeProgress?.();
+    }
+  }
+
+  async function installApprovedUpdate(info, closeProgress) {
     if (ctx.isUpdating) return;
     ctx.isUpdating = true;
     syncDeferredUpdateButton();
     try {
       if (!info.pending) {
-        showToast("Güncelleme indiriliyor ve doğrulanıyor.");
-        const result = await desktopBridge().prepareUpdate(info.downloadUrl, info.assetName, false, true);
+        const result = await preparePackage(info, closeProgress);
         if (!result?.pending) throw new Error("Güncelleme hazırlanamadı.");
         info.pending = true;
         syncDeferredUpdateButton();
@@ -522,7 +578,8 @@
     const busy = Boolean(ctx.checking || ctx.isUpdating);
     const [label, title] = ctx.checking ? ["Denetleniyor…", "Yeni sürüm aranıyor"] :
       ctx.isUpdating && info?.pending ? ["Hazırlanıyor…", "Paket doğrulandı. Aurora yeniden başlatmaya hazırlanıyor."] :
-      ctx.isUpdating ? ["İndiriliyor…", "Yeni sürüm indiriliyor ve doğrulanıyor."] :
+      ctx.isUpdating ? [transfer?.percent != null ? "%" + transfer.percent : "İndiriliyor…",
+        "Yeni sürüm indiriliyor. " + (transfer?.label || "")] :
       info?.pending ? ["Devam et", (info.waitReason || "Güncelleme hazır.") + " Kuruluma devam etmek için tıkla."] :
       info?.downloaded ? ["Klasörü aç", "İndirilen kurulumu göster"] :
       info ? ["Güncelle", "Aurora v" + info.latestVersion + " sürümünü incele"] :
@@ -532,6 +589,7 @@
     if (!btn) return;
     // Keep the compact button usable for status queries during a transfer.
     btn.title = title;
+    btn.toggleAttribute("data-download", transfer?.percent != null);
     btn.setAttribute("aria-label", label + " · " + title);
     btn.setAttribute("aria-busy", String(busy));
     btn.classList.toggle("is-up-to-date", !busy && !!ctx.updateUpToDate);
@@ -1194,6 +1252,7 @@
     openDrawerItem,
     receiveCapturedScreen,
     showScreenPermissionModal,
+    onUpdateProgress,
     showUpdatePopup: (info) => showStartupUpdatePopup(info),
     setUpToDate,
     onSmartClipboard,
@@ -1292,7 +1351,7 @@
     dialog.id = "auroraUpdateModalBackdrop";
     dialog.className = "aurora-update-modal-backdrop";
     dialog.setAttribute("aria-labelledby", "updModalTitle");
-    dialog.setAttribute("aria-describedby", "updModalDesc");
+    dialog.setAttribute("aria-describedby", "updDownloadStatus updModalDesc");
     dialog.innerHTML = `
       <div class="aurora-update-modal">
         <div class="upd-modal-head">
@@ -1304,7 +1363,9 @@
         </div>
         <p class="upd-modal-meta">${current ? "Mevcut sürüm v" + esc(current) : ""}${date ? " · " + esc(date) : ""}</p>
         <div class="desktop-update-notes">Hata düzeltmeleri ve iyileştirmeler. Daha fazla detay için <a id="updModalGithubBtn" href="${releaseUrl}">v${esc(info.latestVersion)} sürüm notlarına bak</a>.</div>
-        <p class="upd-modal-desc" id="updModalDesc">İndirme süresi bağlantına bağlıdır. Kurulum yaklaşık 20 saniye sürer ve Aurora yeniden açılır. Paket yayıncı imzası taşımıyor.</p>
+        <div id="updDownloadStatus">${esc(downloadPreview(info.assetSize))}</div>
+        <progress id="updDownloadProgress" max="100" aria-label="Güncelleme indiriliyor" hidden></progress>
+        <p class="upd-modal-desc" id="updModalDesc">İndirme ve doğrulama bitince Aurora yeniden açılır. Paket yayıncı imzası taşımıyor.</p>
         <div class="upd-modal-actions">
           <button type="button" class="btn-soft" id="updModalLaterBtn" autofocus>Daha sonra</button>
           <button type="button" class="btn-primary" id="updModalInstallBtn">${SVG_DOWNLOAD}<span>Şimdi güncelle</span></button>
@@ -1313,7 +1374,7 @@
     `;
     setDeferredUpdateBadge(info);
     const close = () => {
-      dialog.close();
+      if (dialog.open) dialog.close();
       dialog.remove();
     };
     const defer = () => {
@@ -1335,8 +1396,11 @@
     });
     dialog.querySelector("#updModalInstallBtn").onclick = () => {
       if (!dialog.open || ctx.isUpdating) return;
-      close();
-      installApprovedUpdate(info);
+      dialog.querySelector("#updModalInstallBtn").hidden = true;
+      dialog.querySelector("#updModalLaterBtn").textContent = "Arka plana al";
+      dialog.querySelector("#updDownloadProgress").hidden = false;
+      dialog.querySelector("#updModalLaterBtn").focus();
+      installApprovedUpdate(info, close);
     };
     document.body.appendChild(dialog);
     dialog.showModal();

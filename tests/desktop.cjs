@@ -25,7 +25,7 @@ async function run(browser) {
         await new Promise(resolve => {window.finishCheck=resolve});
         return {ok:true, hasUpdate:true, latestVersion:"3.2.4", currentVersion:"3.2.3",
         notes:"Takvim düzeltmeleri", htmlUrl:"https://github.com/kurucaberk/aurora/releases/tag/v3.2.4",
-        assetName:"Aurora.exe",downloadUrl:"https://github.com/kurucaberk/aurora/releases/download/v3.2.4/Aurora.exe"};
+        assetName:"Aurora.exe",assetSize:10000000,downloadUrl:"https://github.com/kurucaberk/aurora/releases/download/v3.2.4/Aurora.exe"};
       }
       if (cmd === "desktop_open_external_url") return true;
       if (cmd === "desktop_prepare_update") {
@@ -98,7 +98,12 @@ async function run(browser) {
   await page.click("#tbUpdate");
   assert.equal(await page.locator("#updModalInstallBtn").count(), 1);
   assert.equal(await page.locator("#updModalLaterBtn").count(), 1);
-  assert.match(await page.locator(".upd-modal-desc").textContent(), /20 saniye/);
+  assert.doesNotMatch(await page.locator(".upd-modal-desc").textContent(), /20 saniye/);
+  assert.match(await page.locator("#updDownloadStatus").textContent(), /10 MB/);
+  assert.deepEqual(await page.evaluate(()=> {
+    const estimate=window.__AURORA_DESKTOP_CTX__.downloadEstimate;
+    return [estimate(10000000,10),estimate(10000000,1),estimate(10000000,undefined)];
+  }),["8 sn","1 dk 20 sn",""]);
   assert.equal(await page.evaluate(() => window.calls.some(c => c.cmd === "desktop_prepare_update")), false);
   await page.click("#updModalLaterBtn");
   assert.equal(await page.locator("#auroraUpdateModalBackdrop").count(), 0);
@@ -107,6 +112,12 @@ async function run(browser) {
   await page.waitForSelector("#updModalInstallBtn", {timeout:3000});
   await page.click("#updModalInstallBtn");
   await page.waitForFunction(() => !!window.finishPrepare, null, {timeout:5000});
+  await page.evaluate(()=>window.AuroraDesktop.onUpdateProgress({percent:0, received:0}));
+  await page.waitForTimeout(850);
+  await page.evaluate(()=>window.AuroraDesktop.onUpdateProgress({percent:25, received:2500000}));
+  assert.match(await page.locator("#updDownloadStatus").innerText(),/%25.*kaldı/);
+  assert.equal(await page.locator("#updDownloadProgress").evaluate(el=>el.value),25);
+  await page.click("#updModalLaterBtn");
   await page.click("#tbUpdate");
   assert.match(await page.locator("#tbUpdate").getAttribute("title"), /indiriliyor/);
   // Edits may begin after approval, even on a tab that is now hidden.

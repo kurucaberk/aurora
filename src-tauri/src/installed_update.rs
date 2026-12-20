@@ -86,7 +86,7 @@ fn package(release: &Value, tag: &str, url: &str, automatic: bool, relaunch: boo
 }
 
 pub async fn prepare(url: &str, asset: &str, sums: &str, automatic: bool, relaunch: bool,
-                     state: &crate::AppState) -> Result<(), String> {
+                     state: &crate::AppState, progress: &(dyn Fn(u8, u64) + Sync)) -> Result<(), String> {
     let _lock = FETCH.lock().await;
     let tag = sums.split('/').rev().nth(1).ok_or(INVALID)?;
     if !updater::matches_release(url, asset, sums) || !updater::is_newer_version(tag, APP_VERSION) {
@@ -108,7 +108,7 @@ pub async fn prepare(url: &str, asset: &str, sums: &str, automatic: bool, relaun
     let release = response.json::<Value>().await.map_err(|_| INVALID)?;
     let next = package(&release, tag, url, automatic, relaunch).ok_or(INVALID)?;
     let dir = cache(true).ok_or("Güncelleme klasörü açılamadı.")?;
-    updater::fetch_release(url, asset, sums, &dir, Some((&next.digest, next.size))).await?;
+    updater::fetch_release(url, asset, sums, &dir, Some((&next.digest, next.size)), progress).await?;
     if !enabled() { return Err("Güncelleme iptal edildi.".into()); }
     prune(&dir, Some(&next.digest));
     *PENDING.lock().unwrap() = Some(next);

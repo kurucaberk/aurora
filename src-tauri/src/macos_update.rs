@@ -193,6 +193,7 @@ pub async fn prepare(
     automatic: bool,
     relaunch: bool,
     state: &crate::AppState,
+    progress: &(dyn Fn(u8, u64) + Sync),
 ) -> Result<(), String> {
     let _lock = FETCH.lock().await;
     let tag = sums.split('/').rev().nth(1).ok_or(INVALID)?;
@@ -232,7 +233,7 @@ pub async fn prepare(
     let release = response.json::<Value>().await.map_err(|_| INVALID)?;
     let next = package(&release, tag, url, automatic, relaunch).ok_or(INVALID)?;
     let dir = cache(true).ok_or("Güncelleme önbelleği açılamadı.")?;
-    updater::fetch_release(url, asset, sums, &dir, Some((&next.digest, next.size))).await?;
+    updater::fetch_release(url, asset, sums, &dir, Some((&next.digest, next.size)), progress).await?;
     if !enabled() {
         return Err("Güncelleme iptal edildi.".into());
     }

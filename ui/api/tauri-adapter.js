@@ -196,6 +196,7 @@
       }).catch(() => {});
     };
 
+    bind("aurora:update-progress", "onUpdateProgress");
     bind("aurora:quick-capture", "onGlobalQuickCapture");
     bind("aurora:open-drawer", "onGlobalOpenDrawer");
     bind("aurora:smart-clipboard", "onSmartClipboard");

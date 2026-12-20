@@ -793,21 +793,20 @@ pub async fn desktop_prepare_update(
     asset_name: String,
     automatic: bool,
     relaunch: Option<bool>,
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Value, String> {
     let want_relaunch = relaunch.unwrap_or(false);
+    let progress = |percent: u8, received: u64| {
+        let _ = app.emit("aurora:update-progress", json!({ "percent": percent, "received": received }));
+    };
     #[cfg(windows)]
     {
         if download_url.is_empty() && crate::installed_update::set_relaunch(want_relaunch) {
             return Ok(json!({"ok":true, "pending":true, "relaunch":want_relaunch}));
         }
         let sums = state.last_checksum_url.lock().unwrap().clone();
-        // Bound the entire Windows preparation, including the manifest and file.
-        // Dropping this future cancels the transfer before it can queue a late restart.
-        tokio::time::timeout(
-            std::time::Duration::from_secs(90),
-            crate::installed_update::prepare(&download_url, &asset_name, &sums, automatic, want_relaunch, &state),
-        ).await.map_err(|_| "Güncelleme zaman aşımına uğradı. Bağlantını kontrol edip tekrar dene.")??;
+        crate::installed_update::prepare(&download_url, &asset_name, &sums, automatic, want_relaunch, &state, &progress).await?;
         Ok(json!({"ok":true, "pending":true, "relaunch":want_relaunch}))
     }
     #[cfg(target_os = "macos")]
@@ -816,7 +815,7 @@ pub async fn desktop_prepare_update(
             return Ok(json!({"ok":true, "pending":true, "relaunch":want_relaunch}));
         }
         let sums = state.last_checksum_url.lock().unwrap().clone();
-        crate::macos_update::prepare(&download_url, &asset_name, &sums, automatic, want_relaunch, &state).await?;
+        crate::macos_update::prepare(&download_url, &asset_name, &sums, automatic, want_relaunch, &state, &progress).await?;
         Ok(json!({"ok":true, "pending":true, "relaunch":want_relaunch}))
     }
     #[cfg(not(any(windows, target_os = "macos")))]

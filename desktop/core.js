@@ -120,6 +120,15 @@
     return String(info.publishedAt || "").trim();
   }
 
+  // GitHub reports bytes. Network Information reports decimal megabits per second.
+  function downloadEstimate(bytes, downlinkMbps) {
+    if (!(bytes > 0 && downlinkMbps > 0) || !Number.isFinite(bytes) || !Number.isFinite(downlinkMbps)) return "";
+    const seconds = Math.ceil(bytes * 8 / (downlinkMbps * 1e6));
+    if (seconds < 60) return Math.max(1, seconds) + " sn";
+    const minutes = Math.floor(seconds / 60);
+    return minutes + " dk" + (seconds % 60 ? " " + (seconds % 60) + " sn" : "");
+  }
+
   /* Sleep & Visual Performance Management */
   function getPerfModePref() {
     try {
@@ -302,6 +311,7 @@
     esc,
     foldTr,
     formatUpdateDateTr,
+    downloadEstimate,
     getPerfModePref,
     setSleepState,
     applyPerfMode,

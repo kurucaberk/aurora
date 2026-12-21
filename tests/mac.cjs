@@ -13,6 +13,7 @@ async function check(browser) {
     await route.fulfill({path:file}).catch(()=>route.abort());
   });
   await page.addInitScript(() => {
+    window.addEventListener("resize",()=>{ window.lastResizeWidth = innerWidth; });
     window.__AURORA_PRELOAD__ = { userSettings:{theme:"dark",lastView:"calendar"}, items:[] };
     window.__TAURI__ = {event:{listen:async()=>{}},core:{invoke:async cmd =>
       cmd === "desktop_get_status" ? {version:"3.3.10",autoUpdateCheck:false} : null}};
@@ -23,18 +24,13 @@ async function check(browser) {
   await page.evaluate(() => document.fonts.ready);
   const issues = [];
   for (const width of [1380,1280,420,769,820,861,970,971,1024,1099,1100,1194,1250,1251,1280,1310,1380,1440,1530,1531,1728]) {
-    await page.setViewportSize({width,height:920});
+    // WebKit can publish innerWidth several frames before the native resize event.
+    if (page.viewportSize().width !== width) {
+      await page.evaluate(()=>{ window.lastResizeWidth = null; });
+      await page.setViewportSize({width,height:920});
+      await page.waitForFunction(expected=>window.lastResizeWidth===expected,width,{timeout:5000});
+    }
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
-    await page.waitForFunction(expected=>window.innerWidth===expected,width,{timeout:3000});
-    if ([1100,1280,1380,1728].includes(width)) console.log(width, await page.evaluate(()=>{
-      const root=document.documentElement;
-      const bar=document.querySelector("#auroraTitlebar");
-      const css=getComputedStyle(bar);
-      return [root.className, window.innerWidth, matchMedia("(min-width:1100px)").matches,
-        css.getPropertyValue("--mac-actions"), css.height,css.top,
-        document.querySelectorAll("#auroraTitlebar").length,
-        [...document.styleSheets].filter(s=>s.href?.includes("macos.css")).map(s=>s.cssRules.length)];
-    }));
     const boxes = await page.evaluate(() => {
       const selectors = ".tb-brand,#tbBackBtn,#tbForwardBtn,#tbUpdate,#tbPomoBtn,#tbDrawerBtn,.tb-win-controls,#sidebarBrandBtn,.sidebar .nav-item,#northAdd,#cmdPaletteBtn";
       return [...document.querySelectorAll(selectors)].map(el => {
@@ -42,6 +38,8 @@ async function check(browser) {
         return {id:el.id || el.dataset.view || el.className,left,top,right,bottom};
       }).filter(b=>b.right>b.left && b.bottom>b.top);
     });
+    if (width>=1100 && (!boxes.some(b=>b.id==="calendar") || !boxes.some(b=>b.id==="tb-brand") ||
+      boxes.some(b=>b.id==="sidebarBrandBtn"))) issues.push([width,"missing navigation or duplicate brand"]);
     if (!boxes.some(b=>b.id==="tbUpdate") || boxes.some(b=>b.id==="tb-win-controls")) issues.push([width,"controls",boxes]);
     for (const [i,a] of boxes.entries()) {
       if (a.left<0 || a.right>width || (a.top<30 && a.left<78)) issues.push([width,"edge",a]);

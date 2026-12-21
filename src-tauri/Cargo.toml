@@ -1,6 +1,6 @@
 [package]
 name = "aurora"
-version = "3.3.10"
+version = "3.4.0"
 description = "Aurora — Kişisel Planlama, Takvim ve Yerel AI"
 authors = ["Berk Kuruca"]
 license = "MIT"

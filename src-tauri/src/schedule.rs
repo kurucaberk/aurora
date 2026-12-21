@@ -3,7 +3,7 @@ use chrono::{Datelike, Local, NaiveDate, TimeDelta, Timelike};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
-fn time_to_min(t: &str) -> Option<i32> {
+pub(crate) fn time_to_min(t: &str) -> Option<i32> {
     let norm = normalize_time(t);
     if norm.is_empty() {
         return None;
@@ -12,7 +12,7 @@ fn time_to_min(t: &str) -> Option<i32> {
     Some(h.parse::<i32>().ok()? * 60 + m.parse::<i32>().ok()?)
 }
 
-fn min_to_time(m: i32) -> String {
+pub(crate) fn min_to_time(m: i32) -> String {
     let c = m.clamp(0, 23 * 60 + 59);
     format!("{:02}:{:02}", c / 60, c % 60)
 }

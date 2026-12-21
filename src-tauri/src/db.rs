@@ -717,6 +717,39 @@ impl Database {
         let mut added = Vec::new();
         let mut removed = Vec::new();
         let mut actions = Vec::new();
+        // Resolve the user's request under the same lock as the write and undo receipt.
+        let mut duration = 60;
+        let mut explanation = String::new();
+        let routine_plan;
+        let plan = if plan.is_some_and(|p| p["op"] == "routine") {
+            let now = Local::now().naive_local();
+            let items = {
+                let mut stmt = tx.prepare(
+                    "SELECT id,type,title,content,date,time,tags,source,updated_at,priority,completed,short_label,COALESCE(duration_min,60)
+                     FROM items WHERE date BETWEEN ?1 AND ?2"
+                ).map_err(|e| e.to_string())?;
+                let from = now.date() - TimeDelta::days(crate::routine::WINDOW);
+                let through = now.date() + TimeDelta::days(1);
+                let rows = stmt.query_map(params![from.to_string(), through.to_string()], row_to_item)
+                    .map_err(|e| e.to_string())?;
+                rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
+            };
+            match crate::routine::booking(message, &items, now) {
+                Ok(booking) => {
+                    duration = booking.duration;
+                    explanation = format!(" {}", booking.reason);
+                    routine_plan = json!({"op":"addEvent","title":booking.title,
+                        "date":booking.date.to_string(),"time":booking.time});
+                    Some(&routine_plan)
+                }
+                Err(reason) => {
+                    let meta = Self::write_turn(&tx, session, message, &reason, &[], 0)
+                        .ok_or("Sohbet kaydedilemedi.")?;
+                    tx.commit().map_err(|e| e.to_string())?;
+                    return Ok((json!({"session":meta,"reply":reason,"actions":[],"added":[],"removed":[]}), added, removed));
+                }
+            }
+        } else { plan };
         let reply = if let Some(plan) = plan.filter(|p| p["op"] == "addEvent") {
             let date = plan["date"].as_str().ok_or("Tarihi belirt.")?;
             let time = plan["time"].as_str().ok_or("Saati belirt.")?;
@@ -732,13 +765,13 @@ impl Database {
             if !exists {
                 let id: String = tx.query_row("SELECT 'item_' || lower(hex(randomblob(16)))", [], |r| r.get(0))
                     .map_err(|e| e.to_string())?;
-                let item = sanitize_item(&json!({"type":"event","date":date,"time":time,"title":title,"source":"ai-hub"}), Some(&id));
+                let item = sanitize_item(&json!({"type":"event","date":date,"time":time,"title":title,"durationMin":duration,"source":"ai-hub"}), Some(&id));
                 Self::write_item(&tx, &item)?;
                 added.push(item);
             }
             actions.push(json!({"op":"savedEvent","title":title,"date":date,"time":time,"created":added}));
             if exists { format!("“{title}” bu saatte zaten takviminde.") }
-            else { format!("“{title}” etkinliğini {} saat {time} için ekledim.", start.format("%d.%m.%Y")) }
+            else { format!("“{title}” etkinliğini {} saat {time} için ekledim.{explanation}", start.format("%d.%m.%Y")) }
         } else if let Some(week) = plan {
             added = Self::insert_week(&tx, week)?;
             // Whitelist fields. Never copy arbitrary model-supplied fields into a receipt.
@@ -1317,6 +1350,33 @@ mod tests {
         assert!(db.create_week(&week).unwrap().is_empty());
         assert_eq!(db.list_items().len(),8);
         assert!(db.item_exists("first") && db.item_exists("exam"));
+    }
+
+    #[test]
+    fn routine_is_recomputed_inside_the_transaction_and_undo_is_scoped() {
+        let (_dir, db) = setup();
+        let day = Local::now().date_naive() + TimeDelta::days(1);
+        for i in 1..=3 {
+            let date = day - TimeDelta::days(i * 7);
+            db.upsert_item(&json!({"type":"event","title":"Koşu","date":date.to_string(),
+                "time":"18:30","durationMin":45,"completed":true}), Some(&format!("run-{i}"))).unwrap();
+        }
+        let plan = json!({"op":"routine","title":"Untrusted","time":"06:00"});
+        let message = "Yarın koşu rutinimi ekle";
+        let (_, added, _) = db.calendar_turn("r", message, Some(&plan)).unwrap();
+        assert_eq!(added.len(), 1);
+        assert_eq!(added[0].title, "Koşu");
+        assert_eq!(added[0].duration_min, 45);
+        assert_eq!(added[0].time, "18:30");
+        assert_eq!(db.calendar_turn("r", "geri al", None).unwrap().2, vec![added[0].id.clone()]);
+        db.upsert_item(&json!({"type":"event","title":"Ders","date":day.to_string(),
+            "time":"18:30","durationMin":30}), Some("class")).unwrap();
+        assert!(db.calendar_turn("r", message, Some(&plan)).unwrap().1.is_empty());
+        let shift = "Yarın koşu rutinimi uygun saate ekle";
+        let (_, shifted, _) = db.calendar_turn("r", shift, Some(&plan)).unwrap();
+        assert_eq!(shifted[0].time, "19:00");
+        assert!(db.calendar_turn("r", shift, Some(&plan)).unwrap().1.is_empty());
+        assert_eq!(db.list_items().len(), 5);
     }
 
     #[test]

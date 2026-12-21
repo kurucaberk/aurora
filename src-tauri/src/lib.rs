@@ -9,6 +9,7 @@ mod drawer;
 mod models;
 mod paths;
 mod platform;
+mod routine;
 mod schedule;
 mod secrets;
 mod updater;

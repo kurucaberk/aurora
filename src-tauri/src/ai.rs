@@ -177,11 +177,11 @@ fn render_profile_markdown(profile: &UserAiProfile, settings: &UserSettings) -> 
         "---\ntur: ai_profil\nkullanici: \"{}\"\nrol: \"{}\"\nkronotip: \"{}\"\n\
          tamamlanma_orani: {}\netkilesim_sayisi: {}\nson_damitma: \"{}\"\nguncellendi: \"{}\"\n---\n\n\
          # Aurora AI — Kişisel Profilim\n\n\
-         Bu dosya tamamen **yerel** olarak `AuroraKasa` içinde tutulur; alışkanlıklarına ve sohbetlerine göre zamanla kişiselleşir.\n\n\
+         Bu dosya `AuroraKasa` içinde saklanır. Çevrimiçi yapay zekâ kullanıldığında kişisel profil ve notlar NVIDIA hizmetine gönderilebilir.\n\n\
          ## Öğrenilen Alışkanlıklar (Otomatik)\n\
-         - **Zaman ritmi:** {chrono_lbl}\n- **En verimli saatler:** {}\n\
+         - **Zaman ritmi:** {chrono_lbl}\n- **Tamamlanan planların sık başladığı saatler:** {}\n\
          - **En yoğun günler:** {}\n- **En sakin günler:** {}\n\
-         - **Öne çıkan konular:** {}\n- **Tamamlanma oranı:** %{} (aktif: {}, geciken: {})\n\
+         - **Öne çıkan konular:** {}\n- **Son 6 haftada geçmiş etkinliklerin tamamlanma oranı:** %{} (aktif: {}, geciken: {})\n\
          - **İletişim temposu:** {style_lbl}\n",
         user_name.replace('"', "'"), settings.role.replace('"', "'"), profile.habits.chronotype,
         profile.habits.completion_rate, profile.interactions, profile.last_distilled_date, profile.updated_at,
@@ -296,13 +296,20 @@ fn compute_habit_snapshot(items: &[Item], today: NaiveDate) -> HabitSnapshot {
         "saat", "icin", "ile", "veya", "olan", "blok", "blogu", "odak", "odaklanma",
     ].into_iter().collect();
 
+    let mut seen_hours = HashSet::new();
     for it in items {
-        if it.completed { completed_count += 1; } else {
-            active_count += 1;
-            if parse_flexible_date(&it.date).is_some_and(|d| d < today) { overdue_count += 1; }
+        if !it.completed && it.item_type == "event" { active_count += 1; }
+        let Some(day) = crate::routine::past_day(it, today) else { continue };
+        weekday_counts[day.weekday().num_days_from_monday() as usize] += 1;
+        if !it.completed {
+            overdue_count += 1;
+            continue;
         }
-        if let Some(d) = parse_flexible_date(&it.date) { weekday_counts[d.weekday().num_days_from_monday() as usize] += 1; }
-        if let Ok(t) = NaiveTime::parse_from_str(&it.time.trim().replace('.', ":"), "%H:%M") { hour_counts[t.hour() as usize] += 1; }
+        completed_count += 1;
+        if let Some(start) = crate::schedule::time_to_min(&it.time) {
+            let hour = start as usize / 60;
+            if seen_hours.insert((day, hour)) { hour_counts[hour] += 1; }
+        }
         for tag in &it.tags {
             let f = tr_fold(tag);
             if f.len() >= 3 && !stop.contains(f.as_str()) { *topic_counts.entry(f).or_insert(0) += 3; }
@@ -319,7 +326,7 @@ fn compute_habit_snapshot(items: &[Item], today: NaiveDate) -> HabitSnapshot {
             .iter().max_by_key(|(_, c)| *c).map(|(k, _)| *k).unwrap_or("dengeli")
     }.to_string();
 
-    let mut rh: Vec<(usize, u32)> = hour_counts.iter().enumerate().filter(|(_, &c)| c > 0).map(|(h, &c)| (h, c)).collect();
+    let mut rh: Vec<(usize, u32)> = hour_counts.iter().enumerate().filter(|(_, &c)| c >= 3).map(|(h, &c)| (h, c)).collect();
     rh.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let peak_hours = rh.into_iter().take(3).map(|(h, _)| format!("{h:02}:00")).collect();
 
@@ -336,7 +343,7 @@ fn compute_habit_snapshot(items: &[Item], today: NaiveDate) -> HabitSnapshot {
     let mut rt: Vec<(String, u32)> = topic_counts.into_iter().filter(|(_, c)| *c >= 2).collect();
     rt.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let top_topics = rt.into_iter().take(6).map(|(t, _)| t).collect();
-    let total_tracked = items.len();
+    let total_tracked = completed_count + overdue_count;
     let completion_rate = if total_tracked == 0 { 0 } else { ((completed_count * 100) / total_tracked).min(100) as u8 };
     HabitSnapshot { chronotype, peak_hours, busiest_days, calmest_days, top_topics, completion_rate, overdue_count, active_count, total_tracked }
 }
@@ -438,7 +445,7 @@ fn needs_weekly_distillation(profile: &UserAiProfile, today: NaiveDate) -> bool 
 fn format_profile_for_prompt(profile: &UserAiProfile) -> String {
     let h = &profile.habits;
     let mut lines = vec![format!(
-        "- Ritim: {} | Verimli saatler: {} | Tamamlanma: %{} (aktif: {}, geciken: {})",
+        "- Ritim: {} | Tekrarlanan plan başlangıçları (verimlilik ölçümü değil): {} | Geçmiş 6 haftada tamamlanma: %{} (aktif: {}, geciken: {})",
         h.chronotype,
         if h.peak_hours.is_empty() { "belirsiz".to_string() } else { h.peak_hours.join(", ") },
         h.completion_rate, h.active_count, h.overdue_count
@@ -493,8 +500,8 @@ fn try_profile_command(message: &str, profile: &mut UserAiProfile, settings: &Us
             else { format!("\n• Haftalık değerlendirme:\n{}\n", profile.coaching_brief.trim()) };
         let name = if settings.name.trim().is_empty() { "Kullanıcı" } else { settings.name.trim() };
         return Some((format!(
-            "{name} için yerel AuroraKasa profilin:\n• Zaman ritmi: {} (verimli saatler: {peak})\n\
-             • Tamamlanma oranı: %{} | Odak alanları: {topics}{brief}\n• Kayıtlı hafıza ({} madde):\n{mem_lines}\n\n\
+            "{name} için yerel AuroraKasa profilin:\n• Zaman ritmi: {} (sık tekrarlanan başlangıç saatleri: {peak})\n\
+             • Son 6 haftada geçmiş etkinliklerin tamamlanma oranı: %{} | Odak alanları: {topics}{brief}\n• Kayıtlı hafıza ({} madde):\n{mem_lines}\n\n\
              Not: AuroraKasa/AI-Profilim.md dosyasından elle düzenleme yapabilir veya 'haftalık analiz yap' diyerek koçluk özetini yenileyebilirsin.",
             h.chronotype, h.completion_rate, profile.memories.len()
         ), false));
@@ -746,8 +753,12 @@ impl AiClient {
             let txt = format!("[{}] {}", m.kind, m.text);
             docs.push((format!("mem:{i}"), "memory".into(), format!("mem_{i}"), txt));
         }
-        let valid_keys: HashSet<String> = docs.iter().map(|(k, _, _, _)| k.clone()).collect();
-        store.entries.retain(|k, _| valid_keys.contains(k));
+        // A memory can change at the same index. Prune stale text before any
+        // network call, even when embedding fails or the batch limit is reached.
+        let current: HashMap<_, _> = docs.iter().map(|(k, _, _, t)| (k.as_str(), t.as_str())).collect();
+        let previous_len = store.entries.len();
+        store.entries.retain(|k, entry| current.get(k.as_str()).is_some_and(|text| *text == entry.text.as_str()));
+        if store.entries.len() != previous_len { save_vector_store(db, &store); }
 
         // Identify up to 16 new/changed texts to embed incrementally
         let pending: Vec<(String, String, String, String, String)> = docs.into_iter()
@@ -839,7 +850,8 @@ impl AiClient {
         today: NaiveDate,
         rag_hits: &[String],
     ) -> Result<(String, Vec<Value>), String> {
-        let ctx = build_context_summary(today, all_items, settings, &format!("{message} {}", collect_history_hint(history)));
+        let mut ctx = build_context_summary(today, all_items, settings, &format!("{message} {}", collect_history_hint(history)));
+        append_predictions(&mut ctx, all_items, Local::now().naive_local());
         let rag_block = if rag_hits.is_empty() { String::new() }
             else { format!("\nANLAMSAL HAFIZA EŞLEŞMELERİ (Cloud RAG):\n{}\n", rag_hits.join("\n")) };
 
@@ -1012,17 +1024,15 @@ impl AiClient {
                 return json!({ "cached": true, "fallback": false, "data": cached });
             }
         }
-        let daily_fallback = || {
-            let (start, end) = week_bounds(&today);
-            build_local_daily(&today, &db.calendar_items(&start, &end, None), &settings, &profile)
-        };
+        let daily_fallback = || build_local_daily(&today, &db.list_items(), &settings, &profile);
         if api_key.is_empty() { return json!({ "cached": false, "fallback": true, "data": daily_fallback() }); }
 
-        let summary = build_context_summary(today_date, &db.active_context(), &settings, "");
+        let mut summary = build_context_summary(today_date, &db.active_context(), &settings, "");
+        append_predictions(&mut summary, &all_items, Local::now().naive_local());
         let sys = format!(
             "Sen Aurora kişisel planlama asistanısın. {} Tek bir geçerli JSON nesnesi döndür; tekrar etme.\n\
              Şema: {{\"headline\":\"kısa başlık\",\"suggestion\":\"en fazla 2 cümle doğal Türkçe tavsiye\",\"quickActions\":[{{\"label\":\"kısa buton\",\"title\":\"etkinlik başlığı\",\"shortLabel\":\"tek kelime\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"priority\":2,\"tags\":[\"plan\"]}}]}}.\n\
-             {}\nKİŞİSEL PROFİL:\n{}\nSaatleri kullanıcının verimli saatlerine ve tercihlerine uydur. {}",
+             {}\nKİŞİSEL PROFİL:\n{}\nAçık kullanıcı tercihleri tahminlerden önceliklidir. Gelecekteki kayıtları öğrenilmiş rutin sayma. {}",
             planning_clock(), date_reference_block(today_date), format_profile_for_prompt(&profile), tone_directive(&settings)
         );
         let msgs = vec![
@@ -1117,7 +1127,7 @@ impl AiClient {
         let sys = format!(
             "Sen Aurora planlayıcısısın. Kullanıcının isteğini yapılandırılmış adımlara böl. Tek bir geçerli JSON nesnesi döndür: \
              {{\"summary\":\"kısa özet\",\"actions\":[{{\"title\":\"...\",\"shortLabel\":\"...\",\"content\":\"...\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"priority\":0-3,\"tags\":[\"plan\"]}}]}}.\n\
-             {}\nKİŞİSEL PROFİL (sakin günlere ve verimli saatlere öncelik ver):\n{}\n{} {}",
+             {}\nKİŞİSEL PROFİL (açık tercihler öncelikli, örüntüler tahmindir):\n{}\n{} {}",
             date_reference_block(today_date), format_profile_for_prompt(&profile), planning_clock(), tone_directive(&settings)
         );
         let msgs = vec![json!({ "role": "system", "content": sys }), json!({ "role": "user", "content": prompt })];
@@ -1150,6 +1160,12 @@ impl AiClient {
         let all_items = db.list_items();
         let history = payload["history"].as_array().map(|v| v.as_slice()).unwrap_or(&[]);
 
+        if images.is_empty() {
+            if let Some(reply) = crate::routine::overview(message, &all_items, Local::now().naive_local()) {
+                let session = db.append_chat_turn(session_id, message, &reply, &[], 0);
+                return json!({"reply":reply,"actions":[],"session":session,"fallback":false});
+            }
+        }
         let mut profile = load_profile(db);
         profile.habits = compute_habit_snapshot(&all_items, today_date);
         update_interaction_style(&mut profile, message);
@@ -1213,7 +1229,7 @@ impl AiClient {
                         (tool_err, Vec::new(), true)
                     } else {
                         // Graceful fallback to hardened JSON-mode chat
-                        let res = self.chat_json_fallback(&api_key, message, &images, history, &all_items, db, &settings, &mut profile, today_date, &rag_hits).await;
+                        let res = self.chat_json_fallback(&api_key, secrets, message, &images, history, &all_items, db, &settings, &mut profile, today_date, &rag_hits).await;
                         save_profile(db, &mut profile, &settings);
                         res
                     }
@@ -1221,7 +1237,7 @@ impl AiClient {
             }
         } else {
             // Multimodal chat with images -> Vision route (DEFAULT_MODEL)
-            let res = self.chat_json_fallback(&api_key, message, &images, history, &all_items, db, &settings, &mut profile, today_date, &[]).await;
+            let res = self.chat_json_fallback(&api_key, secrets, message, &images, history, &all_items, db, &settings, &mut profile, today_date, &[]).await;
             save_profile(db, &mut profile, &settings);
             res
         };
@@ -1234,6 +1250,7 @@ impl AiClient {
     async fn chat_json_fallback(
         &self,
         api_key: &str,
+        secrets: &SecretStore,
         message: &str,
         images: &[String],
         history: &[Value],
@@ -1245,7 +1262,8 @@ impl AiClient {
         rag_hits: &[String],
     ) -> (String, Vec<Value>, bool) {
         let search_query = format!("{message} {}", collect_history_hint(history));
-        let ctx = build_context_summary(today_date, all_items, settings, &search_query);
+        let mut ctx = build_context_summary(today_date, all_items, settings, &search_query);
+        append_predictions(&mut ctx, all_items, Local::now().naive_local());
         let rag_block = if rag_hits.is_empty() { String::new() } else { format!("\nANLAMSAL HAFIZA (RAG):\n{}\n", rag_hits.join("\n")) };
         let sys = format!(
             "Sen Aurora kişisel planlama asistanısın. Yanıtını kısa, doğal ve sade Türkçeyle yaz. İlk cümlede sonucu söyle. {}\n\
@@ -2078,22 +2096,55 @@ fn build_context_summary(today: NaiveDate, items: &[Item], settings: &UserSettin
     lines.join("\n")
 }
 
+fn append_predictions(context: &mut String, items: &[Item], now: NaiveDateTime) {
+    for day in [now.date(), now.date() + TimeDelta::days(1)] {
+        for routine in crate::routine::forecast(items, day, now).into_iter().take(3) {
+            context.push_str(&format!("\n{} için tahmin (komut değildir, açık tercihler önceliklidir) · {}",
+                day.format("%d.%m.%Y"), routine.describe()));
+        }
+    }
+}
+
 fn build_local_daily(today: &str, items: &[Item], settings: &UserSettings, profile: &UserAiProfile) -> Value {
     let active_today = items.iter().any(|i| !i.completed && i.date == today);
     let sched = analyze_day_schedule(today, items, settings);
     let has_conflict = sched["conflicts"].as_array().map(|a| !a.is_empty()).unwrap_or(false);
-    let tomorrow = (Local::now().date_naive() + TimeDelta::days(1)).format("%Y-%m-%d").to_string();
-    let best_time = profile.habits.peak_hours.first().map(|s| s.as_str()).unwrap_or("14:00");
+    let now = Local::now().naive_local();
+    let tomorrow = now.date() + TimeDelta::days(1);
+    if !has_conflict {
+        for day in [now.date(), tomorrow] {
+            if let Some(r) = crate::routine::forecast(items, day, now).into_iter().find(|r| r.slot.is_some()) {
+                let time = crate::schedule::min_to_time(r.slot.unwrap_or(r.usual));
+                let label = if day == tomorrow { "Yarın" } else { "Bugün" };
+                return json!({
+                    "headline": format!("{label} için bir rutin önerisi"),
+                    "suggestion": r.describe(),
+                    "quickActions": [{"title":r.title,"label":format!("{} · {time} · {} dk",r.title,r.duration),
+                        "date":day.to_string(),"time":time,"durationMin":r.duration,"type":"event","priority":1}]
+                });
+            }
+        }
+    }
+    let next = analyze_day_schedule(&tomorrow.to_string(), items, settings);
+    let preferred = profile.habits.peak_hours.iter().filter_map(|h| crate::schedule::time_to_min(h));
+    let best_time = preferred.chain([10*60, 14*60, 17*60]).find(|&start| {
+        next["freeSlots"].as_array().into_iter().flatten().any(|gap| {
+            gap["startMin"].as_i64().is_some_and(|v| v <= i64::from(start))
+                && gap["endMin"].as_i64().is_some_and(|v| v >= i64::from(start + 45))
+        }) && !items.iter().any(|i| i.date == tomorrow.to_string() && i.item_type == "event" && i.time.is_empty() && !i.completed)
+    });
     let (headline, suggestion) = if has_conflict {
         ("Saat Çakışması Tespit Edildi", "Bugün üst üste binen etkinliklerin var. Takvim → Günlük Akış görünümünden tek tıkla çakışmaları çözebilirsin.")
     } else if active_today {
         ("Günün Planı Hazır", "Bugünkü öncelikli görevine odaklanıp aralarda kısa molalar vererek sakin bir tempo yakalayabilirsin.")
     } else {
-        ("Sakin Bir Gün", "Bugün için bekleyen kayıt görünmüyor; dinlenebilir veya en verimli saatine kısa bir odak bloğu ekleyebilirsin.")
+        ("Sakin Bir Gün", "Bugün için bekleyen kayıt görünmüyor; dinlenebilir veya uygun bir saate kısa bir odak bloğu ekleyebilirsin.")
     };
     json!({
         "headline": headline, "suggestion": suggestion,
-        "quickActions": [{ "label": "45 Dk Odaklanma Bloğu", "title": "Odaklanma Bloğu", "shortLabel": "Odak", "date": tomorrow, "time": best_time, "priority": 2, "tags": ["plan"] }]
+        "quickActions": best_time.map(|start| vec![json!({ "label":"Yarın 45 dk odaklanma",
+            "title":"Odaklanma Bloğu","shortLabel":"Odak","date":tomorrow.to_string(),
+            "time":crate::schedule::min_to_time(start),"durationMin":45,"priority":2,"tags":["plan"] })]).unwrap_or_default()
     })
 }
 
@@ -2241,6 +2292,23 @@ mod nvidia_tests {
         assert_eq!(next_w.end, NaiveDate::from_ymd_opt(2027, 1, 3).unwrap());
         let next_tue = resolve_date_scope("haftaya salı toplantıyı sil", tue).unwrap();
         assert_eq!(next_tue.start, NaiveDate::from_ymd_opt(2026, 12, 29).unwrap());
+    }
+
+    #[test]
+    fn habits_distinguish_planned_from_completed_and_ignore_notes() {
+        let today = NaiveDate::from_ymd_opt(2026,12,21).unwrap();
+        let mut items = Vec::new();
+        for offset in [-60, -3, -2, -1, 0, 1, 2, 3] {
+            let date = today + TimeDelta::days(offset);
+            for (ty, time, done) in [("event","09:30",true),("event","14:30",false),("note","15:30",true)] {
+                items.push(crate::db::sanitize_item(&json!({"type":ty,"date":date.to_string(),
+                    "title":"Ders","time":time,"completed":done}),None));
+            }
+        }
+        let h = compute_habit_snapshot(&items, today);
+        assert_eq!(h.total_tracked,6);
+        assert_eq!(h.completion_rate,50);
+        assert_eq!(h.peak_hours,vec!["09:00"]);
     }
 
     #[test]

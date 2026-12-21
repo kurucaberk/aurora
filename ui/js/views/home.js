@@ -525,6 +525,7 @@ const DailyAiActionEnhancer = {
             tags: Array.isArray(act.tags) ? act.tags.slice(0, 2) : [],
             priority: prio,
             shortLabel: typeof act.shortLabel === "string" ? act.shortLabel : "",
+            durationMin: Number(act.durationMin) || 60,
             source: "daily-ai",
           });
 

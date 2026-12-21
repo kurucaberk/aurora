@@ -473,7 +473,7 @@
   function syncInstallEstimate(info) {
     const el = document.getElementById("desktopInstallEstimate");
     if (!el) return;
-    el.textContent = transfer?.label || (info && !info.pending && !info.downloaded ? installationPreview(info.assetSize) : "");
+    el.textContent = transfer?.label || (info && !info.pending ? installationPreview(info.assetSize) : "");
     el.hidden = !el.textContent;
   }
 
@@ -565,16 +565,7 @@
         return pause("Aurora yeniden başlatılamadı.");
       }
     } catch (error) {
-      if (isMac && !info.pending) {
-        try {
-          const dl = await desktopBridge().downloadUpdate(info.downloadUrl, info.assetName, true);
-          if (dl?.ok) {
-            info.downloaded = dl.file;
-            showToast("İndirilenler açıldı. Aurora’yı kapatıp " + dl.file + " dosyasını aç.");
-            return;
-          }
-        } catch (_) {}
-      }
+      // No silent second download to a protected folder after an update failure.
       showToast(String(error?.message || error || "İndirme başarısız."));
     } finally {
       ctx.isUpdating = false;
@@ -591,7 +582,6 @@
       ctx.isUpdating ? [transfer?.percent != null ? "%" + transfer.percent : "İndiriliyor…",
         "Yeni sürüm indiriliyor. " + (transfer?.label || "")] :
       info?.pending ? ["Devam et", (info.waitReason || "Güncelleme hazır.") + " Kuruluma devam etmek için tıkla."] :
-      info?.downloaded ? ["Klasörü aç", "İndirilen kurulumu göster"] :
       info ? ["Güncelle", "Aurora v" + info.latestVersion + " sürümünü incele"] :
       ctx.updateUpToDate ? ["Güncelsiniz", "Aurora v" + ctx.status.version + " güncel. Tekrar denetle"] :
       ["Güncelle", "Güncellemeleri denetle"];

@@ -63,6 +63,7 @@ fn legacy_folder(dir: &Path, manifest: &str) {
     let _ = fs::remove_dir(dir); // only succeeds when empty
 }
 
+#[cfg(any(windows, test))]
 fn known_downloads(dir: &Path, package: &str, current: &Path, manifest: &str) {
     if !directory(dir) { return; }
     let Some((stem, ext)) = package.rsplit_once('.') else { return };
@@ -137,9 +138,7 @@ pub fn after_ready(paths: AppPaths, _app: tauri::AppHandle) {
                 let Ok(info) = std::process::Command::new("/usr/bin/hdiutil").arg("info").output() else { return };
                 if !info.status.success() || String::from_utf8_lossy(&info.stdout).contains("Aurora-universal") { return; }
                 if let Some(dir) = cache_dir() { clear_installed_image(&dir, APP_VERSION); }
-                if let Some(home) = std::env::var_os("HOME") {
-                    known_downloads(&Path::new(&home).join("Downloads"), "Aurora-universal.dmg", &exe, LEGACY);
-                }
+                // User downloads are outside Aurora's cache. Never enumerate them.
             }
         });
     });

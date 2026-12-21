@@ -1,5 +1,5 @@
 //! Exercise the native exit hook in a disposable copy of the test binary.
-//! Only CI opts in. The fixture contains a text marker, never a downloaded program.
+//! CI uses locally built fixtures only, never executes a downloaded program.
 use super::*;
 use std::{env, thread, time::Duration};
 
@@ -26,9 +26,16 @@ fn fixture(root: &Path, package: &Path) -> PathBuf {
             <plist version="1.0"><dict>
             <key>CFBundleIdentifier</key><string>com.kurucaberk.aurora</string>
             <key>CFBundleExecutable</key><string>Aurora</string>
+            <key>CFBundleShortVersionString</key><string>99.1.0</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
             </dict></plist>"#).unwrap();
     }
-    fs::write(image.join("Aurora.app/Contents/MacOS/Aurora"), b"next").unwrap();
+    let app = image.join("Aurora.app");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/macos_update_fixture.m");
+    assert!(Command::new("/usr/bin/clang").args(["-fobjc-arc", "-framework", "Cocoa"])
+        .arg(source).arg("-o").arg(app.join("Contents/MacOS/Aurora")).status().unwrap().success());
+    assert!(Command::new("/usr/bin/codesign").args(["--force","--sign","-","--timestamp=none"])
+        .arg(&app).status().unwrap().success());
     assert!(Command::new("/usr/bin/hdiutil").args(["create","-quiet","-srcfolder"])
         .arg(image).args(["-format","UDZO","-fs","HFS+"]).arg(package).status().unwrap().success());
     applications.join("Aurora.app/Contents/MacOS/Aurora")
@@ -66,6 +73,8 @@ fn prepare_child(package_path: &Path) {
     *PENDING.lock().unwrap() = Some(next());
     assert!(set_relaunch(true));
     assert!(set_relaunch(false));
+    #[cfg(target_os = "macos")]
+    assert!(set_relaunch(true));
     assert!(on_exit(true).is_some(), "installer did not launch");
 }
 
@@ -94,20 +103,46 @@ fn installed_auto_update() {
         .env(if cfg!(windows) { "LOCALAPPDATA" } else { "HOME" }, &root);
     assert!(cmd.args(["--ignored","installed_auto_update","--nocapture"])
         .status().unwrap().success());
-    for _ in 0..240 {
-        if fs::metadata(&exe).is_ok_and(|m| m.len()==4) && fs::read(&exe).ok().as_deref()==Some(b"next") {
-            break;
+    #[cfg(target_os = "macos")]
+    {
+        let finished = || fs::read_to_string(root.join("window-shown")).as_deref().ok() == Some("shown")
+            && !fs::read_dir(root.join("Applications")).unwrap().flatten()
+                .any(|f| f.file_name().to_string_lossy().starts_with(".aurora-update."));
+        for _ in 0..160 {
+            if finished() { break; }
+            thread::sleep(Duration::from_millis(250));
         }
-        thread::sleep(Duration::from_millis(250));
+        assert!(finished(), "LaunchServices did not open the new window and finish cleanup");
+        assert_eq!(fs::read(&exe).unwrap(), fs::read(root.join("image/Aurora.app/Contents/MacOS/Aurora")).unwrap());
+        check_rejected_launch(&root);
     }
-    assert_eq!(fs::metadata(&exe).expect("missing updated binary").len(),4);
-    assert_eq!(fs::read_to_string(&exe).unwrap(),"next");
-    assert_eq!(fs::read_to_string(vault.join("plan.md")).unwrap(),"keep");
     #[cfg(windows)]
     {
+        for _ in 0..240 {
+            if fs::read(&exe).ok().as_deref()==Some(b"next") { break; }
+            thread::sleep(Duration::from_millis(250));
+        }
+        assert_eq!(fs::read_to_string(&exe).unwrap(),"next");
         assert_eq!(fs::read_to_string(exe.with_file_name("vault.path")).unwrap(),vault.to_str().unwrap());
         assert!(exe.with_file_name("unins000.exe").is_file());
     }
+    assert_eq!(fs::read_to_string(vault.join("plan.md")).unwrap(),"keep");
+}
+
+#[cfg(target_os = "macos")]
+fn check_rejected_launch(root: &Path) {
+    let app = root.join("Applications/Aurora.app");
+    fs::write(app.join("original-marker"), b"original").unwrap();
+    let script = MACOS_APPLY_SH
+        .replace("/usr/bin/open -n", "/usr/bin/false")
+        .replace("then report_error; fi", "then echo launch-rejected; fi");
+    let output = Command::new("/bin/sh").args(["-c", &script])
+        .env("AURORA_APP", &app).env("AURORA_DMG",root.join("test.dmg"))
+        .env("AURORA_PID","99999999").env("AURORA_VERSION","99.1.0")
+        .env("AURORA_RELAUNCH","1").output().unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("launch-rejected"));
+    assert_eq!(fs::read(app.join("original-marker")).unwrap(), b"original");
 }
 
 // Opt-in network check. Never execute a remote release in the test runner.

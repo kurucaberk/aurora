@@ -1,4 +1,4 @@
-//! Verified macOS update staging, atomic bundle swap, cache cleanup, and optional relaunch.
+//! Verified macOS update staging, verified bundle replacement, cache cleanup, and optional relaunch.
 use crate::{cleanup, models::{APP_VERSION, DEFAULT_GITHUB_REPO}, updater};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -18,54 +18,24 @@ static FETCH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static PENDING: Mutex<Option<Package>> = Mutex::new(None);
 static UNINSTALL: AtomicBool = AtomicBool::new(false);
 
-const MACOS_APPLY_SH: &str = r#"#!/bin/sh
-set -eu
-DMG="$AURORA_DMG"
-APP="$AURORA_APP"
-PID="$AURORA_PID"
-RELAUNCH="${AURORA_RELAUNCH:-0}"
+const MACOS_APPLY_SH: &str = include_str!("macos_apply.sh");
 
-i=0
-while kill -0 "$PID" 2>/dev/null; do
-  i=$((i + 1))
-  [ "$i" -ge 150 ] && exit 1
-  sleep 0.2
-done
-
-MNT="$(/usr/bin/mktemp -d /tmp/aurora-upd-XXXXXX)"
-cleanup_mnt() {
-  /usr/bin/hdiutil detach "$MNT" -force >/dev/null 2>&1 || true
-  /bin/rmdir "$MNT" >/dev/null 2>&1 || true
+/// Only acknowledge a window that has actually been shown by this process.
+pub fn window_ready() {
+    let Some(token) = std::env::args_os().skip(1).find_map(|arg| {
+        arg.to_str()?.strip_prefix("--aurora-launch=").map(str::to_owned)
+    }) else { return };
+    let Some(id) = token.strip_prefix("launch.") else { return };
+    if id.len() != 8 || !id.bytes().all(|b| b.is_ascii_alphanumeric()) { return; }
+    let Some(root) = cache(false) else { return };
+    let dir = root.join(token);
+    if cleanup::directory(&dir) {
+        let _ = fs::OpenOptions::new().write(true).create_new(true).open(dir.join("ready"));
+    }
 }
-trap cleanup_mnt EXIT
-
-/usr/bin/hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "$DMG" >/dev/null 2>&1
-SRC="$MNT/Aurora.app"
-[ -d "$SRC" ] || exit 1
-BID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$SRC/Contents/Info.plist" 2>/dev/null || true)"
-[ "$BID" = "com.kurucaberk.aurora" ] || exit 1
-
-BAK="${APP}.old.$$"
-/bin/rm -rf "$BAK"
-/bin/mv "$APP" "$BAK"
-if /usr/bin/ditto "$SRC" "$APP"; then
-  /bin/rm -rf "$BAK"
-else
-  /bin/rm -rf "$APP" || true
-  /bin/mv "$BAK" "$APP" || true
-  exit 1
-fi
-
-cleanup_mnt
-trap - EXIT
-/bin/rm -f "$DMG" >/dev/null 2>&1 || true
-
-if [ "$RELAUNCH" = "1" ]; then
-  /usr/bin/open -a "$APP" >/dev/null 2>&1 || true
-fi
-"#;
 
 struct Package {
+    version: String,
     digest: String,
     size: u64,
     automatic: bool,
@@ -179,6 +149,7 @@ fn package(
         return None;
     }
     Some(Package {
+        version: tag.trim_start_matches('v').to_owned(),
         digest: digest.to_ascii_lowercase(),
         size,
         automatic,
@@ -289,6 +260,7 @@ pub fn on_exit(auto_enabled: bool) -> Option<()> {
         .args(["-c", MACOS_APPLY_SH])
         .env("AURORA_DMG", &path)
         .env("AURORA_APP", &bundle)
+        .env("AURORA_VERSION", &next.version)
         .env("AURORA_PID", std::process::id().to_string())
         .env("AURORA_RELAUNCH", if next.relaunch { "1" } else { "0" })
         .stdin(Stdio::null())

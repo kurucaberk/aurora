@@ -136,15 +136,31 @@ fn check_rejected_launch(root: &Path) {
     let script = MACOS_APPLY_SH
         .replace("if ! /usr/bin/open -n", "echo open-attempted; if ! /usr/bin/false")
         .replace("then report_error; fi", "then echo launch-rejected; fi");
-    let output = Command::new("/bin/sh").args(["-c", &script])
+    let attempt = |script: &str, version: &str| Command::new("/bin/sh").args(["-c", script])
         .env("AURORA_APP", &app).env("AURORA_DMG",root.join("test.dmg"))
-        .env("AURORA_PID","99999999").env("AURORA_VERSION","99.1.0")
+        .env("AURORA_PID","99999999").env("AURORA_VERSION",version)
         .env("AURORA_RELAUNCH","1").output().unwrap();
+    let mismatch = attempt(&script, "99.1.1");
+    assert!(!mismatch.status.success());
+    assert!(!String::from_utf8_lossy(&mismatch.stdout).contains("open-attempted"));
+    assert_eq!(fs::read(app.join("original-marker")).unwrap(), b"original");
+
+    let output = attempt(&script, "99.1.0");
     assert!(!output.status.success());
     let log = String::from_utf8_lossy(&output.stdout);
     assert!(log.contains("open-attempted") && log.contains("launch-rejected"),
         "expected failed launch after staging, got {output:?}");
     assert_eq!(fs::read(app.join("original-marker")).unwrap(), b"original");
+
+    // Simulate a live process awaiting approval at the first timeout, then a late ACK.
+    let delayed = script.replace("/usr/bin/false", "/usr/bin/true")
+        .replace("i=0\n  while [ ! -f", "i=239\n  while [ ! -f")
+        .replace("/usr/bin/pgrep -x Aurora", "echo still-running; /usr/bin/true")
+        .replace("sleep 0.25", "touch \"$SIGNAL/ready\"");
+    let result = attempt(&delayed, "99.1.0");
+    assert!(result.status.success(), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stdout).contains("still-running"));
+    assert!(!app.join("original-marker").exists());
 }
 
 // Opt-in network check. Never execute a remote release in the test runner.

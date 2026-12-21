@@ -21,13 +21,17 @@ Türkçe bir cümleden takvim kaydı oluşturun, çakışan saatleri görün ve 
 
 Otomatik denetim açıkken Aurora açılışta ve altı saatte bir yeni sürüm arar. Sürüm notlarını inceleyip **Şimdi güncelle** seçeneğini kullanırsanız indirme başlar. **Daha sonra**, pencereyi kapatma ve Esc güncellemeyi erteler. Üst çubuktan yeniden açabilirsiniz. Onaylanan paket doğrulandıktan ve düzenlemeler bittikten sonra Aurora güncellenip yeniden açılır. GitHub’daki resmî yayının ve paketin otomasyon hesabı, dosya boyutu ve SHA-256 değerleri denetlenir. Paketler yayıncı imzası taşımaz. Windows ilkeniz kurulumu engelleyebilir.
 
-**macOS** · İlk kurulumda Aurora’yı Uygulamalar klasörüne sürükleyin. Otomatik güncelleme için uygulamanın bulunduğu klasöre yazma izni gerekir.
+**macOS** · İlk kurulumda Aurora’yı Uygulamalar klasörüne sürükleyin. Otomatik güncelleme için uygulamanın bulunduğu klasöre yazma izni gerekir. Aurora, paketin kimliğini, sürümünü ve imza bütünlüğünü kontrol eder. Yeniden başlatırken yeni pencere görünene kadar eski kopyayı saklar. macOS açılışı reddederse önceki kopyayı geri yüklemeyi dener. İzin penceresi açıkken çalışan uygulamanın dosyalarını değiştirmez.
+
+- **Belgeler** izni `~/Documents/AuroraKasa` içindeki kayıtlarınız için gerekir. AuroraKasa açılmıyorsa Sistem Ayarları → Gizlilik ve Güvenlik → Dosyalar ve Klasörler bölümünde Aurora’nın Belgeler erişimini kontrol edin. Kasanızı silmeyin.
+- **Anahtar Zinciri** NVIDIA anahtarını saklar. Normal başlangıçta arka plan önerileri önbelleği veya yerel modu kullanır. İlk çevrimiçi AI işlemi ve eski anahtarın bir defalık aktarımı izin isteyebilir. İzin vermediyseniz Ayarlar’da **Bağlantıyı Test Et** ile yeniden deneyebilirsiniz.
+- **İndirilenler** klasörü otomatik güncelleme için gerekmez. Elle indirdiğiniz disk imajlarını kendiniz yönetebilirsiniz.
 
 Windows’ta Ayarlar → Uygulamalar → Yüklü uygulamalar → Aurora → Kaldır yolunu izleyin veya kurulum klasöründen unins000.exe dosyasını çalıştırın. Kaldırırken **Evet** varsayılan olarak seçilidir ve AuroraKasa korunur. Silme işlemi için **Hayır** seçildikten sonra ikinci bir onay gerekir. Sessiz kaldırma verileri her zaman korur.
 
 ## Güncellemeden sonra otomatik temizlik
 
-Ana pencere hazır olduktan sonra Aurora yalnızca tanıdığı güncelleme kalıntılarını temizler. Kayıtlı paket boyutu ve SHA-256 değeri denetlenir. Windows’ta uygulama klasöründeki eski Aurora kurulum kopyaları ve `AuroraKasa/.aurora/_update` içindeki eski güncelleyici dosyaları kapsanır. macOS’ta eski `Aurora-universal.dmg` indirmeleri kontrol edilir. Windows’ta yeni kurulum paketi bir sonraki açılışta dosya özeti doğrulanarak önbellekten kaldırılır. macOS’ta elle indirilen yeni paketler İndirilenler klasöründe kalır. Kurulum tamamlanmadan veya imaj bağlıyken silinmez. Bağlı imajı çıkardıktan sonra bir sonraki açılışta yeniden denenir.
+Ana pencere hazır olduktan sonra Aurora yalnızca tanıdığı güncelleme kalıntılarını temizler. Kayıtlı paket boyutu ve SHA-256 değeri denetlenir. Windows’ta uygulama klasöründeki eski Aurora kurulum kopyaları ve `AuroraKasa/.aurora/_update` içindeki eski güncelleyici dosyaları kapsanır. Windows’ta yeni kurulum paketi bir sonraki açılışta dosya özeti doğrulanarak önbellekten kaldırılır. macOS’ta Aurora yalnızca kendi güncelleme önbelleğindeki tanınan paketleri temizler.
 
 Windows’ta eski Python kaynaklarından geçerken uygulama hem kendi klasörüne hem de `dist` içindeyse üst klasöre bakar. Git deposu olmayan bir Aurora 2 projesi saptarsa 2.4.0 ile 2.7.5 arasındaki resmî dosyalarla eşleşen kaynakları, bilinen Python önbelleklerini ve tanınan `.venv_build` ortamını bir kez listeler. Onay verirseniz bunları Geri Dönüşüm Kutusu’na taşır. Sanal ortam listelenirse içindeki tüm paketler de taşınır. `dist` ve iki konumdaki `AuroraKasa` klasörleri bu işlemin dışındadır.
 

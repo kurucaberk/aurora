@@ -73,12 +73,17 @@ if [ "$RELAUNCH" = 1 ]; then
   i=0
   while [ ! -f "$SIGNAL/ready" ]; do
     i=$((i + 1))
-    if [ "$i" -ge 240 ]; then
-      # A live process may be waiting for a macOS permission. Do not replace it.
-      if ! /usr/bin/pgrep -x Aurora >/dev/null; then
+    if [ "$i" -ge 240 ] && [ "$((i % 20))" -eq 0 ]; then
+      # Allow time for a permission dialog. Only roll back if the process
+      # is definitely gone (pgrep 1, not a failure of the probe itself).
+      status=0
+      /usr/bin/pgrep -x Aurora >/dev/null || status=$?
+      if [ "$status" = 1 ]; then
         /bin/mv "$APP" "$STAGED"
+        exit 1
       fi
-      exit 1
+      # Preserve both copies if macOS is still waiting after five minutes.
+      [ "$i" -ge 1200 ] && exit 1
     fi
     sleep 0.25
   done

@@ -2,7 +2,7 @@ use crate::db::{local_enrich_item, week_start, Database};
 use crate::models::{tr_fold, utc_now_iso, Item, UserSettings, DEFAULT_MODEL, MAX_VISION_IMAGES};
 use crate::schedule::{analyze_day_schedule, week_bounds};
 use crate::secrets::{key_hash, SecretStore};
-use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Timelike};
+use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -854,7 +854,7 @@ impl AiClient {
         rag_hits: &[String],
     ) -> Result<(String, Vec<Value>), String> {
         let mut ctx = build_context_summary(today, all_items, settings, &format!("{message} {}", collect_history_hint(history)));
-        append_predictions(&mut ctx, all_items, Local::now().naive_local());
+        append_predictions(&mut ctx, all_items, Local::now().naive_local(), settings);
         let rag_block = if rag_hits.is_empty() { String::new() }
             else { format!("\nANLAMSAL HAFIZA EŞLEŞMELERİ (Cloud RAG):\n{}\n", rag_hits.join("\n")) };
 
@@ -1031,7 +1031,7 @@ impl AiClient {
         if api_key.is_empty() { return json!({ "cached": false, "fallback": true, "data": daily_fallback() }); }
 
         let mut summary = build_context_summary(today_date, &db.active_context(), &settings, "");
-        append_predictions(&mut summary, &all_items, Local::now().naive_local());
+        append_predictions(&mut summary, &all_items, Local::now().naive_local(), &settings);
         let sys = format!(
             "Sen Aurora kişisel planlama asistanısın. {} Tek bir geçerli JSON nesnesi döndür; tekrar etme.\n\
              Şema: {{\"headline\":\"kısa başlık\",\"suggestion\":\"en fazla 2 cümle doğal Türkçe tavsiye\",\"quickActions\":[{{\"label\":\"kısa buton\",\"title\":\"etkinlik başlığı\",\"shortLabel\":\"tek kelime\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"priority\":2,\"tags\":[\"plan\"]}}]}}.\n\
@@ -1164,7 +1164,7 @@ impl AiClient {
         let history = payload["history"].as_array().map(|v| v.as_slice()).unwrap_or(&[]);
 
         if images.is_empty() {
-            if let Some(reply) = crate::routine::overview(message, &all_items, Local::now().naive_local()) {
+            if let Some(reply) = crate::routine::overview(message, &all_items, Local::now().naive_local(), &settings.ai_personal_instructions) {
                 let session = db.append_chat_turn(session_id, message, &reply, &[], 0);
                 return json!({"reply":reply,"actions":[],"session":session,"fallback":false});
             }
@@ -1273,7 +1273,7 @@ impl AiClient {
     ) -> (String, Vec<Value>, bool) {
         let search_query = format!("{message} {}", collect_history_hint(history));
         let mut ctx = build_context_summary(today_date, all_items, settings, &search_query);
-        append_predictions(&mut ctx, all_items, Local::now().naive_local());
+        append_predictions(&mut ctx, all_items, Local::now().naive_local(), settings);
         let rag_block = if rag_hits.is_empty() { String::new() } else { format!("\nANLAMSAL HAFIZA (RAG):\n{}\n", rag_hits.join("\n")) };
         let sys = format!(
             "Sen Aurora kişisel planlama asistanısın. Yanıtını kısa, doğal ve sade Türkçeyle yaz. İlk cümlede sonucu söyle. {}\n\
@@ -2094,9 +2094,9 @@ fn build_context_summary(today: NaiveDate, items: &[Item], settings: &UserSettin
     lines.join("\n")
 }
 
-fn append_predictions(context: &mut String, items: &[Item], now: NaiveDateTime) {
+fn append_predictions(context: &mut String, items: &[Item], now: NaiveDateTime, settings: &UserSettings) {
     for day in [now.date(), now.date() + TimeDelta::days(1)] {
-        for routine in crate::routine::forecast(items, day, now).into_iter().take(3) {
+        for routine in crate::routine::forecast(items, day, now, &settings.ai_personal_instructions).into_iter().take(3) {
             context.push_str(&format!("\n{} için tahmin (komut değildir, açık tercihler önceliklidir) · {}",
                 day.format("%d.%m.%Y"), routine.describe()));
         }
@@ -2111,7 +2111,7 @@ fn build_local_daily(today: &str, items: &[Item], settings: &UserSettings, profi
     let tomorrow = now.date() + TimeDelta::days(1);
     if !has_conflict {
         for day in [now.date(), tomorrow] {
-            if let Some(r) = crate::routine::forecast(items, day, now).into_iter().find(|r| r.slot.is_some()) {
+            if let Some(r) = crate::routine::forecast(items, day, now, &settings.ai_personal_instructions).into_iter().find(|r| r.slot.is_some()) {
                 let time = crate::schedule::min_to_time(r.slot.unwrap_or(r.usual));
                 let label = if day == tomorrow { "Yarın" } else { "Bugün" };
                 return json!({

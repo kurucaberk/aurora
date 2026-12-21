@@ -778,7 +778,10 @@ impl Database {
                     .map_err(|e| e.to_string())?;
                 rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
             };
-            match crate::routine::booking(message, &items, now) {
+            let instructions: String = tx.query_row(
+                "SELECT value FROM settings WHERE key='aiPersonalInstructions'", [], |row| row.get(0)
+            ).optional().map_err(|e| e.to_string())?.unwrap_or_default();
+            match crate::routine::booking(message, &items, now, &instructions) {
                 Ok(booking) => {
                     duration = booking.duration;
                     explanation = format!(" {}", booking.reason);
@@ -1415,6 +1418,20 @@ mod tests {
         assert_eq!(moved.date,"2099-04-02");
         assert!(db.update_item("event",&patch).is_err());
         assert_eq!(db.list_items().len(),2);
+    }
+
+    #[test]
+    fn explicit_routine_is_read_from_current_settings_even_without_history() {
+        let (_dir, db) = setup();
+        db.conn.lock().unwrap().execute(
+            "INSERT OR REPLACE INTO settings (key,value) VALUES ('aiPersonalInstructions',?1)",
+            ["Her gün 18.30 45 dk Koşu"]).unwrap();
+        let plan = json!({"op":"routine"});
+        let (_, added, _) = db.calendar_turn("new", "Yarın koşu rutinimi ekle", Some(&plan)).unwrap();
+        assert_eq!(added.len(), 1);
+        assert_eq!(added[0].time, "18:30");
+        assert_eq!(added[0].duration_min, 45);
+        assert_eq!(db.calendar_turn("new", "Geri al", None).unwrap().2.len(), 1);
     }
 
     #[test]

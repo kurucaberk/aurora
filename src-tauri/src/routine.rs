@@ -11,22 +11,23 @@ pub(crate) struct Routine {
     pub duration: i32,
     pub usual: i32,
     pub slot: Option<i32>,
-    count: usize,
+    observations: Option<usize>,
     scheduled: bool,
 }
 
 impl Routine {
     pub fn describe(&self) -> String {
         let time = min_to_time(self.usual);
-        let n = self.count;
         let status = match self.slot {
             _ if self.scheduled => "Zaten takviminde.".to_string(),
             Some(t) if t == self.usual => "Bu saat boş.".to_string(),
             Some(t) => format!("Bu saat uygun görünmüyor. En yakın boş saat {}.", min_to_time(t)),
             None => "Yakın bir boşluk bulamadım.".to_string(),
         };
-        format!("{} · Son 6 haftada aynı gün {n} kez tamamladın. Genelde {time} civarında planladın. Tipik süre {} dk. {status}",
-            self.title, self.duration)
+        match self.observations {
+            Some(n) => format!("{} · Son 6 haftada aynı gün {n} kez tamamladın. Genelde {time} civarında planladın. Tipik süre {} dk. {status}", self.title, self.duration),
+            None => format!("{} · Kişisel talimatlarında {time} için {} dk ayırdın. {status}", self.title, self.duration),
+        }
     }
 }
 
@@ -37,8 +38,29 @@ pub(crate) fn past_day(item: &Item, today: NaiveDate) -> Option<NaiveDate> {
     (1..=WINDOW).contains(&(today - date).num_days()).then_some(date)
 }
 
+// Each opt-in instruction occupies one full line. Free-form conversation,
+// generated memories and embedded calendar content cannot define a rule.
+fn declared(line: &str, target: NaiveDate) -> Option<(String, i32, i32)> {
+    let weekdays = ["pazartesi", "sali", "carsamba", "persembe", "cuma", "cumartesi", "pazar"];
+    let mut words = line.trim_end().trim_end_matches('.').split_whitespace();
+    if tr_fold(words.next()?) != "her" { return None; }
+    let day = tr_fold(words.next()?);
+    if day != "gun" && day != weekdays[target.weekday().num_days_from_monday() as usize] {
+        return None;
+    }
+    let mut clock = words.next()?;
+    if tr_fold(clock) == "saat" { clock = words.next()?; }
+    let start = time_to_min(clock)?;
+    let duration = words.next()?.parse::<i32>().ok()?;
+    if !(15..=960).contains(&duration) || start + duration > 1440
+        || !matches!(tr_fold(words.next()?).as_str(), "dk" | "dakika") { return None; }
+    let title = words.collect::<Vec<_>>().join(" ");
+    if title.is_empty() || title.chars().count() > 100 || title.contains(['?', ';', '!']) { return None; }
+    Some((title, start, duration))
+}
+
 // Count distinct weeks. Duplicates on a single day must never create a routine.
-pub(crate) fn forecast(items: &[Item], target: NaiveDate, now: NaiveDateTime) -> Vec<Routine> {
+pub(crate) fn forecast(items: &[Item], target: NaiveDate, now: NaiveDateTime, instructions: &str) -> Vec<Routine> {
     let mut groups = BTreeMap::<String, BTreeMap<NaiveDate, &Item>>::new();
     let mut busy = Vec::new();
     let mut booked = std::collections::HashSet::new();
@@ -70,7 +92,7 @@ pub(crate) fn forecast(items: &[Item], target: NaiveDate, now: NaiveDateTime) ->
     let earliest = if target == now.date() {
         (now.hour() * 60 + now.minute()) as i32 + 15
     } else if target > now.date() { 0 } else { 1440 };
-    let mut result = Vec::new();
+    let mut candidates = BTreeMap::new();
     for (key, days) in groups {
         if days.len() < 3 { continue; }
         let mut samples: Vec<_> = days.iter().filter_map(|(day, item)| {
@@ -86,20 +108,26 @@ pub(crate) fn forecast(items: &[Item], target: NaiveDate, now: NaiveDateTime) ->
         let mut durations: Vec<_> = samples.iter().map(|s| normalize_duration(s.2.duration_min as i64)).collect();
         durations.sort_unstable();
         let duration = durations[durations.len() / 2];
+        candidates.insert(key, (latest.title.trim().to_owned(), usual, duration, Some(samples.len())));
+    }
+    for (title, start, duration) in instructions.lines().filter_map(|line| declared(line, target)) {
+        candidates.insert(tr_fold(&title), (title, start, duration, None));
+    }
+    let mut result = Vec::new();
+    for (key, (title, usual, duration, observations)) in candidates {
         let scheduled = booked.contains(&key);
         // Keep the original minute. Prefer the later option in a tie, never cross midnight.
         let slot = (0..=8).flat_map(|i| [usual + i * 15, usual - i * 15]).find(|&start| {
             !scheduled && start >= earliest && start + duration <= 1440
                 && busy.iter().all(|&(a, b)| start >= b || start + duration <= a)
         });
-        result.push(Routine { title: latest.title.trim().to_owned(), usual, slot,
-            count: samples.len(), scheduled, duration });
+        result.push(Routine { title, usual, slot, observations, scheduled, duration });
     }
-    result.sort_by_key(|r| (std::cmp::Reverse(r.count), r.usual));
+    result.sort_by_key(|r| (r.observations.is_some(), std::cmp::Reverse(r.observations), r.usual));
     result
 }
 
-pub(crate) fn overview(message: &str, items: &[Item], now: NaiveDateTime) -> Option<String> {
+pub(crate) fn overview(message: &str, items: &[Item], now: NaiveDateTime, instructions: &str) -> Option<String> {
     let input = tr_fold(message);
     let (target, label) = match input.trim().trim_end_matches(['?', '.', '!']) {
         "bugunku rutinlerim" | "bugunku rutinlerimi goster" | "bugun rutinlerim neler"
@@ -108,9 +136,9 @@ pub(crate) fn overview(message: &str, items: &[Item], now: NaiveDateTime) -> Opt
             | "yarinki rutinlerim neler" => (now.date() + TimeDelta::days(1), "Yarın"),
         _ => return None,
     };
-    let routines = forecast(items, target, now);
+    let routines = forecast(items, target, now, instructions);
     if routines.is_empty() {
-        return Some(format!("{label} için henüz belirgin bir rutin bulamadım. Son 6 haftada aynı gün, yakın saatlerde en az 3 kez tamamladığın etkinlikleri arıyorum."));
+        return Some(format!("{label} için henüz belirgin bir rutin bulamadım. Son 6 haftada aynı gün, yakın saatlerde en az 3 kez tamamladığın etkinlikleri arıyorum. İstersen Kişiselleştir bölümünde ayrı bir satıra “Her gün 18.30 45 dk Koşu” gibi bir rutin yaz."));
     }
     let mut lines = vec![format!("{label} · {}", target.format("%d.%m.%Y"))];
     lines.extend(routines.iter().take(5).map(Routine::describe));
@@ -131,7 +159,7 @@ pub(crate) struct Booking {
 
 // Reparse the user's own words inside the transaction. Never accept a model-supplied
 // title, date, duration or permission to shift a booking.
-pub(crate) fn booking(message: &str, items: &[Item], now: NaiveDateTime) -> Result<Booking, String> {
+pub(crate) fn booking(message: &str, items: &[Item], now: NaiveDateTime, instructions: &str) -> Result<Booking, String> {
     let folded = tr_fold(message.trim().trim_end_matches(['.', '!']));
     let invalid = "Örneğin “Yarın koşu rutinimi ekle” yazabilirsin. Takvimi değiştirmedim.";
     let (when, body) = folded.split_once(' ').ok_or(invalid)?;
@@ -148,7 +176,7 @@ pub(crate) fn booking(message: &str, items: &[Item], now: NaiveDateTime) -> Resu
     if !title.is_empty() && !title.ends_with(' ') { return Err(invalid.into()); }
     let query = title.trim();
     let when = if date == now.date() { "Bugün" } else { "Yarın" };
-    let mut matches = forecast(items, date, now).into_iter()
+    let mut matches = forecast(items, date, now, instructions).into_iter()
         .filter(|r| query.is_empty() || tr_fold(&r.title) == query);
     let Some(r) = matches.next() else {
         return Err("Bu gün ve başlık için yeterli geçmiş bulamadım. Takvime bir şey eklemedim.".into());
@@ -162,7 +190,10 @@ pub(crate) fn booking(message: &str, items: &[Item], now: NaiveDateTime) -> Resu
         return Err(format!("{description} Takvime eklemedim. Alternatif için “{when} {} rutinimi uygun saate ekle” yazabilirsin.", r.title));
     }
     Ok(Booking { date, time: min_to_time(start), title: r.title, duration: r.duration,
-        reason: format!("Son 6 haftada aynı güne denk gelen {} kaydına göre süreyi {} dakika seçtim.", r.count, r.duration) })
+        reason: match r.observations {
+            Some(count) => format!("Son 6 haftada aynı güne denk gelen {count} kaydına göre süreyi {} dakika seçtim.", r.duration),
+            None => format!("Kişisel talimatlarındaki gibi {} dakika ayırdım.", r.duration),
+        } })
 }
 
 #[cfg(test)]
@@ -187,15 +218,31 @@ mod tests {
         let (now, items) = example();
         let target = now.date() + TimeDelta::days(1);
         let msg = "Yarın yüzme rutinimi ekle";
-        let plan = booking(msg, &items, now).unwrap();
+        let plan = booking(msg, &items, now, "").unwrap();
         assert_eq!(plan.date.to_string(), "2027-01-01");
         assert_eq!(plan.time, "18:30");
         assert_eq!(plan.duration, 45);
-        assert!(overview("Yarınki rutinlerim neler?", &items, now).unwrap().contains("3 kez"));
-        assert!(forecast(&vec![items[0].clone(); 6], target, now).is_empty());
+        assert!(overview("Yarınki rutinlerim neler?", &items, now, "").unwrap().contains("3 kez"));
+        assert!(forecast(&vec![items[0].clone(); 6], target, now, "").is_empty());
         let mut sparse = items;
         sparse[0].completed = false;
-        assert!(forecast(&sparse, target, now).is_empty());
+        assert!(forecast(&sparse, target, now, "").is_empty());
+    }
+
+    #[test]
+    fn personal_instructions_work_immediately_and_override_observed_hours() {
+        let (now, items) = example();
+        let rules = "Kısa cevap ver.\nHer cuma saat 09.15 30 dk Yüzme\nHer salı 10:00 60 dakika Ders";
+        for history in [&items[..], &[][..]] {
+            let plan = booking("Yarın yüzme rutinimi ekle", history, now, rules).unwrap();
+            assert_eq!(plan.time, "09:15");
+            assert_eq!(plan.duration, 30);
+            assert!(plan.reason.contains("talimat"));
+            assert!(booking("Yarın ders rutinimi ekle", history, now, rules).is_err());
+        }
+        for line in ["Her gün 10.00 5 dk Ara", "Her gün 23.45 60 dk Ders", "Her gün 15.00 30 dk Prova?"] {
+            assert!(declared(line, now.date()).is_none());
+        }
     }
 
     #[test]
@@ -203,14 +250,14 @@ mod tests {
         let (now, mut items) = example();
         for text in ["Yarın yüzme rutinimi ekleme", "Yarın yüzme rutinimi ekle?",
             "Yarın belki yüzme rutinimi ekle", "Yarın rutinlerimi göster"] {
-            assert!(booking(text, &items, now).is_err());
+            assert!(booking(text, &items, now, "").is_err());
         }
         let mut another = items.clone();
         for item in &mut another { item.title = "Yoga".into(); }
         items.extend(another);
-        assert!(booking("Yarın rutinimi ekle", &items, now).is_err());
-        assert!(booking("Yarın yoga rutinimi ekle", &items, now).is_ok());
+        assert!(booking("Yarın rutinimi ekle", &items, now, "").is_err());
+        assert!(booking("Yarın yoga rutinimi ekle", &items, now, "").is_ok());
         items.push(sanitize_item(&json!({"type":"event","date":"2027-01-01","title":"Tatil"}), None));
-        assert!(booking("Yarın yoga rutinimi uygun saate ekle", &items, now).is_err());
+        assert!(booking("Yarın yoga rutinimi uygun saate ekle", &items, now, "").is_err());
     }
 }

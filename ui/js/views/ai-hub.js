@@ -65,7 +65,7 @@ const AiProfileManager = {
             <div class="settings-card">
               <div class="settings-row-header">
                 <span class="settings-label">Kişisel Talimatlar</span>
-                <span class="settings-hint">Yanıtların nasıl olmasını istediğini yaz. Örneğin, “Önce en önemli iki işi göster.”</span>
+                <span class="settings-hint">Yanıt tercihlerini yaz. Bir rutin tanımlamak için ayrı bir satıra “Her salı 18.30 45 dk Koşu” yazabilirsin.</span>
               </div>
               <textarea
                 id="aiPersonalInstrInput" aria-label="Kişisel talimatlar"

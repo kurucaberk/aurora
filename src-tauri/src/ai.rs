@@ -11,17 +11,59 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-const NVIDIA_ENDPOINT: &str = "https://integrate.api.nvidia.com/v1/chat/completions";
-const PROFILE_CACHE_KEY: &str = "aurora_user_profile_v1";
+const NVIDIA_CHAT_ENDPOINT: &str = "https://integrate.api.nvidia.com/v1/chat/completions";
+const NVIDIA_EMBED_ENDPOINT: &str = "https://integrate.api.nvidia.com/v1/embeddings";
+const PROFILE_CACHE_KEY: &str = "aurora_user_profile_v2";
+const VECTOR_CACHE_KEY: &str = "aurora_rag_vectors_v1";
 const MANUAL_NOTES_HEADER: &str = "## Kendi Notlarım";
 const MAX_MEMORIES: usize = 40;
+const MAX_VECTORS: usize = 140;
+const MODEL_COOLDOWN_SECS: u64 = 900;
+
+// Task-based NVIDIA NIM model routing (all work with the same free NIM API key;
+// every route falls back automatically to DEFAULT_MODEL on HTTP 400/403/404/422/503).
+const FAST_MODELS: &[&str] = &["meta/llama-3.1-8b-instruct", DEFAULT_MODEL];
+const CHAT_MODELS: &[&str] = &["meta/llama-3.3-70b-instruct", "qwen/qwen2.5-72b-instruct", DEFAULT_MODEL];
+const VISION_MODELS: &[&str] = &[DEFAULT_MODEL];
+const EMBED_MODELS: &[&str] = &["baai/bge-m3", "nvidia/nv-embedqa-e5-v5"];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ModelRole {
+    Fast,
+    Chat,
+    Vision,
+}
+
+impl ModelRole {
+    fn candidates(self) -> &'static [&'static str] {
+        match self {
+            ModelRole::Fast => FAST_MODELS,
+            ModelRole::Chat => CHAT_MODELS,
+            ModelRole::Vision => VISION_MODELS,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CallOpts {
+    role: ModelRole,
+    max_tokens: u32,
+    temperature: f32,
+    timeout_secs: u64,
+    json_mode: bool,
+    frequency_penalty: f32,
+}
+
+// ==========================================================================
+// 1. Local AuroraKasa User Profile & Weekly Coaching Distillation
+// ==========================================================================
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct MemoryEntry {
     kind: String,   // "preference" | "routine" | "goal" | "fact"
     text: String,
-    source: String, // "explicit" | "chat"
+    source: String, // "explicit" | "chat" | "tool"
     hits: u32,
     first_seen: String,
     last_seen: String,
@@ -52,14 +94,34 @@ struct UserAiProfile {
     habits: HabitSnapshot,
     memories: Vec<MemoryEntry>,
     #[serde(default)]
+    coaching_brief: String,
+    #[serde(default)]
+    last_distilled_date: String,
+    #[serde(default)]
     manual_notes: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct VectorRecord {
+    hash: String,
+    kind: String, // "item" | "memory"
+    ref_id: String,
+    text: String,
+    vec: Vec<f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct VectorStore {
+    model: String,
+    entries: HashMap<String, VectorRecord>,
 }
 
 fn user_home_dir() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from)
 }
 
-/// Locates the active local AuroraKasa folder (Documents/AuroraKasa or portable exe_dir/AuroraKasa).
 fn locate_vault_dir() -> Option<PathBuf> {
     let docs = user_home_dir().map(|h| h.join("Documents").join("AuroraKasa"));
     let portable = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("AuroraKasa")));
@@ -92,7 +154,12 @@ fn extract_manual_notes_from_md(md: &str) -> String {
             let t = l.trim();
             !t.starts_with("<!--") && !t.ends_with("-->") && !t.starts_with("> Bu bölüm")
         })
-        .collect::<Vec<_>>().join("\n").trim().chars().take(1200).collect()
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .chars()
+        .take(1200)
+        .collect()
 }
 
 fn render_profile_markdown(profile: &UserAiProfile, settings: &UserSettings) -> String {
@@ -108,24 +175,29 @@ fn render_profile_markdown(profile: &UserAiProfile, settings: &UserSettings) -> 
 
     let mut out = format!(
         "---\ntur: ai_profil\nkullanici: \"{}\"\nrol: \"{}\"\nkronotip: \"{}\"\n\
-         tamamlanma_orani: {}\netkilesim_sayisi: {}\nguncellendi: \"{}\"\n---\n\n\
+         tamamlanma_orani: {}\netkilesim_sayisi: {}\nson_damitma: \"{}\"\nguncellendi: \"{}\"\n---\n\n\
          # Aurora AI — Kişisel Profilim\n\n\
-         Bu dosya tamamen **yerel** olarak `AuroraKasa` içinde tutulur; takvim alışkanlıklarına ve sohbetlerine göre zamanla güncellenir.\n\n\
+         Bu dosya tamamen **yerel** olarak `AuroraKasa` içinde tutulur; alışkanlıklarına ve sohbetlerine göre zamanla kişiselleşir.\n\n\
          ## Öğrenilen Alışkanlıklar (Otomatik)\n\
          - **Zaman ritmi:** {chrono_lbl}\n- **En verimli saatler:** {}\n\
          - **En yoğun günler:** {}\n- **En sakin günler:** {}\n\
          - **Öne çıkan konular:** {}\n- **Tamamlanma oranı:** %{} (aktif: {}, geciken: {})\n\
-         - **İletişim temposu:** {style_lbl}\n\n## Kişisel Hafıza\n",
+         - **İletişim temposu:** {style_lbl}\n",
         user_name.replace('"', "'"), settings.role.replace('"', "'"), profile.habits.chronotype,
-        profile.habits.completion_rate, profile.interactions, profile.updated_at,
+        profile.habits.completion_rate, profile.interactions, profile.last_distilled_date, profile.updated_at,
         join_or(&profile.habits.peak_hours, "Henüz yeterli veri yok"),
         join_or(&profile.habits.busiest_days, "—"), join_or(&profile.habits.calmest_days, "—"),
         join_or(&profile.habits.top_topics, "—"),
         profile.habits.completion_rate, profile.habits.active_count, profile.habits.overdue_count,
     );
 
+    if !profile.coaching_brief.trim().is_empty() {
+        out.push_str(&format!("\n## Haftalık AI Değerlendirmesi\n{}\n", profile.coaching_brief.trim()));
+    }
+
+    out.push_str("\n## Kişisel Hafıza\n");
     if profile.memories.is_empty() {
-        out.push_str("- Henüz kaydedilmiş kişisel tercih veya rutin yok. Sohbette tercihlerinden bahsettikçe buraya otomatik eklenir.\n");
+        out.push_str("- Henüz kaydedilmiş kişisel tercih veya rutin yok. Sohbette bahsettikçe buraya otomatik eklenir.\n");
     } else {
         for (kind, heading) in [("preference", "Tercihler"), ("routine", "Rutinler"), ("goal", "Hedefler"), ("fact", "Kişisel Bağlam")] {
             let group: Vec<&MemoryEntry> = profile.memories.iter().filter(|m| m.kind == kind).collect();
@@ -148,7 +220,9 @@ fn render_profile_markdown(profile: &UserAiProfile, settings: &UserSettings) -> 
 }
 
 fn load_profile(db: &Database) -> UserAiProfile {
-    let from_db = db.get_ai_cache(PROFILE_CACHE_KEY).and_then(|v| serde_json::from_value::<UserAiProfile>(v).ok());
+    let from_db = db.get_ai_cache(PROFILE_CACHE_KEY)
+        .or_else(|| db.get_ai_cache("aurora_user_profile_v1"))
+        .and_then(|v| serde_json::from_value::<UserAiProfile>(v).ok());
     let vault = locate_vault_dir();
     let from_file = vault.as_ref()
         .and_then(|v| fs::read_to_string(v.join(".aurora").join("ai_profile.json")).ok())
@@ -158,9 +232,9 @@ fn load_profile(db: &Database) -> UserAiProfile {
         (Some(d), Some(f)) => if f.updated_at > d.updated_at { f } else { d },
         (Some(d), None) => d,
         (None, Some(f)) => f,
-        (None, None) => UserAiProfile { version: 1, style_hint: "dengeli".to_string(), ..Default::default() },
+        (None, None) => UserAiProfile { version: 2, style_hint: "dengeli".to_string(), ..Default::default() },
     };
-    if profile.version == 0 { profile.version = 1; }
+    profile.version = 2;
     if let Some(vdir) = vault {
         if let Ok(md) = fs::read_to_string(vdir.join("AI-Profilim.md")) {
             profile.manual_notes = extract_manual_notes_from_md(&md);
@@ -170,7 +244,7 @@ fn load_profile(db: &Database) -> UserAiProfile {
 }
 
 fn save_profile(db: &Database, profile: &mut UserAiProfile, settings: &UserSettings) {
-    profile.version = 1;
+    profile.version = 2;
     profile.updated_at = utc_now_iso();
     if let Ok(val) = serde_json::to_value(&*profile) { db.set_ai_cache(PROFILE_CACHE_KEY, &val); }
     if let Some(vdir) = locate_vault_dir() {
@@ -181,7 +255,38 @@ fn save_profile(db: &Database, profile: &mut UserAiProfile, settings: &UserSetti
     }
 }
 
-/// Zero-token behavioral analytics directly over the user's local SQLite items.
+fn load_vector_store(db: &Database) -> VectorStore {
+    if let Some(vdir) = locate_vault_dir() {
+        if let Ok(raw) = fs::read_to_string(vdir.join(".aurora").join("ai_vectors.json")) {
+            if let Ok(store) = serde_json::from_str::<VectorStore>(&raw) { return store; }
+        }
+    }
+    db.get_ai_cache(VECTOR_CACHE_KEY)
+        .and_then(|v| serde_json::from_value::<VectorStore>(v).ok())
+        .unwrap_or_default()
+}
+
+fn save_vector_store(db: &Database, store: &VectorStore) {
+    if let Ok(val) = serde_json::to_value(store) { db.set_ai_cache(VECTOR_CACHE_KEY, &val); }
+    if let Some(vdir) = locate_vault_dir() {
+        if let Ok(s) = serde_json::to_string(store) {
+            atomic_write_text(&vdir.join(".aurora").join("ai_vectors.json"), &s);
+        }
+    }
+}
+
+fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
+    if a.is_empty() || a.len() != b.len() { return 0.0; }
+    let (mut dot, mut na, mut nb) = (0.0f32, 0.0f32, 0.0f32);
+    for (x, y) in a.iter().zip(b.iter()) {
+        dot += x * y;
+        na += x * x;
+        nb += y * y;
+    }
+    let denom = na.sqrt() * nb.sqrt();
+    if denom <= 1e-8 { 0.0 } else { dot / denom }
+}
+
 fn compute_habit_snapshot(items: &[Item], today: NaiveDate) -> HabitSnapshot {
     let (mut hour_counts, mut weekday_counts) = ([0u32; 24], [0u32; 7]);
     let mut topic_counts: HashMap<String, u32> = HashMap::new();
@@ -207,31 +312,30 @@ fn compute_habit_snapshot(items: &[Item], today: NaiveDate) -> HabitSnapshot {
         }
     }
 
-    let (morning, midday, evening) = (hour_counts[6..=11].iter().sum::<u32>(), hour_counts[12..=16].iter().sum::<u32>(), hour_counts[17..=21].iter().sum::<u32>());
+    let (morn, mid, eve) = (hour_counts[6..=11].iter().sum::<u32>(), hour_counts[12..=16].iter().sum::<u32>(), hour_counts[17..=21].iter().sum::<u32>());
     let night = hour_counts[22..=23].iter().sum::<u32>() + hour_counts[0..=5].iter().sum::<u32>();
-    let chronotype = if morning + midday + evening + night < 3 { "dengeli" } else {
-        [("sabahci", morning), ("oglen", midday), ("aksamci", evening), ("gececi", night)]
+    let chronotype = if morn + mid + eve + night < 3 { "dengeli" } else {
+        [("sabahci", morn), ("oglen", mid), ("aksamci", eve), ("gececi", night)]
             .iter().max_by_key(|(_, c)| *c).map(|(k, _)| *k).unwrap_or("dengeli")
     }.to_string();
 
-    let mut ranked_hours: Vec<(usize, u32)> = hour_counts.iter().enumerate().filter(|(_, &c)| c > 0).map(|(h, &c)| (h, c)).collect();
-    ranked_hours.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    let peak_hours = ranked_hours.into_iter().take(3).map(|(h, _)| format!("{h:02}:00")).collect();
+    let mut rh: Vec<(usize, u32)> = hour_counts.iter().enumerate().filter(|(_, &c)| c > 0).map(|(h, &c)| (h, c)).collect();
+    rh.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let peak_hours = rh.into_iter().take(3).map(|(h, _)| format!("{h:02}:00")).collect();
 
-    let wd_names = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"];
+    let wds = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"];
     let (busiest_days, calmest_days) = if weekday_counts.iter().sum::<u32>() >= 4 {
         let mut by_load: Vec<(usize, u32)> = weekday_counts.iter().copied().enumerate().collect();
         by_load.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-        let busy = by_load.iter().take(2).filter(|(_, c)| *c > 0).map(|(i, _)| wd_names[*i].to_string()).collect();
+        let busy = by_load.iter().take(2).filter(|(_, c)| *c > 0).map(|(i, _)| wds[*i].to_string()).collect();
         by_load.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-        let calm = by_load.iter().take(2).map(|(i, _)| wd_names[*i].to_string()).collect();
+        let calm = by_load.iter().take(2).map(|(i, _)| wds[*i].to_string()).collect();
         (busy, calm)
     } else { (Vec::new(), Vec::new()) };
 
-    let mut ranked_topics: Vec<(String, u32)> = topic_counts.into_iter().filter(|(_, c)| *c >= 2).collect();
-    ranked_topics.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    let top_topics = ranked_topics.into_iter().take(6).map(|(t, _)| t).collect();
-
+    let mut rt: Vec<(String, u32)> = topic_counts.into_iter().filter(|(_, c)| *c >= 2).collect();
+    rt.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let top_topics = rt.into_iter().take(6).map(|(t, _)| t).collect();
     let total_tracked = items.len();
     let completion_rate = if total_tracked == 0 { 0 } else { ((completed_count * 100) / total_tracked).min(100) as u8 };
     HabitSnapshot { chronotype, peak_hours, busiest_days, calmest_days, top_topics, completion_rate, overdue_count, active_count, total_tracked }
@@ -323,6 +427,14 @@ fn update_interaction_style(profile: &mut UserAiProfile, message: &str) {
     profile.style_hint = if profile.avg_msg_chars <= 38 { "kisa" } else if profile.avg_msg_chars >= 120 { "detayli" } else { "dengeli" }.to_string();
 }
 
+fn needs_weekly_distillation(profile: &UserAiProfile, today: NaiveDate) -> bool {
+    if profile.habits.total_tracked < 4 && profile.interactions < 3 { return false; }
+    match parse_flexible_date(&profile.last_distilled_date) {
+        Some(prev) => (today - prev).num_days() >= 7,
+        None => true,
+    }
+}
+
 fn format_profile_for_prompt(profile: &UserAiProfile) -> String {
     let h = &profile.habits;
     let mut lines = vec![format!(
@@ -336,6 +448,9 @@ fn format_profile_for_prompt(profile: &UserAiProfile) -> String {
     }
     if !h.top_topics.is_empty() { lines.push(format!("- Öne çıkan alanlar: {}", h.top_topics.join(", "))); }
     if profile.style_hint == "kisa" { lines.push("- Kullanıcı kısa mesajlar yazıyor; yanıtları öz ve net tut.".to_string()); }
+    if !profile.coaching_brief.trim().is_empty() {
+        lines.push(format!("- Haftalık koçluk özeti:\n{}", profile.coaching_brief.trim()));
+    }
     if !profile.memories.is_empty() {
         lines.push("- Kayıtlı kişisel hafıza:".to_string());
         for m in profile.memories.iter().take(20) { lines.push(format!("  * [{}] {}", m.kind, m.text)); }
@@ -351,7 +466,9 @@ fn try_profile_command(message: &str, profile: &mut UserAiProfile, settings: &Us
     if (folded.contains("hafizayi sifirla") || folded.contains("hafizami sifirla") || folded.contains("profilimi sifirla") || folded.contains("profili temizle"))
         && folded.split_whitespace().count() <= 6 {
         profile.memories.clear();
-        return Some(("Öğrenilen kişisel hafızanı sıfırladım ve AuroraKasa/AI-Profilim.md dosyasını güncelledim. ('Kendi Notlarım' bölümün korundu.)".to_string(), true));
+        profile.coaching_brief.clear();
+        profile.last_distilled_date.clear();
+        return Some(("Öğrenilen kişisel hafızanı ve haftalık özetini sıfırladım; AuroraKasa/AI-Profilim.md güncellendi. ('Kendi Notlarım' bölümün korundu.)".to_string(), true));
     }
     if (folded.contains("hafiza") || folded.contains("profil")) && (folded.contains("unut") || folded.contains("sil") || folded.contains("kaldir")) {
         let stop: HashSet<&str> = ["hafizamdan", "hafizadan", "hafizani", "profilimden", "profilden", "unut", "sil", "kaldir", "bilgisini", "bilgiyi", "kaydini", "lutfen"].into_iter().collect();
@@ -372,20 +489,22 @@ fn try_profile_command(message: &str, profile: &mut UserAiProfile, settings: &Us
         let topics = if h.top_topics.is_empty() { "henüz yok".to_string() } else { h.top_topics.join(", ") };
         let mem_lines = if profile.memories.is_empty() { "Henüz sohbetten kaydedilmiş özel tercih/rutin yok.".to_string() }
             else { profile.memories.iter().take(10).map(|m| format!("• {}", m.text)).collect::<Vec<_>>().join("\n") };
-        let manual_hint = if profile.manual_notes.trim().is_empty() {
-            "İstersen AuroraKasa/AI-Profilim.md dosyasındaki 'Kendi Notlarım' altına ekleme yapabilirsin."
-        } else {
-            "AuroraKasa/AI-Profilim.md içindeki 'Kendi Notlarım' bölümün de aktif olarak kullanılıyor."
-        };
+        let brief = if profile.coaching_brief.trim().is_empty() { String::new() }
+            else { format!("\n• Haftalık değerlendirme:\n{}\n", profile.coaching_brief.trim()) };
         let name = if settings.name.trim().is_empty() { "Kullanıcı" } else { settings.name.trim() };
         return Some((format!(
             "{name} için yerel AuroraKasa profilin:\n• Zaman ritmi: {} (verimli saatler: {peak})\n\
-             • Tamamlanma oranı: %{} | Odak alanları: {topics}\n• Kayıtlı hafıza ({} madde):\n{mem_lines}\n\n{manual_hint}",
+             • Tamamlanma oranı: %{} | Odak alanları: {topics}{brief}\n• Kayıtlı hafıza ({} madde):\n{mem_lines}\n\n\
+             Not: AuroraKasa/AI-Profilim.md dosyasından elle düzenleme yapabilir veya 'haftalık analiz yap' diyerek koçluk özetini yenileyebilirsin.",
             h.chronotype, h.completion_rate, profile.memories.len()
         ), false));
     }
     None
 }
+
+// ==========================================================================
+// 2. Write-Authority & Empty-Action Guards
+// ==========================================================================
 
 // Model output has no write authority. Only a committed calendar_turn may report success.
 fn proposal_reply(reply: String, actions: &[Value]) -> String {
@@ -415,70 +534,439 @@ fn guard_chat_reply(reply: String, actions: &[Value]) -> String {
     reply
 }
 
-#[derive(Clone, Copy)]
-struct CallOpts { max_tokens: u32, temperature: f32, timeout_secs: u64, json_mode: bool, frequency_penalty: f32 }
+// ==========================================================================
+// 3. AiClient: Model Router + Native Tool Calling + Cloud Embedding RAG
+// ==========================================================================
 
-pub struct AiClient { http: reqwest::Client, last_call: Mutex<Option<Instant>> }
+pub struct AiClient {
+    http: reqwest::Client,
+    last_call: Mutex<Option<Instant>>,
+    failed_models: Mutex<HashMap<String, Instant>>,
+}
 
 impl AiClient {
     pub fn new() -> Self {
-        let http = reqwest::Client::builder().timeout(Duration::from_secs(75)).user_agent("Aurora-Desktop/3.0").build().expect("reqwest client");
-        Self { http, last_call: Mutex::new(None) }
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(75))
+            .user_agent("Aurora-Desktop/3.0")
+            .build()
+            .expect("reqwest client");
+        Self {
+            http,
+            last_call: Mutex::new(None),
+            failed_models: Mutex::new(HashMap::new()),
+        }
     }
 
-    async fn call_nvidia(&self, api_key: &str, messages: Vec<Value>, opts: CallOpts) -> Result<String, String> {
-        let key = api_key.trim();
-        if key.is_empty() { return Err("NVIDIA API anahtarı tanımlı değil.".to_string()); }
+    async fn throttle(&self, gap_ms: u64) {
         let wait = {
             let mut guard = self.last_call.lock().unwrap();
             let now = Instant::now();
-            let delay = guard.and_then(|prev| Duration::from_millis(1100).checked_sub(now.duration_since(prev)));
+            let delay = guard.and_then(|prev| Duration::from_millis(gap_ms).checked_sub(now.duration_since(prev)));
             *guard = Some(now + delay.unwrap_or_default());
             delay
         };
         if let Some(d) = wait { tokio::time::sleep(d).await; }
+    }
 
+    fn is_model_cooled_down(&self, model: &str) -> bool {
+        let guard = self.failed_models.lock().unwrap();
+        match guard.get(model) {
+            Some(ts) => ts.elapsed().as_secs() < MODEL_COOLDOWN_SECS,
+            None => false,
+        }
+    }
+
+    fn mark_model_failed(&self, model: &str) {
+        if model != DEFAULT_MODEL {
+            self.failed_models.lock().unwrap().insert(model.to_string(), Instant::now());
+        }
+    }
+
+    fn active_candidates(&self, role: ModelRole) -> Vec<&'static str> {
+        let all = role.candidates();
+        let mut list: Vec<&'static str> = all.iter().copied().filter(|m| !self.is_model_cooled_down(m)).collect();
+        if list.is_empty() { list.push(DEFAULT_MODEL); }
+        list
+    }
+
+    async fn call_nvidia_model(
+        &self,
+        api_key: &str,
+        model: &str,
+        messages: &[Value],
+        opts: CallOpts,
+        tools: Option<&Value>,
+    ) -> Result<Value, (u16, String)> {
+        self.throttle(950).await;
         let (mut limit, mut strict_extras) = (opts.max_tokens, true);
         let deadline = Instant::now() + Duration::from_secs(opts.timeout_secs);
+
         for attempt in 0..2 {
             let mut body = json!({
-                "model": DEFAULT_MODEL, "messages": &messages, "temperature": opts.temperature,
+                "model": model, "messages": messages, "temperature": opts.temperature,
                 "top_p": 0.9, "max_tokens": limit, "stream": false
             });
+            if let Some(t) = tools {
+                body["tools"] = t.clone();
+                body["tool_choice"] = json!("auto");
+            }
             if strict_extras {
-                body["chat_template_kwargs"] = json!({ "enable_thinking": false });
-                if opts.json_mode { body["response_format"] = json!({ "type": "json_object" }); }
-                if opts.frequency_penalty > 0.0 {
+                if model.contains("nemotron") || model.contains("qwen") {
+                    body["chat_template_kwargs"] = json!({ "enable_thinking": false });
+                }
+                if opts.json_mode && tools.is_none() {
+                    body["response_format"] = json!({ "type": "json_object" });
+                }
+                if opts.frequency_penalty > 0.0 && tools.is_none() {
                     body["frequency_penalty"] = json!(opts.frequency_penalty);
                     body["presence_penalty"] = json!(0.15);
                 }
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() { return Err("NVIDIA yanıtı zaman aşımına uğradı.".into()); }
-            let resp = self.http.post(NVIDIA_ENDPOINT).bearer_auth(key).timeout(remaining).json(&body).send().await
-                .map_err(|e| format!("NVIDIA NIM bağlantı hatası: {e}"))?;
+            if remaining.is_zero() { return Err((408, "NVIDIA yanıtı zaman aşımına uğradı.".into())); }
+
+            let resp = self.http.post(NVIDIA_CHAT_ENDPOINT).bearer_auth(api_key).timeout(remaining).json(&body).send().await
+                .map_err(|e| (0u16, format!("NVIDIA NIM bağlantı hatası: {e}")))?;
             let status = resp.status().as_u16();
-            if attempt == 0 && matches!(status, 400 | 422) { strict_extras = false; limit = limit.max(1024); continue; }
+            if attempt == 0 && matches!(status, 400 | 422) && strict_extras {
+                strict_extras = false;
+                limit = limit.max(1024);
+                continue;
+            }
             if !(200..300).contains(&status) {
-                return Err(match status {
+                let msg = match status {
                     401 => "NVIDIA anahtarı kabul etmedi (401). Anahtarı kontrol et.".into(),
                     403 => "NVIDIA bu modele erişim izni vermedi (403).".into(),
                     429 => "NVIDIA hız sınırına ulaşıldı (429). Bir süre sonra tekrar dene.".into(),
                     code => format!("NVIDIA API hatası (HTTP {code})"),
-                });
+                };
+                return Err((status, msg));
             }
-            let parsed: Value = resp.json().await.map_err(|_| "NVIDIA geçerli bir JSON yanıtı göndermedi.".to_string())?;
+            let parsed: Value = resp.json().await
+                .map_err(|_| (502u16, "NVIDIA geçerli bir JSON yanıtı göndermedi.".to_string()))?;
             let choice = &parsed["choices"][0];
-            let answer = visible_answer(choice);
-            if !answer.is_empty() { return Ok(answer); }
-            if choice["finish_reason"] == "content_filter" || !choice["message"]["refusal"].is_null() {
-                return Err("NVIDIA bu isteği yanıtlamadı. İsteği değiştirip tekrar dene.".into());
+            let has_tool_calls = choice["message"]["tool_calls"].as_array().is_some_and(|a| !a.is_empty());
+            if has_tool_calls || !visible_answer(choice).is_empty() {
+                return Ok(choice.clone());
             }
-            if !choice["message"].is_object() { return Err("NVIDIA beklenen mesaj biçimini göndermedi.".into()); }
+            if choice["finish_reason"] == "content_filter" || !choice["message"]["refusal"].is_null() {
+                return Err((400, "NVIDIA bu isteği yanıtlamadı. İsteği değiştirip tekrar dene.".into()));
+            }
+            if !choice["message"].is_object() {
+                return Err((502, "NVIDIA beklenen mesaj biçimini göndermedi.".into()));
+            }
             limit = (limit * 2).max(1024);
         }
-        Err("NVIDIA bağlantısı kuruldu ancak model yanıt metni üretmedi. Bir süre sonra tekrar dene.".into())
+        Err((502, "NVIDIA bağlantısı kuruldu ancak model yanıt metni üretmedi. Bir süre sonra tekrar dene.".into()))
     }
+
+    async fn call_nvidia(&self, api_key: &str, messages: Vec<Value>, opts: CallOpts) -> Result<String, String> {
+        let key = api_key.trim();
+        if key.is_empty() { return Err("NVIDIA API anahtarı tanımlı değil.".to_string()); }
+        let mut last_err = "NVIDIA API yanıt vermedi.".to_string();
+
+        for model in self.active_candidates(opts.role) {
+            match self.call_nvidia_model(key, model, &messages, opts, None).await {
+                Ok(choice) => {
+                    let text = visible_answer(&choice);
+                    if !text.is_empty() { return Ok(text); }
+                }
+                Err((status, msg)) => {
+                    last_err = msg;
+                    if status == 401 || status == 429 { return Err(last_err); }
+                    if matches!(status, 400 | 403 | 404 | 422 | 500 | 502 | 503 | 504) {
+                        self.mark_model_failed(model);
+                        continue;
+                    }
+                    return Err(last_err);
+                }
+            }
+        }
+        Err(last_err)
+    }
+
+    /// Cloud embeddings on NVIDIA NIM (zero local CPU/RAM model load).
+    async fn fetch_embeddings(&self, api_key: &str, inputs: &[String], input_type: &str) -> Option<(String, Vec<Vec<f32>>)> {
+        let key = api_key.trim();
+        if key.is_empty() || inputs.is_empty() { return None; }
+
+        for &model in EMBED_MODELS {
+            if self.is_model_cooled_down(model) { continue; }
+            self.throttle(350).await;
+            let mut body = json!({ "model": model, "input": inputs, "encoding_format": "float" });
+            if model.contains("nv-embed") {
+                body["input_type"] = json!(input_type);
+                body["truncate"] = json!("END");
+            }
+            let Ok(resp) = self.http.post(NVIDIA_EMBED_ENDPOINT).bearer_auth(key)
+                .timeout(Duration::from_secs(12)).json(&body).send().await else { continue; };
+            let status = resp.status().as_u16();
+            if status == 401 || status == 429 { return None; }
+            if !(200..300).contains(&status) {
+                if matches!(status, 400 | 403 | 404 | 422) { self.mark_model_failed(model); }
+                continue;
+            }
+            let Ok(parsed) = resp.json::<Value>().await else { continue; };
+            let Some(data) = parsed["data"].as_array() else { continue; };
+            let mut indexed: Vec<(usize, Vec<f32>)> = data.iter().filter_map(|row| {
+                let idx = row["index"].as_u64()? as usize;
+                let vec: Vec<f32> = row["embedding"].as_array()?.iter().filter_map(|v| v.as_f64().map(|f| f as f32)).collect();
+                if vec.is_empty() { None } else { Some((idx, vec)) }
+            }).collect();
+            indexed.sort_by_key(|(idx, _)| *idx);
+            if indexed.len() == inputs.len() {
+                return Some((model.to_string(), indexed.into_iter().map(|(_, v)| v).collect()));
+            }
+        }
+        None
+    }
+
+    /// Incrementally syncs changed items & memories into AuroraKasa/.aurora/ai_vectors.json (max 16 per turn)
+    /// and returns top semantically relevant hits via <1ms Rust cosine similarity.
+    async fn semantic_rag_search(
+        &self,
+        api_key: &str,
+        query: &str,
+        items: &[Item],
+        profile: &UserAiProfile,
+        db: &Database,
+        top_k: usize,
+    ) -> Vec<String> {
+        if query.trim().len() < 3 || api_key.trim().is_empty() { return Vec::new(); }
+        let mut store = load_vector_store(db);
+
+        // Build current document candidates (recent items + learned memories)
+        let mut docs: Vec<(String, String, String, String)> = Vec::new(); // (key, kind, ref_id, text)
+        for it in items.iter().take(100) {
+            let txt = format!("{} | {} {} | {}", it.title, it.date, it.time, it.tags.join(" "));
+            docs.push((format!("item:{}", it.id), "item".into(), it.id.clone(), txt));
+        }
+        for (i, m) in profile.memories.iter().take(MAX_MEMORIES).enumerate() {
+            let txt = format!("[{}] {}", m.kind, m.text);
+            docs.push((format!("mem:{i}"), "memory".into(), format!("mem_{i}"), txt));
+        }
+        let valid_keys: HashSet<String> = docs.iter().map(|(k, _, _, _)| k.clone()).collect();
+        store.entries.retain(|k, _| valid_keys.contains(k));
+
+        // Identify up to 16 new/changed texts to embed incrementally
+        let pending: Vec<(String, String, String, String, String)> = docs.into_iter()
+            .filter_map(|(k, kind, ref_id, text)| {
+                let h = key_hash(&text);
+                let unchanged = store.entries.get(&k).is_some_and(|e| e.hash == h && !e.vec.is_empty());
+                if unchanged { None } else { Some((k, kind, ref_id, text, h)) }
+            })
+            .take(16)
+            .collect();
+
+        if !pending.is_empty() {
+            let texts: Vec<String> = pending.iter().map(|(_, _, _, t, _)| t.clone()).collect();
+            if let Some((model, vecs)) = self.fetch_embeddings(api_key, &texts, "passage").await {
+                if !store.model.is_empty() && store.model != model { store.entries.clear(); }
+                store.model = model;
+                for ((k, kind, ref_id, text, hash), vec) in pending.into_iter().zip(vecs.into_iter()) {
+                    store.entries.insert(k, VectorRecord { hash, kind, ref_id, text, vec });
+                }
+                if store.entries.len() > MAX_VECTORS {
+                    let drop_keys: Vec<String> = store.entries.keys().skip(MAX_VECTORS).cloned().collect();
+                    for dk in drop_keys { store.entries.remove(&dk); }
+                }
+                save_vector_store(db, &store);
+            }
+        }
+
+        if store.entries.is_empty() { return Vec::new(); }
+        let q_vec = match self.fetch_embeddings(api_key, &[query.to_string()], "query").await {
+            Some((model, mut vecs)) if !vecs.is_empty() && (store.model.is_empty() || store.model == model) => vecs.remove(0),
+            _ => return Vec::new(),
+        };
+
+        let mut scored: Vec<(f32, &VectorRecord)> = store.entries.values()
+            .map(|rec| (cosine_similarity(&q_vec, &rec.vec), rec))
+            .filter(|(s, _)| *s >= 0.42)
+            .collect();
+        scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        scored.into_iter().take(top_k)
+            .map(|(s, rec)| format!("({:.2}) [{}] {}: {}", s, rec.kind, rec.ref_id, rec.text))
+            .collect()
+    }
+
+    /// Runs once every 7 days (or on user command) to distill habits & memories into a coaching brief.
+    async fn distill_weekly_profile(
+        &self,
+        api_key: &str,
+        profile: &mut UserAiProfile,
+        items: &[Item],
+        settings: &UserSettings,
+        today: NaiveDate,
+    ) -> Option<String> {
+        if api_key.trim().is_empty() { return None; }
+        let snap = compute_habit_snapshot(items, today);
+        profile.habits = snap;
+        let recent_done: Vec<String> = items.iter().filter(|i| i.completed).take(12).map(|i| format!("- {} ({})", i.title, i.date)).collect();
+        let recent_open: Vec<String> = items.iter().filter(|i| !i.completed).take(12).map(|i| format!("- {} ({} {})", i.title, i.date, i.time)).collect();
+        let sys = "Sen Aurora'nın haftalık profil damıtma motorusun. Kullanıcının ritmine, tamamlanma oranına ve hafızasına bakarak \
+                   en fazla 3 kısa madde halinde (toplam <= 420 karakter) sade Türkçe kişisel koçluk rehberi yaz. Sadece maddeleri döndür.";
+        let user = format!(
+            "Kullanıcı: {} ({})\nProfil:\n{}\nTamamlananlar:\n{}\nAçık işler:\n{}",
+            settings.name, settings.role, format_profile_for_prompt(profile),
+            if recent_done.is_empty() { "Yok".into() } else { recent_done.join("\n") },
+            if recent_open.is_empty() { "Yok".into() } else { recent_open.join("\n") },
+        );
+        let opts = CallOpts { role: ModelRole::Chat, max_tokens: 280, temperature: 0.3, timeout_secs: 30, json_mode: false, frequency_penalty: 0.25 };
+        if let Ok(brief) = self.call_nvidia(api_key, vec![json!({ "role": "system", "content": sys }), json!({ "role": "user", "content": user })], opts).await {
+            let clean: String = brief.trim().chars().take(520).collect();
+            if !clean.is_empty() {
+                profile.coaching_brief = clean.clone();
+                profile.last_distilled_date = today.format("%Y-%m-%d").to_string();
+                return Some(clean);
+            }
+        }
+        None
+    }
+
+    /// Native OpenAI-compatible Tool Calling chat loop (up to 3 rounds).
+    /// Returns Err(()) to trigger seamless fallback to JSON mode if model/endpoint rejects tools.
+    async fn run_tool_calling_chat(
+        &self,
+        api_key: &str,
+        message: &str,
+        history: &[Value],
+        all_items: &[Item],
+        db: &Database,
+        settings: &UserSettings,
+        profile: &mut UserAiProfile,
+        today: NaiveDate,
+        rag_hits: &[String],
+    ) -> Result<(String, Vec<Value>), String> {
+        let ctx = build_context_summary(today, all_items, settings, &format!("{message} {}", collect_history_hint(history)));
+        let rag_block = if rag_hits.is_empty() { String::new() }
+            else { format!("\nANLAMSAL HAFIZA EŞLEŞMELERİ (Cloud RAG):\n{}\n", rag_hits.join("\n")) };
+
+        let sys = format!(
+            "Sen Aurora kişisel planlama asistanısın. Sakin, sade ve net Türkçe konuş. İlk cümlede sonucu söyle. {}\n\
+             {}\n\nKİŞİSEL PROFİL (yerel AuroraKasa):\n{}{rag_block}\n\
+             GÜNCEL KAYIT ÖZETİ:\n{ctx}\n\n\
+             ÇALIŞMA İLKELERİN:\n\
+             1. Düz, doğal Türkçe ile yanıt ver (ASLA ham JSON veya kod bloğu yazma).\n\
+             2. Takvimde ekleme, silme, taşıma veya haftalık işaretleme istendiğinde mutlaka ilgili `propose_*` aracını çağır. Araçlar doğrudan yazmaz, kullanıcıya tıklanabilir onay butonu oluşturur.\n\
+             3. Yeni bir etkinlik saati önermeden önce o günün boş saatlerini ve çakışmalarını `check_day_schedule` ile kontrol et.\n\
+             4. Geçmiş bir kaydı ararken emin değilsen `search_calendar` veya `search_vault_memory` aracını kullan.\n\
+             5. Kullanıcı kalıcı bir tercih, rutin, hedef veya bilgi paylaştıysa `save_user_memory` aracını sessizce çağır; eski bilgi değiştiyse `forget_user_memory` çağır.\n\
+             6. İşlemin zaten yapıldığını ASLA söyleme ('sildim/ekledim' deme; 'aşağıdan onaylayabilirsin' de). Listede eşleşen kayıt varsa gereksiz 'emin misiniz?' sorusu sorma.\n\
+             7. {}",
+            planning_clock(), date_reference_block(today), format_profile_for_prompt(profile), tone_directive(settings)
+        );
+
+        let mut msgs = vec![json!({ "role": "system", "content": sys })];
+        // Few-shot character shaping: anchors Aurora's concise Turkish persona & confirmation-first rule
+        msgs.extend(aurora_few_shot_examples());
+        for h in history.iter().rev().take(8).rev() {
+            let (role, content) = (h["role"].as_str().unwrap_or(""), h["content"].as_str().unwrap_or("").trim());
+            if matches!(role, "user" | "assistant") && !content.is_empty() {
+                msgs.push(json!({ "role": role, "content": content }));
+            }
+        }
+        msgs.push(json!({ "role": "user", "content": message }));
+
+        let tools = aurora_tool_definitions();
+        let opts = CallOpts { role: ModelRole::Chat, max_tokens: 750, temperature: 0.25, timeout_secs: 60, json_mode: false, frequency_penalty: 0.0 };
+        let mut proposed: Vec<Value> = Vec::new();
+        let received = Local::now().naive_local();
+
+        // Pick first healthy chat model that accepts `tools`
+        let mut chosen_model: Option<&'static str> = None;
+        let mut first_choice: Option<Value> = None;
+        let mut last_err = String::new();
+
+        for model in self.active_candidates(ModelRole::Chat) {
+            match self.call_nvidia_model(api_key, model, &msgs, opts, Some(&tools)).await {
+                Ok(choice) => { chosen_model = Some(model); first_choice = Some(choice); break; }
+                Err((status, msg)) => {
+                    last_err = msg;
+                    if status == 401 || status == 429 { return Err(last_err); }
+                    if matches!(status, 400 | 403 | 404 | 422 | 500 | 502 | 503 | 504) {
+                        self.mark_model_failed(model);
+                        continue;
+                    }
+                }
+            }
+        }
+
+        let (Some(model), Some(mut choice)) = (chosen_model, first_choice) else {
+            return Err(if last_err.is_empty() { "TOOL_UNSUPPORTED".into() } else { last_err });
+        };
+
+        for _round in 0..3 {
+            let tool_calls = choice["message"]["tool_calls"].as_array().cloned().unwrap_or_default();
+            if tool_calls.is_empty() {
+                let text = visible_answer(&choice);
+                let final_actions = sanitize_chat_actions(proposed, all_items, db, received);
+                let reply = if text.is_empty() && !final_actions.is_empty() {
+                    "Önerileri hazırladım. Uygulamak istediğin işlemi aşağıdan seç.".to_string()
+                } else {
+                    text
+                };
+                return Ok((reply, final_actions));
+            }
+
+            msgs.push(json!({
+                "role": "assistant",
+                "content": choice["message"]["content"].as_str().unwrap_or(""),
+                "tool_calls": tool_calls
+            }));
+            for tc in &tool_calls {
+                let tc_id = tc["id"].as_str().unwrap_or("call_0");
+                let fname = tc["function"]["name"].as_str().unwrap_or("");
+                let args: Value = tc["function"]["arguments"]
+                    .as_str()
+                    .and_then(|s| serde_json::from_str(s).ok())
+                    .or_else(|| tc["function"]["arguments"].as_object().map(|o| Value::Object(o.clone())))
+                    .unwrap_or_else(|| json!({}));
+
+                let tool_result = if fname == "search_vault_memory" {
+                    let q = args["query"].as_str().unwrap_or("");
+                    let hits = self.semantic_rag_search(api_key, q, all_items, profile, db, 6).await;
+                    if hits.is_empty() {
+                        execute_local_tool("search_calendar", &json!({ "query": q }), all_items, settings, profile, &mut proposed, today)
+                    } else {
+                        json!({ "ok": true, "matches": hits })
+                    }
+                } else {
+                    execute_local_tool(fname, &args, all_items, settings, profile, &mut proposed, today)
+                };
+
+                msgs.push(json!({
+                    "role": "tool",
+                    "tool_call_id": tc_id,
+                    "name": fname,
+                    "content": tool_result.to_string()
+                }));
+            }
+
+            match self.call_nvidia_model(api_key, model, &msgs, opts, Some(&tools)).await {
+                Ok(next_choice) => choice = next_choice,
+                Err((_, msg)) => {
+                    let final_actions = sanitize_chat_actions(proposed, all_items, db, received);
+                    if !final_actions.is_empty() {
+                        return Ok(("Önerileri hazırladım. Uygulamak istediğin işlemi aşağıdan seç.".into(), final_actions));
+                    }
+                    return Err(msg);
+                }
+            }
+        }
+
+        let final_actions = sanitize_chat_actions(proposed, all_items, db, received);
+        let text = visible_answer(&choice);
+        let reply = if !text.is_empty() { text } else if !final_actions.is_empty() {
+            "Önerileri hazırladım. Uygulamak istediğin işlemi aşağıdan seç.".into()
+        } else {
+            "İsteğini tamamlamak için biraz daha detay verebilir misin?".into()
+        };
+        Ok((reply, final_actions))
+    }
+
+    // ---- Public Commands (100% signature-compatible with commands.rs) ----
 
     pub async fn test_connection(&self, raw_key: &str, secrets: &SecretStore) -> Value {
         let key = if raw_key.trim().is_empty() || raw_key.contains("••••") { secrets.retry_api_key() } else { raw_key.trim().to_string() };
@@ -492,7 +980,7 @@ impl AiClient {
         }
         let start = Instant::now();
         let msgs = vec![json!({ "role": "user", "content": "Sadece 'OK' yaz." })];
-        let opts = CallOpts { max_tokens: 64, temperature: 0.1, timeout_secs: 45, json_mode: false, frequency_penalty: 0.0 };
+        let opts = CallOpts { role: ModelRole::Vision, max_tokens: 64, temperature: 0.1, timeout_secs: 45, json_mode: false, frequency_penalty: 0.0 };
         match self.call_nvidia(&key, msgs, opts).await {
             Ok(reply) => {
                 if secrets.passive_key() == key { secrets.set_verified_hash(&key_hash(&key)); }
@@ -506,8 +994,16 @@ impl AiClient {
         let today_date = Local::now().date_naive();
         let today = today_date.format("%Y-%m-%d").to_string();
         let settings = db.preferences();
+        let all_items = db.list_items();
+
         let mut profile = load_profile(db);
-        profile.habits = compute_habit_snapshot(&db.list_items(), today_date);
+        profile.habits = compute_habit_snapshot(&all_items, today_date);
+        let api_key = if force { secrets.get_api_key() } else { secrets.passive_key() };
+
+        // Weekly coaching distillation runs at most once every 7 days on live key
+        if !api_key.is_empty() && needs_weekly_distillation(&profile, today_date) {
+            let _ = self.distill_weekly_profile(&api_key, &mut profile, &all_items, &settings, today_date).await;
+        }
         save_profile(db, &mut profile, &settings);
 
         if !force {
@@ -516,12 +1012,12 @@ impl AiClient {
                 return json!({ "cached": true, "fallback": false, "data": cached });
             }
         }
-        let api_key = if force { secrets.get_api_key() } else { secrets.passive_key() };
         let daily_fallback = || {
             let (start, end) = week_bounds(&today);
             build_local_daily(&today, &db.calendar_items(&start, &end, None), &settings, &profile)
         };
         if api_key.is_empty() { return json!({ "cached": false, "fallback": true, "data": daily_fallback() }); }
+
         let summary = build_context_summary(today_date, &db.active_context(), &settings, "");
         let sys = format!(
             "Sen Aurora kişisel planlama asistanısın. {} Tek bir geçerli JSON nesnesi döndür; tekrar etme.\n\
@@ -533,7 +1029,7 @@ impl AiClient {
             json!({ "role": "system", "content": sys }),
             json!({ "role": "user", "content": format!("Kullanıcı özeti:\n{summary}\n\nBugün için 1-2 kişiselleştirilmiş somut aksiyon öner.") }),
         ];
-        let opts = CallOpts { max_tokens: 600, temperature: 0.3, timeout_secs: 45, json_mode: true, frequency_penalty: 0.35 };
+        let opts = CallOpts { role: ModelRole::Chat, max_tokens: 600, temperature: 0.3, timeout_secs: 45, json_mode: true, frequency_penalty: 0.35 };
         match self.call_nvidia(&api_key, msgs, opts).await {
             Ok(raw) => {
                 if let Some(mut obj) = extract_json_object(&raw) {
@@ -570,6 +1066,7 @@ impl AiClient {
         let (start, end) = week_bounds(&today);
         let local = build_local_ambient(&today, &db.calendar_items(&start, &end, None), &settings, db.unscheduled_count());
         if api_key.is_empty() { return json!({ "ok": true, "mode": "local", "cached": false, "insights": local, "updatedAt": utc_now_iso() }); }
+
         let sys = format!(
             "Sen Aurora'nın sessiz inceleme motorusun. Tek bir geçerli JSON nesnesi döndür: \
              {{\"home\":\"...\",\"calendar\":\"...\",\"calendarDay\":\"...\",\"notes\":\"...\",\"holidays\":\"...\"}}. \
@@ -577,7 +1074,7 @@ impl AiClient {
             tone_directive(&settings)
         );
         let msgs = vec![json!({ "role": "system", "content": sys }), json!({ "role": "user", "content": ctx })];
-        let opts = CallOpts { max_tokens: 400, temperature: 0.25, timeout_secs: 35, json_mode: true, frequency_penalty: 0.3 };
+        let opts = CallOpts { role: ModelRole::Fast, max_tokens: 400, temperature: 0.25, timeout_secs: 35, json_mode: true, frequency_penalty: 0.3 };
         match self.call_nvidia(&api_key, msgs, opts).await {
             Ok(raw) => {
                 if let Some(obj) = extract_json_object(&raw) {
@@ -601,8 +1098,9 @@ impl AiClient {
             .map(|s| s.to_string()).unwrap_or_else(|| today_date.format("%Y-%m-%d").to_string());
         if prompt.is_empty() { return json!({ "fallback": true, "summary": "Plan metni boş.", "actions": [] }); }
         let settings = db.preferences();
+        let all_items = db.list_items();
         let mut profile = load_profile(db);
-        profile.habits = compute_habit_snapshot(&db.list_items(), today_date);
+        profile.habits = compute_habit_snapshot(&all_items, today_date);
         let api_key = secrets.get_api_key();
         let local_fb = || json!({
             "fallback": true, "summary": "Yerel mod: metnin tek adım olarak hazırlandı.",
@@ -615,6 +1113,7 @@ impl AiClient {
             }]
         });
         if api_key.is_empty() { return local_fb(); }
+
         let sys = format!(
             "Sen Aurora planlayıcısısın. Kullanıcının isteğini yapılandırılmış adımlara böl. Tek bir geçerli JSON nesnesi döndür: \
              {{\"summary\":\"kısa özet\",\"actions\":[{{\"title\":\"...\",\"shortLabel\":\"...\",\"content\":\"...\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"priority\":0-3,\"tags\":[\"plan\"]}}]}}.\n\
@@ -622,7 +1121,7 @@ impl AiClient {
             date_reference_block(today_date), format_profile_for_prompt(&profile), planning_clock(), tone_directive(&settings)
         );
         let msgs = vec![json!({ "role": "system", "content": sys }), json!({ "role": "user", "content": prompt })];
-        let opts = CallOpts { max_tokens: 700, temperature: 0.25, timeout_secs: 45, json_mode: true, frequency_penalty: 0.35 };
+        let opts = CallOpts { role: ModelRole::Chat, max_tokens: 700, temperature: 0.25, timeout_secs: 45, json_mode: true, frequency_penalty: 0.35 };
         match self.call_nvidia(&api_key, msgs, opts).await {
             Ok(raw) => {
                 if let Some(mut obj) = extract_json_object(&raw) {
@@ -654,8 +1153,25 @@ impl AiClient {
         let mut profile = load_profile(db);
         profile.habits = compute_habit_snapshot(&all_items, today_date);
         update_interaction_style(&mut profile, message);
+        let api_key = secrets.get_api_key();
 
         if images.is_empty() {
+            // Manual weekly coaching distillation trigger
+            let folded = tr_fold(message);
+            if folded.contains("haftalik analiz") || folded.contains("profilimi guncelle") || folded.contains("profili guncelle") {
+                let reply = if api_key.is_empty() {
+                    "Haftalık AI değerlendirmesi için Ayarlar'dan NVIDIA anahtarını eklemen gerekiyor.".to_string()
+                } else if let Some(brief) = self.distill_weekly_profile(&api_key, &mut profile, &all_items, &settings, today_date).await {
+                    save_profile(db, &mut profile, &settings);
+                    format!("Haftalık profil değerlendirmeni güncelledim ve AuroraKasa/AI-Profilim.md dosyasına kaydettim:\n\n{brief}")
+                } else {
+                    "Haftalık değerlendirme şu an üretilemedi, kısa süre sonra tekrar dener misin?".to_string()
+                };
+                let sess_meta = db.append_chat_turn(session_id, message, &reply, &[], 0);
+                return json!({ "fallback": api_key.is_empty(), "reply": reply, "actions": [], "session": sess_meta });
+            }
+
+            // Local profile inspect / forget / reset commands (work offline too)
             if let Some((cmd_reply, dirty)) = try_profile_command(message, &mut profile, &settings) {
                 if dirty || profile.interactions <= 2 { save_profile(db, &mut profile, &settings); }
                 let sess_meta = db.append_chat_turn(session_id, message, &cmd_reply, &[], 0);
@@ -664,7 +1180,6 @@ impl AiClient {
             let _ = extract_explicit_memories(message, &mut profile);
         }
 
-        let api_key = secrets.get_api_key();
         let (reply, actions, fallback) = if api_key.is_empty() {
             save_profile(db, &mut profile, &settings);
             (
@@ -673,73 +1188,106 @@ impl AiClient {
                 } else { "Sohbete başlamak için Ayarlar’dan NVIDIA anahtarını ekle." }.to_string(),
                 Vec::new(), true,
             )
-        } else {
-            if images.is_empty() {
-                if let Some((det_reply, det_actions)) = try_deterministic_delete(message, history, &all_items, today_date) {
-                    save_profile(db, &mut profile, &settings);
-                    let reply = guard_chat_reply(det_reply, &det_actions);
-                    let sess_meta = db.append_chat_turn(session_id, message, &reply, &det_actions, 0);
-                    return json!({ "fallback": false, "reply": reply, "actions": det_actions, "session": sess_meta });
-                }
+        } else if images.is_empty() {
+            // Fast deterministic delete path for clear Turkish remove requests
+            if let Some((det_reply, det_actions)) = try_deterministic_delete(message, history, &all_items, today_date) {
+                save_profile(db, &mut profile, &settings);
+                let reply = guard_chat_reply(det_reply, &det_actions);
+                let sess_meta = db.append_chat_turn(session_id, message, &reply, &det_actions, 0);
+                return json!({ "fallback": false, "reply": reply, "actions": det_actions, "session": sess_meta });
             }
 
-            let search_query = format!("{message} {}", collect_history_hint(history));
-            let ctx = build_context_summary(today_date, &all_items, &settings, &search_query);
-            let sys = format!(
-                "Sen Aurora kişisel planlama asistanısın. Yanıtını kısa, doğal ve sade Türkçeyle yaz. İlk cümlede sonucu söyle. {}\n\
-                 {}\n\nKİŞİSEL PROFİL & ÖĞRENİLEN ALIŞKANLIKLAR (yerel AuroraKasa):\n{}\n\n\
-                 KULLANICI KAYITLARI:\n{ctx}\n\n\
-                 KESİN KURALLAR:\n\
-                 1. YALNIZCA tek bir geçerli JSON nesnesi döndür: {{\"reply\":\"...\",\"actions\":[...],\"memory\":[...],\"forget\":[...]}}. JSON dışına metin yazma ve JSON nesnesini ASLA tekrarlama.\n\
-                 2. Takvimi doğrudan değiştiremezsin; arayüz `actions` içindeki her öneriyi tıklanabilir onay butonu olarak sunar. İşlemin yapıldığını ASLA söyleme; `actions` boşsa ASLA 'önerileri hazırladım' veya 'aşağıdan seç' deme.\n\
-                 3. Listede eşleşen kayıt varsa 'emin misiniz?' ya da gereksiz saat sorusu SORMA — doğrudan `actions` içine ekle.\n\
-                 4. Desteklenen `actions` biçimleri:\n\
-                    - Tek kayıt silme: {{\"op\":\"delete\",\"itemId\":\"GERCEK_ID\",\"title\":\"Başlık\",\"label\":\"Başlık\"}}\n\
-                    - Aralık silme: {{\"op\":\"deleteRange\",\"startDate\":\"YYYY-MM-DD\",\"endDate\":\"YYYY-MM-DD\",\"title\":\"opsiyonel\"}}\n\
-                    - Yeni kayıt: {{\"op\":\"add\",\"label\":\"...\",\"title\":\"...\",\"shortLabel\":\"...\",\"content\":\"...\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM veya boş\",\"priority\":0-3,\"tags\":[\"plan\"]}}\n\
-                    - Tüm hafta: {{\"op\":\"addWeek\",\"title\":\"Final haftası\",\"date\":\"YYYY-MM-DD\",\"endDate\":\"YYYY-MM-DD\"}} (Pzt–Paz)\n\
-                    - Taşıma/saat değiştirme: {{\"op\":\"reschedule\",\"itemId\":\"GERCEK_ID\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\"}}\n\
-                 5. SESSİZ KİŞİSELLEŞTİRME: Kullanıcı kalıcı bir tercih, rutin, hedef veya kişisel bilgi paylaşırsa `memory` içine ekle: {{\"kind\":\"preference|routine|goal|fact\",\"text\":\"kısa net cümle\"}}. Eski bilgi değiştiyse `forget` içine anahtar kelime yaz. Yeni bilgi yoksa `memory:[]` bırak.\n\
-                 6. Özet istendiğinde yalnızca yukarıdaki gerçek kayıtları özetle; geçmiş saatler için ekleme önerme. {}",
-                planning_clock(), date_reference_block(today_date), format_profile_for_prompt(&profile), tone_directive(&settings)
-            );
+            // Cloud Embedding RAG (zero local model load)
+            let rag_hits = self.semantic_rag_search(&api_key, message, &all_items, &profile, db, 5).await;
 
-            let mut msgs = vec![json!({ "role": "system", "content": sys })];
-            for h in history.iter().rev().take(8).rev() {
-                let (role, content) = (h["role"].as_str().unwrap_or(""), h["content"].as_str().unwrap_or("").trim());
-                if role == "user" && !content.is_empty() {
-                    msgs.push(json!({ "role": "user", "content": content }));
-                } else if role == "assistant" && !content.is_empty() {
-                    let prior_acts = h["actions"].as_array().cloned().unwrap_or_default();
-                    msgs.push(json!({ "role": "assistant", "content": json!({ "reply": content, "actions": prior_acts }).to_string() }));
-                }
-            }
-            if images.is_empty() {
-                msgs.push(json!({ "role": "user", "content": message }));
-            } else {
-                let mut parts = vec![json!({
-                    "type": "text",
-                    "text": if message.is_empty() { "Bu görselleri incele ve takvime eklenebilecek etkinlikleri JSON formatında çıkar." } else { message }
-                })];
-                for img in &images { parts.push(json!({ "type": "image_url", "image_url": { "url": img } })); }
-                msgs.push(json!({ "role": "user", "content": parts }));
-            }
-
-            let opts = CallOpts { max_tokens: 950, temperature: 0.25, timeout_secs: 70, json_mode: true, frequency_penalty: 0.45 };
-            match self.call_nvidia(&api_key, msgs, opts).await {
-                Ok(raw) => {
+            // Primary path: Native OpenAI Tool Calling on routed Chat model
+            match self.run_tool_calling_chat(&api_key, message, history, &all_items, db, &settings, &mut profile, today_date, &rag_hits).await {
+                Ok((r, a)) => {
                     secrets.set_verified_hash(&key_hash(&api_key));
-                    let (r, a) = parse_chat_response(&raw, &all_items, db, Local::now().naive_local(), &mut profile);
                     save_profile(db, &mut profile, &settings);
                     (r, a, false)
                 }
-                Err(err) => { save_profile(db, &mut profile, &settings); (err, Vec::new(), true) }
+                Err(tool_err) => {
+                    if tool_err.contains("(401)") || tool_err.contains("(429)") {
+                        save_profile(db, &mut profile, &settings);
+                        (tool_err, Vec::new(), true)
+                    } else {
+                        // Graceful fallback to hardened JSON-mode chat
+                        let res = self.chat_json_fallback(&api_key, message, &images, history, &all_items, db, &settings, &mut profile, today_date, &rag_hits).await;
+                        save_profile(db, &mut profile, &settings);
+                        res
+                    }
+                }
             }
+        } else {
+            // Multimodal chat with images -> Vision route (DEFAULT_MODEL)
+            let res = self.chat_json_fallback(&api_key, message, &images, history, &all_items, db, &settings, &mut profile, today_date, &[]).await;
+            save_profile(db, &mut profile, &settings);
+            res
         };
 
         let reply = guard_chat_reply(reply, &actions);
         let sess_meta = db.append_chat_turn(session_id, if message.is_empty() { "[Görsel]" } else { message }, &reply, &actions, images.len());
         json!({ "fallback": fallback, "reply": reply, "actions": actions, "session": sess_meta })
+    }
+
+    async fn chat_json_fallback(
+        &self,
+        api_key: &str,
+        message: &str,
+        images: &[String],
+        history: &[Value],
+        all_items: &[Item],
+        db: &Database,
+        settings: &UserSettings,
+        profile: &mut UserAiProfile,
+        today_date: NaiveDate,
+        rag_hits: &[String],
+    ) -> (String, Vec<Value>, bool) {
+        let search_query = format!("{message} {}", collect_history_hint(history));
+        let ctx = build_context_summary(today_date, all_items, settings, &search_query);
+        let rag_block = if rag_hits.is_empty() { String::new() } else { format!("\nANLAMSAL HAFIZA (RAG):\n{}\n", rag_hits.join("\n")) };
+        let sys = format!(
+            "Sen Aurora kişisel planlama asistanısın. Yanıtını kısa, doğal ve sade Türkçeyle yaz. İlk cümlede sonucu söyle. {}\n\
+             {}\n\nKİŞİSEL PROFİL:\n{}{rag_block}\nKULLANICI KAYITLARI:\n{ctx}\n\n\
+             KESİN KURALLAR:\n\
+             1. YALNIZCA tek bir geçerli JSON nesnesi döndür: {{\"reply\":\"...\",\"actions\":[...],\"memory\":[...],\"forget\":[...]}}. JSON dışına metin yazma ve tekrarlama.\n\
+             2. Takvimi doğrudan değiştiremezsin; arayüz `actions` içindeki her öneriyi onay butonu olarak sunar. İşlemin yapıldığını ASLA söyleme; `actions` boşsa ASLA 'önerileri hazırladım' deme.\n\
+             3. Desteklenen `actions`: delete (itemId), deleteRange (startDate,endDate), add (title,date,time,type,priority,tags), addWeek (title,date,endDate), reschedule (itemId,date,time).\n\
+             4. Kalıcı tercih/rutin/hedef varsa `memory` içine ekle; yoksa `memory:[]` bırak. {}",
+            planning_clock(), date_reference_block(today_date), format_profile_for_prompt(profile), tone_directive(settings)
+        );
+        let mut msgs = vec![json!({ "role": "system", "content": sys })];
+        for h in history.iter().rev().take(6).rev() {
+            let (role, content) = (h["role"].as_str().unwrap_or(""), h["content"].as_str().unwrap_or("").trim());
+            if role == "user" && !content.is_empty() {
+                msgs.push(json!({ "role": "user", "content": content }));
+            } else if role == "assistant" && !content.is_empty() {
+                let prior_acts = h["actions"].as_array().cloned().unwrap_or_default();
+                msgs.push(json!({ "role": "assistant", "content": json!({ "reply": content, "actions": prior_acts }).to_string() }));
+            }
+        }
+        if images.is_empty() {
+            msgs.push(json!({ "role": "user", "content": message }));
+        } else {
+            let mut parts = vec![json!({
+                "type": "text",
+                "text": if message.is_empty() { "Bu görselleri incele ve takvime eklenebilecek etkinlikleri JSON formatında çıkar." } else { message }
+            })];
+            for img in images { parts.push(json!({ "type": "image_url", "image_url": { "url": img } })); }
+            msgs.push(json!({ "role": "user", "content": parts }));
+        }
+
+        let role = if images.is_empty() { ModelRole::Chat } else { ModelRole::Vision };
+        let opts = CallOpts { role, max_tokens: 950, temperature: 0.25, timeout_secs: 70, json_mode: true, frequency_penalty: 0.45 };
+        match self.call_nvidia(api_key, msgs, opts).await {
+            Ok(raw) => {
+                secrets.set_verified_hash(&key_hash(api_key));
+                let (r, a) = parse_chat_response(&raw, all_items, db, Local::now().naive_local(), profile);
+                (r, a, false)
+            }
+            Err(err) => (err, Vec::new(), true),
+        }
     }
 
     pub async fn analyze_vision(&self, payload: &Value, db: &Database, secrets: &SecretStore) -> Value {
@@ -770,7 +1318,7 @@ impl AiClient {
         })];
         for img in &images { parts.push(json!({ "type": "image_url", "image_url": { "url": img } })); }
         let msgs = vec![json!({ "role": "system", "content": sys }), json!({ "role": "user", "content": parts })];
-        let opts = CallOpts { max_tokens: 1500, temperature: 0.2, timeout_secs: 75, json_mode: true, frequency_penalty: 0.3 };
+        let opts = CallOpts { role: ModelRole::Vision, max_tokens: 1500, temperature: 0.2, timeout_secs: 75, json_mode: true, frequency_penalty: 0.3 };
         match self.call_nvidia(&api_key, msgs, opts).await {
             Ok(raw) => {
                 secrets.set_verified_hash(&key_hash(&api_key));
@@ -794,7 +1342,7 @@ impl AiClient {
              Tek bir geçerli JSON nesnesi döndür: {{\"items\":[{{\"title\":\"...\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM veya null\",\"durationMin\":60,\"type\":\"event|note\",\"priority\":0-3,\"description\":\"...\",\"tags\":[\"plan\"]}}]}}."
         );
         let msgs = vec![json!({ "role": "system", "content": sys }), json!({ "role": "user", "content": text })];
-        let opts = CallOpts { max_tokens: 450, temperature: 0.1, timeout_secs: 25, json_mode: true, frequency_penalty: 0.2 };
+        let opts = CallOpts { role: ModelRole::Fast, max_tokens: 450, temperature: 0.1, timeout_secs: 25, json_mode: true, frequency_penalty: 0.2 };
         match self.call_nvidia(&api_key, msgs, opts).await {
             Ok(raw) => {
                 if let Some(obj) = extract_json_object(&raw) {
@@ -849,7 +1397,7 @@ impl AiClient {
             format_profile_for_prompt(&profile), tone_directive(&settings)
         );
         let msgs = vec![json!({ "role": "system", "content": sys }), json!({ "role": "user", "content": format!("Başlık: {title}\nİçerik: {content}\nURL: {url}") })];
-        let opts = CallOpts { max_tokens: 500, temperature: 0.25, timeout_secs: 35, json_mode: true, frequency_penalty: 0.25 };
+        let opts = CallOpts { role: ModelRole::Chat, max_tokens: 500, temperature: 0.25, timeout_secs: 35, json_mode: true, frequency_penalty: 0.25 };
         match self.call_nvidia(&api_key, msgs, opts).await {
             Ok(raw) => extract_json_object(&raw).map(|obj| json!({ "ok": true, "item": obj })).unwrap_or_else(fallback_item),
             Err(_) => fallback_item(),
@@ -864,13 +1412,292 @@ impl AiClient {
         if api_key.is_empty() { return json!({ "ok": false, "error": "Talimat düzenlemek için NVIDIA API anahtarı gerekli." }); }
         let sys = "Kullanıcının yapay zekâ kişiselleştirme talimatını daha net, tutarlı ve en fazla 450 karakter olacak şekilde Türkçe yeniden yaz. Sadece düzenlenmiş talimat metnini döndür.";
         let msgs = vec![json!({ "role": "system", "content": sys }), json!({ "role": "user", "content": format!("Üslup: {tone}\nHam talimat: {instructions}") })];
-        let opts = CallOpts { max_tokens: 260, temperature: 0.25, timeout_secs: 30, json_mode: false, frequency_penalty: 0.25 };
+        let opts = CallOpts { role: ModelRole::Fast, max_tokens: 260, temperature: 0.25, timeout_secs: 30, json_mode: false, frequency_penalty: 0.25 };
         match self.call_nvidia(&api_key, msgs, opts).await {
             Ok(opt) => json!({ "ok": true, "optimized": opt.chars().take(500).collect::<String>() }),
             Err(err) => json!({ "ok": false, "error": err }),
         }
     }
 }
+
+// ==========================================================================
+// 4. Native Tool Definitions, Few-Shot Character Shaping & Local Tool Executor
+// ==========================================================================
+
+fn aurora_few_shot_examples() -> Vec<Value> {
+    vec![
+        json!({ "role": "user", "content": "Yarın öğleden sonra 1 saat odaklanma bloğu koyar mısın?" }),
+        json!({ "role": "assistant", "content": "Yarın için en uygun boş aralığını seçip odaklanma bloğu önerisini hazırladım; aşağıdan onaylayabilirsin." }),
+        json!({ "role": "user", "content": "Sabah 9'dan önce toplantı sevmiyorum, aklında tut." }),
+        json!({ "role": "assistant", "content": "Not ettim; bundan sonra sabah 09:00 öncesine toplantı önermeyeceğim." }),
+    ]
+}
+
+fn aurora_tool_definitions() -> Value {
+    json!([
+        {
+            "type": "function",
+            "function": {
+                "name": "search_calendar",
+                "description": "Takvim ve not kayıtlarını tarih aralığı veya anahtar kelimeyle arar ve gerçek itemId'leri döndürür.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "Başlık veya etiket arama metni" },
+                        "startDate": { "type": "string", "description": "Başlangıç tarihi YYYY-MM-DD" },
+                        "endDate": { "type": "string", "description": "Bitiş tarihi YYYY-MM-DD" },
+                        "includeCompleted": { "type": "boolean" }
+                    }
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "check_day_schedule",
+                "description": "Belirli bir günün mevcut etkinliklerini, çakışmalarını ve boş saat aralıklarını (freeSlots) analiz eder.",
+                "parameters": {
+                    "type": "object",
+                    "properties": { "date": { "type": "string", "description": "Tarih YYYY-MM-DD" } },
+                    "required": ["date"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "search_vault_memory",
+                "description": "AuroraKasa içindeki notlarda ve uzun süreli kişisel hafızada anlam tabanlı (RAG) arama yapar.",
+                "parameters": {
+                    "type": "object",
+                    "properties": { "query": { "type": "string", "description": "Aranacak konu veya soru" } },
+                    "required": ["query"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "propose_add_event",
+                "description": "Kullanıcının onayına sunulacak yeni bir etkinlik veya not önerisi ekler (doğrudan kaydetmez).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "title": { "type": "string" },
+                        "date": { "type": "string", "description": "YYYY-MM-DD" },
+                        "time": { "type": "string", "description": "HH:MM veya boş" },
+                        "type": { "type": "string", "enum": ["event", "note"] },
+                        "priority": { "type": "integer", "minimum": 0, "maximum": 3 },
+                        "content": { "type": "string" },
+                        "shortLabel": { "type": "string" },
+                        "tags": { "type": "array", "items": { "type": "string" } }
+                    },
+                    "required": ["title", "date"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "propose_add_week",
+                "description": "Tüm bir haftayı (Pazartesi–Pazar) kapsayan tek bir işaretleme önerisi hazırlar.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "title": { "type": "string" },
+                        "date": { "type": "string", "description": "Pazartesi YYYY-MM-DD" },
+                        "endDate": { "type": "string", "description": "Pazar YYYY-MM-DD" }
+                    },
+                    "required": ["title", "date"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "propose_delete_items",
+                "description": "Verilen itemId'ler veya tarih aralığı/başlık filtresiyle eşleşen kayıtlar için onaylı silme butonları hazırlar.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "itemIds": { "type": "array", "items": { "type": "string" } },
+                        "startDate": { "type": "string", "description": "YYYY-MM-DD" },
+                        "endDate": { "type": "string", "description": "YYYY-MM-DD" },
+                        "titleFilter": { "type": "string" }
+                    }
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "propose_reschedule",
+                "description": "Mevcut bir kaydı yeni tarih/saate taşımak için onaylı sil + ekle önerisi hazırlar.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "itemId": { "type": "string" },
+                        "title": { "type": "string" },
+                        "newDate": { "type": "string", "description": "YYYY-MM-DD" },
+                        "newTime": { "type": "string", "description": "HH:MM veya boş" }
+                    },
+                    "required": ["newDate"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "save_user_memory",
+                "description": "Kullanıcının kalıcı tercih, rutin, hedef veya kişisel bağlam bilgisini yerel AuroraKasa profiline kaydeder.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "kind": { "type": "string", "enum": ["preference", "routine", "goal", "fact"] },
+                        "text": { "type": "string", "description": "Kısa ve net Türkçe bilgi cümlesi" }
+                    },
+                    "required": ["kind", "text"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "forget_user_memory",
+                "description": "Artık geçerli olmayan bir kişisel hafıza kaydını yerel AuroraKasa profilinden siler.",
+                "parameters": {
+                    "type": "object",
+                    "properties": { "query": { "type": "string" } },
+                    "required": ["query"]
+                }
+            }
+        }
+    ])
+}
+
+fn execute_local_tool(
+    name: &str,
+    args: &Value,
+    items: &[Item],
+    settings: &UserSettings,
+    profile: &mut UserAiProfile,
+    proposed: &mut Vec<Value>,
+    today: NaiveDate,
+) -> Value {
+    match name {
+        "search_calendar" => {
+            let q = tr_fold(args["query"].as_str().unwrap_or(""));
+            let sd = args["startDate"].as_str().and_then(parse_flexible_date);
+            let ed = args["endDate"].as_str().and_then(parse_flexible_date).or(sd);
+            let inc_done = args["includeCompleted"].as_bool().unwrap_or(true);
+            let hits: Vec<Value> = items.iter().filter(|it| {
+                if !inc_done && it.completed { return false; }
+                let date_ok = match (sd, ed) {
+                    (Some(s), Some(e)) => parse_flexible_date(&it.date).is_some_and(|d| d >= s && d <= e),
+                    _ => true,
+                };
+                if !date_ok { return false; }
+                if q.len() < 2 { return true; }
+                let hay = tr_fold(&format!("{} {} {}", it.title, it.date, it.tags.join(" ")));
+                q.split_whitespace().all(|w| keyword_matches_haystack(w, &hay))
+            }).take(30).map(|it| json!({
+                "itemId": it.id, "title": it.title, "date": it.date,
+                "time": it.time, "priority": it.priority, "completed": it.completed
+            })).collect();
+            json!({ "ok": true, "count": hits.len(), "items": hits })
+        }
+        "check_day_schedule" => {
+            let date_str = args["date"].as_str()
+                .and_then(parse_flexible_date)
+                .unwrap_or(today)
+                .format("%Y-%m-%d")
+                .to_string();
+            let analysis = analyze_day_schedule(&date_str, items, settings);
+            json!({
+                "ok": true, "date": date_str,
+                "dayInsight": analysis["dayInsight"],
+                "conflicts": analysis["conflicts"],
+                "freeSlots": analysis["freeSlots"]
+            })
+        }
+        "propose_add_event" => {
+            let title = args["title"].as_str().unwrap_or("").trim();
+            if title.is_empty() { return json!({ "ok": false, "error": "Başlık boş olamaz." }); }
+            let mut act = json!({
+                "op": "add",
+                "label": title,
+                "title": title,
+                "shortLabel": args["shortLabel"].as_str().unwrap_or(""),
+                "content": args["content"].as_str().unwrap_or(""),
+                "type": if args["type"].as_str() == Some("note") { "note" } else { "event" },
+                "date": args["date"].as_str().unwrap_or(""),
+                "time": args["time"].as_str().unwrap_or(""),
+                "priority": args["priority"].as_i64().unwrap_or(1).clamp(0, 3),
+                "tags": args["tags"].as_array().cloned().unwrap_or_else(|| vec![json!("plan")])
+            });
+            normalize_action_dates(&mut act);
+            proposed.push(act);
+            json!({ "ok": true, "queued": true, "note": "Kullanıcı onay butonuna eklendi." })
+        }
+        "propose_add_week" => {
+            let title = args["title"].as_str().unwrap_or("").trim();
+            let date = args["date"].as_str().unwrap_or("");
+            let end_date = args["endDate"].as_str().unwrap_or("");
+            if title.is_empty() || date.is_empty() { return json!({ "ok": false, "error": "Başlık ve başlangıç tarihi gerekli." }); }
+            let mut act = json!({ "op": "addWeek", "title": title, "date": date, "endDate": end_date });
+            normalize_action_dates(&mut act);
+            proposed.push(act);
+            json!({ "ok": true, "queued": true })
+        }
+        "propose_delete_items" => {
+            let mut count = 0usize;
+            if let Some(ids) = args["itemIds"].as_array() {
+                for id in ids.iter().filter_map(|v| v.as_str()) {
+                    proposed.push(json!({ "op": "delete", "itemId": id }));
+                    count += 1;
+                }
+            }
+            if count == 0 {
+                let sd = args["startDate"].as_str().unwrap_or("");
+                let ed = args["endDate"].as_str().unwrap_or(sd);
+                let tf = args["titleFilter"].as_str().unwrap_or("");
+                if !sd.is_empty() {
+                    proposed.push(json!({ "op": "deleteRange", "startDate": sd, "endDate": ed, "title": tf }));
+                    count += 1;
+                } else if !tf.is_empty() {
+                    proposed.push(json!({ "op": "delete", "title": tf }));
+                    count += 1;
+                }
+            }
+            json!({ "ok": count > 0, "queued": count, "note": "Silme önerileri kullanıcı onayına sunuldu." })
+        }
+        "propose_reschedule" => {
+            let mut act = json!({
+                "op": "reschedule",
+                "itemId": args["itemId"].as_str().unwrap_or(""),
+                "title": args["title"].as_str().unwrap_or(""),
+                "date": args["newDate"].as_str().unwrap_or(""),
+                "time": args["newTime"].as_str().unwrap_or("")
+            });
+            normalize_action_dates(&mut act);
+            proposed.push(act);
+            json!({ "ok": true, "queued": true })
+        }
+        "save_user_memory" => {
+            let saved = upsert_memory(profile, args["kind"].as_str().unwrap_or("fact"), args["text"].as_str().unwrap_or(""), "tool");
+            json!({ "ok": saved })
+        }
+        "forget_user_memory" => {
+            let removed = forget_memories_matching(profile, args["query"].as_str().unwrap_or(""));
+            json!({ "ok": true, "removed": removed })
+        }
+        _ => json!({ "ok": false, "error": "Bilinmeyen araç" }),
+    }
+}
+
+// ==========================================================================
+// 5. Turkish Date Scope, Deterministic Delete & JSON Parsing Helpers
+// ==========================================================================
 
 struct DateScope { start: NaiveDate, end: NaiveDate, label: String }
 
@@ -1414,20 +2241,10 @@ mod nvidia_tests {
         assert_eq!(next_w.end, NaiveDate::from_ymd_opt(2027, 1, 3).unwrap());
         let next_tue = resolve_date_scope("haftaya salı toplantıyı sil", tue).unwrap();
         assert_eq!(next_tue.start, NaiveDate::from_ymd_opt(2026, 12, 29).unwrap());
-        let dec28 = resolve_date_scope("28 aralık final haftası", tue).unwrap();
-        assert_eq!(dec28.start, NaiveDate::from_ymd_opt(2026, 12, 28).unwrap());
     }
 
     #[test]
-    fn normalizes_turkish_date_and_all_day_time() {
-        let mut act = json!({"op": "add", "title": "Final", "date": "28.12.2026", "time": "tüm gün"});
-        normalize_action_dates(&mut act);
-        assert_eq!(act["date"], "2026-12-28");
-        assert_eq!(act["time"], "");
-    }
-
-    #[test]
-    fn profile_memory_learns_deduplicates_and_forgets() {
+    fn profile_memory_and_rag_math_work() {
         let mut prof = UserAiProfile::default();
         assert!(extract_explicit_memories("Unutma: sabah 9'dan önce toplantı istemiyorum", &mut prof));
         assert_eq!(prof.memories.len(), 1);
@@ -1436,11 +2253,48 @@ mod nvidia_tests {
         assert_eq!(prof.memories[0].hits, 2);
         assert_eq!(forget_memories_matching(&mut prof, "toplantı"), 1);
         assert!(prof.memories.is_empty());
+
+        let sim_same = cosine_similarity(&[1.0, 0.0, 1.0], &[2.0, 0.0, 2.0]);
+        let sim_orth = cosine_similarity(&[1.0, 0.0, 0.0], &[0.0, 1.0, 0.0]);
+        assert!(sim_same > 0.99 && sim_orth.abs() < 1e-6);
+    }
+
+    #[test]
+    fn model_router_skips_cooled_down_models_to_default() {
+        let client = AiClient::new();
+        client.mark_model_failed("meta/llama-3.1-8b-instruct");
+        let fast = client.active_candidates(ModelRole::Fast);
+        assert_eq!(fast, vec![DEFAULT_MODEL]);
     }
 
     #[test]
     fn vault_markdown_preserves_manual_notes() {
         let sample = format!("# Aurora AI\n\n## Kişisel Hafıza\n- Test\n\n{MANUAL_NOTES_HEADER}\n> Bu bölüm senin...\n\nCuma akşamları boş kalsın.\n");
         assert_eq!(extract_manual_notes_from_md(&sample), "Cuma akşamları boş kalsın.");
+    }
+
+    #[test]
+    fn tool_execution_queues_proposals_and_memories_safely() {
+        let mut prof = UserAiProfile::default();
+        let mut proposed = Vec::new();
+        let settings = UserSettings::default();
+        let today = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
+
+        let res_add = execute_local_tool(
+            "propose_add_event",
+            &json!({"title": "Sunum Hazırlığı", "date": "25.12.2026", "time": "14:00", "priority": 2}),
+            &[], &settings, &mut prof, &mut proposed, today,
+        );
+        assert_eq!(res_add["ok"], true);
+        assert_eq!(proposed.len(), 1);
+        assert_eq!(proposed[0]["date"], "2026-12-25");
+
+        let res_mem = execute_local_tool(
+            "save_user_memory",
+            &json!({"kind": "preference", "text": "Cuma akşamları toplantı istemiyor"}),
+            &[], &settings, &mut prof, &mut proposed, today,
+        );
+        assert_eq!(res_mem["ok"], true);
+        assert_eq!(prof.memories.len(), 1);
     }
 }

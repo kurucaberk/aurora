@@ -22,7 +22,7 @@ use tauri_plugin_opener::OpenerExt;
 pub fn get_state(state: State<'_, AppState>) -> FullState {
     let today = Local::now().format("%Y-%m-%d").to_string();
     FullState {
-        user_settings: state.db.get_settings(&state.secrets, true),
+        user_settings: state.db.get_settings(&state.secrets),
         items: state.db.list_items(),
         habit_profile: state.db.get_habit_profile(),
         daily_ai_cache: state.db.get_ai_cache(&today),
@@ -205,7 +205,7 @@ pub async fn ai_get_ambient(force: bool, state: State<'_, AppState>) -> Result<V
 
 #[tauri::command]
 pub fn ai_get_status(state: State<'_, AppState>) -> Value {
-    let s = state.db.get_settings(&state.secrets, false);
+    let s = state.db.get_settings(&state.secrets);
     json!({
         "ok": true,
         "hasKey": s.has_api_key,

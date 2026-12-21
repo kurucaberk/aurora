@@ -167,3 +167,11 @@ pub fn capture_primary_screen_png_data_url() -> Result<String, String> {
 }
 
 pub fn ensure_notification_aumid() {}
+
+/// The webview does not exist yet. Standard Additions needs no access to Finder.
+pub fn show_vault_error() {
+    let _ = Command::new("/usr/bin/osascript")
+        .arg("-e")
+        .arg(r#"display alert "AuroraKasa açılamadı" message "Belgeler/AuroraKasa klasörünün erişilebilir olduğunu kontrol edin. Sistem Ayarları → Gizlilik ve Güvenlik → Dosyalar ve Klasörler bölümünde Aurora için Belgeler erişimini kontrol edip uygulamayı yeniden açın. Sorun sürerse kasayı silmeden destek alın." as warning"#)
+        .status();
+}

@@ -105,7 +105,7 @@ impl AiClient {
 
     pub async fn test_connection(&self, raw_key: &str, secrets: &SecretStore) -> Value {
         let key = if raw_key.trim().is_empty() || raw_key.contains("••••") {
-            secrets.get_api_key()
+            secrets.retry_api_key()
         } else {
             raw_key.trim().to_string()
         };
@@ -113,14 +113,16 @@ impl AiClient {
             return json!({
                 "ok": false,
                 "model": DEFAULT_MODEL,
-                "error": "API anahtarı boş. Ayarlar'dan NVIDIA NIM anahtarını gir."
+                "error": if cfg!(target_os = "macos") {
+                    "Anahtara erişilemedi. NVIDIA anahtarını gir veya Anahtar Zinciri erişimine izin verip tekrar dene."
+                } else { "API anahtarı boş. Ayarlar'dan NVIDIA NIM anahtarını gir." }
             });
         }
         let start = Instant::now();
         let msgs = vec![json!({ "role": "user", "content": "Sadece 'OK' yaz." })];
         match self.call_nvidia(&key, msgs, 256, 0.1, 45).await {
             Ok(reply) => {
-                if secrets.get_api_key() == key {
+                if secrets.passive_key() == key {
                     secrets.set_verified_hash(&key_hash(&key));
                 }
                 json!({
@@ -144,7 +146,7 @@ impl AiClient {
         }
 
         let settings = db.preferences();
-        let api_key = secrets.get_api_key();
+        let api_key = if force { secrets.get_api_key() } else { secrets.passive_key() };
         let daily_fallback = || {
             let (start, end) = crate::schedule::week_bounds(&today);
             build_local_daily(&today, &db.calendar_items(&start, &end, None), &settings)
@@ -212,7 +214,7 @@ impl AiClient {
             }
         }
 
-        let api_key = secrets.get_api_key();
+        let api_key = if force { secrets.get_api_key() } else { secrets.passive_key() };
         let (start, end) = crate::schedule::week_bounds(&today);
         let local = build_local_ambient(&today, &db.calendar_items(&start, &end, None), &settings, db.unscheduled_count());
         if api_key.is_empty() {
@@ -339,10 +341,10 @@ impl AiClient {
 
         let today = Local::now().format("%Y-%m-%d").to_string();
         let settings = db.preferences();
-        let api_key = secrets.get_api_key();
-
         let week = &payload["weekPlan"];
-        let (reply, actions, fallback) = if images.is_empty() && week_start(week).is_some() {
+        let local_week = images.is_empty() && week_start(week).is_some();
+        let api_key = if local_week { String::new() } else { secrets.get_api_key() };
+        let (reply, actions, fallback) = if local_week {
             let title = week["title"].as_str().unwrap_or_default();
             (
                 format!("{title} için pazartesiden pazara 7 günü hazırladım. Aşağıdan takvimine ekleyebilirsin."),
@@ -351,7 +353,11 @@ impl AiClient {
             )
         } else if api_key.is_empty() {
             (
-                "Sohbete başlamak için Ayarlar’dan NVIDIA anahtarını ekle.".to_string(),
+                if cfg!(target_os = "macos") {
+                    "Ayarlar’dan NVIDIA anahtarını ekle veya kayıtlı anahtar için “Bağlantıyı Test Et”e bas."
+                } else {
+                    "Sohbete başlamak için Ayarlar’dan NVIDIA anahtarını ekle."
+                }.to_string(),
                 Vec::new(),
                 true,
             )
@@ -525,7 +531,7 @@ impl AiClient {
             .map(|s| s.to_string())
             .unwrap_or_else(|| Local::now().format("%Y-%m-%d").to_string());
         let weekday = payload["weekday"].as_str().unwrap_or("");
-        let api_key = secrets.get_api_key();
+        let api_key = secrets.passive_key();
 
         if text.is_empty() || api_key.is_empty() {
             return json!({ "fallback": true, "parsed": Value::Null, "items": [] });

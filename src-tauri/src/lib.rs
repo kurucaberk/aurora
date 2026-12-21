@@ -207,9 +207,18 @@ fn spawn_background_services(
 
 pub fn run() {
     let paths = AppPaths::resolve();
-    let _ = paths.ensure_structure();
     let secrets = Arc::new(SecretStore::new(paths.clone()));
-    let db = Arc::new(Database::open(paths.clone(), &secrets).expect("SQLite başlatılamadı"));
+    // Database::open initializes the vault before opening SQLite. Do not retry in a
+    // different directory if macOS denies access to the user's existing documents.
+    let db = match Database::open(paths.clone(), &secrets) {
+        Ok(db) => Arc::new(db),
+        Err(error) => {
+            eprintln!("AuroraKasa açılamadı: {error}");
+            #[cfg(target_os = "macos")]
+            platform::show_vault_error();
+            return;
+        }
+    };
     let drawer = Arc::new(DrawerStore::new(paths.clone()));
     let ai = Arc::new(AiClient::new());
     let config = Arc::new(Mutex::new(paths.load_desktop_config()));

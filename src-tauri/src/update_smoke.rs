@@ -134,14 +134,16 @@ fn check_rejected_launch(root: &Path) {
     let app = root.join("Applications/Aurora.app");
     fs::write(app.join("original-marker"), b"original").unwrap();
     let script = MACOS_APPLY_SH
-        .replace("/usr/bin/open -n", "/usr/bin/false")
+        .replace("if ! /usr/bin/open -n", "echo open-attempted; if ! /usr/bin/false")
         .replace("then report_error; fi", "then echo launch-rejected; fi");
     let output = Command::new("/bin/sh").args(["-c", &script])
         .env("AURORA_APP", &app).env("AURORA_DMG",root.join("test.dmg"))
         .env("AURORA_PID","99999999").env("AURORA_VERSION","99.1.0")
         .env("AURORA_RELAUNCH","1").output().unwrap();
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stdout).contains("launch-rejected"));
+    let log = String::from_utf8_lossy(&output.stdout);
+    assert!(log.contains("open-attempted") && log.contains("launch-rejected"),
+        "expected failed launch after staging, got {output:?}");
     assert_eq!(fs::read(app.join("original-marker")).unwrap(), b"original");
 }
 

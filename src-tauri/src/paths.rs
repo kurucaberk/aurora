@@ -106,7 +106,7 @@ impl AppPaths {
 
     fn migrate_legacy_files(&self) {
         let legacy_db = self.data_dir.join("planner.db");
-        if legacy_db.exists() && !self.db_path.exists() {
+        if !self.db_path.exists() && legacy_db.exists() {
             for suffix in ["", "-wal", "-shm"] {
                 let src = self.data_dir.join(format!("planner.db{suffix}"));
                 let dst = self.meta_dir.join(format!("planner.db{suffix}"));
@@ -116,11 +116,11 @@ impl AppPaths {
             }
         }
         let legacy_cfg = self.data_dir.join("desktop_config.json");
-        if legacy_cfg.exists() && !self.desktop_config_file.exists() {
+        if !self.desktop_config_file.exists() && legacy_cfg.exists() {
             let _ = fs::copy(&legacy_cfg, &self.desktop_config_file);
         }
         let legacy_scratch = self.data_dir.join("scratchpad.txt");
-        if legacy_scratch.exists() && !self.scratchpad_file.exists() {
+        if !self.scratchpad_file.exists() && legacy_scratch.exists() {
             let _ = fs::copy(&legacy_scratch, &self.scratchpad_file);
         }
     }
@@ -145,9 +145,7 @@ fn resolve_data_dir() -> PathBuf {
     #[cfg(target_os = "macos")]
     {
         if let Ok(home) = std::env::var("HOME") {
-            let docs = PathBuf::from(home).join("Documents");
-            let _ = fs::create_dir_all(&docs);
-            return docs;
+            return PathBuf::from(home).join("Documents");
         }
     }
 
@@ -188,4 +186,16 @@ fn replace_file_and_keep_destination_on_failure() {
     assert!(atomic_write_text(path.parent().unwrap(), "hata").is_err());
     assert_eq!(fs::read_to_string(&path).unwrap(), "son");
     assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+}
+
+#[test]
+fn inaccessible_vault_does_not_replace_data_or_create_an_alternate_database() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = AppPaths::test_paths(root.path());
+    fs::write(&paths.vault_dir, "keep").unwrap();
+    fs::write(paths.data_dir.join("planner.db"), "legacy").unwrap();
+    assert!(paths.ensure_structure().is_err());
+    assert_eq!(fs::read_to_string(&paths.vault_dir).unwrap(), "keep");
+    assert_eq!(fs::read_to_string(paths.data_dir.join("planner.db")).unwrap(), "legacy");
+    assert!(!paths.db_path.exists());
 }

@@ -3,7 +3,7 @@ use crate::models::{
     ChatMessage, ChatSessionDetail, ChatSessionSummary, Item, UserSettings, DEFAULT_MODEL,
 };
 use crate::paths::AppPaths;
-use crate::secrets::{is_masked_key, mask_api_key, SecretStore};
+use crate::secrets::{is_masked_key, SecretStore};
 use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, TimeDelta};
 use regex::Regex;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -172,12 +172,12 @@ impl Database {
         s
     }
 
-    pub fn get_settings(&self, secrets: &SecretStore, mask_secret: bool) -> UserSettings {
+    pub fn get_settings(&self, secrets: &SecretStore) -> UserSettings {
         let mut s = self.preferences();
-        let api_key = secrets.get_api_key();
-        s.has_api_key = !api_key.is_empty();
-        s.ai_key_verified = secrets.is_key_verified(&api_key);
-        s.nvidia_api_key = if mask_secret { mask_api_key(&api_key) } else { api_key };
+        let (mask, verified) = secrets.masked_status();
+        s.has_api_key = !mask.is_empty();
+        s.ai_key_verified = verified;
+        s.nvidia_api_key = mask;
         s
     }
 
@@ -245,8 +245,12 @@ impl Database {
         let mut key_changed = false;
         if let Some(nk) = new_api_key {
             if !is_masked_key(&nk) {
-                let prev = secrets.get_api_key();
-                if nk != prev {
+                let changed = if nk.is_empty() {
+                    !secrets.masked_status().0.is_empty()
+                } else {
+                    nk != secrets.passive_key()
+                };
+                if changed {
                     secrets.set_api_key(&nk)?;
                     secrets.set_verified_hash("");
                     key_changed = !nk.is_empty();
@@ -275,7 +279,7 @@ impl Database {
             }
         }
 
-        Ok((self.get_settings(secrets, true), key_changed))
+        Ok((self.get_settings(secrets), key_changed))
     }
 
     fn query_items(&self, clause: &'static str, args: impl rusqlite::Params) -> Vec<Item> {
@@ -746,7 +750,7 @@ impl Database {
     }
 
     pub fn export_json_string(&self, secrets: &SecretStore) -> String {
-        let mut settings = self.get_settings(secrets, false);
+        let mut settings = self.get_settings(secrets);
         settings.nvidia_api_key.clear();
         let items = self.list_items();
         let payload = json!({

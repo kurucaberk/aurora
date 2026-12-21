@@ -727,7 +727,7 @@ const WeekPlan = {
     if (/^(?:lutfen )?(?:(?:hepsini|tumunu|bunlari|onlari|son eklediklerini|son ekledigini|son islemi|bunu|onu) )?(?:kaldir|sil|geri al)(?: lutfen)?$/.test(text)) {
       return {undoLast:true};
     }
-    if (/^(?:bugun|yarin)(?:ki)? (?:.+ )?rutinimi (?:uygun saate )?ekle$/.test(text)) {
+    if (/^(?:bugun(?:ku)?|yarin(?:ki)?) (?:.+ )?rutinimi (?:uygun saate )?ekle$/.test(text)) {
       return {calendarPlan:{op:"routine"}};
     }
     const week = this.suggest(message);
@@ -921,6 +921,7 @@ const AuroraAiHub = {
                   <button type="button" class="ai-hub-starter-chip" data-starter="Bugünkü ve bu haftaki planlarımı kısaca özetle, öncelik sırası öner.">Bugünkü planımı özetle</button>
                   <button type="button" class="ai-hub-starter-chip" data-starter="Yarın takvimimde boş bir saat bul ve çalışma süresi öner.">Boş saat bul</button>
                   <button type="button" class="ai-hub-starter-chip" data-starter="Bugün çakışan işlerimi bul. Her biri için boş bir saat öner ve değiştirmeden önce onayımı bekle.">Çakışmaları çöz</button>
+                  ${window.__AURORA_DEMO_ADAPTER__ ? "" : '<button type="button" class="ai-hub-starter-chip" data-starter="Yarınki rutinlerim neler?">Yarınki rutinlerim</button>'}
                   <button type="button" class="ai-hub-starter-chip" data-starter-img="1">${AURORA_ICONS.image}<span>Bilet tara</span></button>
                 </div>
               </div>
@@ -1377,6 +1378,8 @@ const AuroraAiHub = {
           btn.type = "button";
           if (!DateUtils.canSuggest(act)) return;
           const isDel = act.op === "delete";
+          const isMove = act.op === "reschedule";
+          if (isMove && (!act.itemId || !act.from || !act.date || !act.time)) return;
           if (isDel && !act.itemId || act.mode === "open" && !act.existingItemId) return;
           if (!isDel && act.mode !== "open" && !(act.title || act.label)) return;
           if (act.date && !/^\d{4}-\d\d-\d\d$/.test(act.date)) return;
@@ -1388,11 +1391,27 @@ const AuroraAiHub = {
             : isOpen
               ? `${AURORA_ICONS.external}<span>Takvimde Aç: ${escapeHtml(act.title)}</span>`
               : `${AURORA_ICONS.plus}<span>${escapeHtml(act.title)}${when ? " (" + escapeHtml(when) + ")" : ""}</span>`;
+          if (isMove) {
+            const original = [act.from.date && DateUtils.formatAiDates(act.from.date), act.from.time].filter(Boolean).join(" ");
+            btn.textContent = "Taşı · " + act.title + " · " + original + " → " + when;
+          }
           btn.addEventListener("click", async () => {
             if (btn.disabled) return;
             if (!DateUtils.canSuggest(act)) {
               btn.remove();
               Toast.show("Bu önerinin saati geçti.");
+              return;
+            }
+            if (isMove) {
+              btn.disabled = true;
+              const result = await DataStore.moveChatEvent(act);
+              if (result?.ok) {
+                btn.textContent = "Taşındı · " + when;
+                Toast.show("Etkinlik taşındı.");
+              } else {
+                btn.disabled = false;
+                Toast.show("Taşınamadı. Kaydı ve hedef saati kontrol et.");
+              }
               return;
             }
             if (isOpen) {
@@ -1422,6 +1441,7 @@ const AuroraAiHub = {
               date: act.date || (act.time ? DateUtils.toLocalDateStr() : ""),
               time: act.time || "",
               priority: Number(act.priority) || 0,
+              durationMin: Number(act.durationMin) || 60,
               tags: Array.isArray(act.tags) ? act.tags : [],
               shortLabel: act.shortLabel || "",
               source: "ai-hub",

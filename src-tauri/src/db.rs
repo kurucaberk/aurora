@@ -414,7 +414,51 @@ impl Database {
         Ok(())
     }
 
+    // AI move buttons can outlive their source item or the availability check.
+    // Compare the original schedule and recheck overlaps before changing only its time.
+    fn move_event(&self, id: &str, patch: &Value) -> Result<Item, String> {
+        let date = normalize_date(patch["date"].as_str().unwrap_or(""));
+        let time = normalize_time(patch["time"].as_str().unwrap_or(""));
+        let start = NaiveDateTime::parse_from_str(&format!("{date} {time}"), "%Y-%m-%d %H:%M")
+            .map_err(|_| "Tarih veya saat geçersiz.")?;
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let mut item = tx.query_row(
+            "SELECT id,type,title,content,date,time,tags,source,updated_at,priority,completed,short_label,COALESCE(duration_min,60)
+             FROM items WHERE id=?1", [id], row_to_item
+        ).map_err(|_| "Kayıt bulunamadı.")?;
+        let from = &patch["moveFrom"];
+        if item.completed || item.item_type != "event" || from["date"] != item.date
+            || from["time"] != item.time || from["updatedAt"] != item.updated_at {
+            return Err("Kayıt değişti. Yeni bir öneri iste.".into());
+        }
+        if start <= Local::now().naive_local() {
+            return Err("Bu saat geçti.".into());
+        }
+        let end = start + TimeDelta::minutes(i64::from(item.duration_min));
+        let occupied: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM items WHERE id <> ?1
+             AND date BETWEEN date(?2,'-1 day') AND date(?3)
+             AND ((COALESCE(time,'')='' AND type='event' AND COALESCE(completed,0)=0
+                   AND datetime(date) < datetime(?3) AND datetime(date,'+1 day') > datetime(?2))
+               OR (time <> '' AND datetime(date || ' ' || time) < datetime(?3)
+                   AND datetime(date || ' ' || time, '+' || COALESCE(duration_min,60) || ' minutes') > datetime(?2))))",
+            params![id,start.to_string(),end.to_string()], |r| r.get(0)
+        ).map_err(|e| e.to_string())?;
+        if occupied { return Err("Bu saatte başka bir kaydın var.".into()); }
+        item.date = date;
+        item.time = time;
+        item.updated_at = utc_now_iso();
+        tx.execute("UPDATE items SET date=?1,time=?2,updated_at=?3 WHERE id=?4",
+            params![item.date,item.time,item.updated_at,id]).map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM ai_cache WHERE cache_date IN (?1,'ambient_v4')",
+            [Local::now().date_naive().to_string()]).map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(item)
+    }
+
     pub fn update_item(&self, id: &str, partial: &Value) -> Result<Item, String> {
+        if partial.get("moveFrom").is_some() { return self.move_event(id, partial); }
         let Some(existing) = self.get_item(id) else {
             return Err("Kayıt bulunamadı".to_string());
         };
@@ -1350,6 +1394,27 @@ mod tests {
         assert!(db.create_week(&week).unwrap().is_empty());
         assert_eq!(db.list_items().len(),8);
         assert!(db.item_exists("first") && db.item_exists("exam"));
+    }
+
+    #[test]
+    fn approved_moves_keep_identity_and_recheck_time_and_source() {
+        let (_dir, db) = setup();
+        let event = db.upsert_item(&json!({"title":"Prova","date":"2099-04-01","time":"10:00",
+            "type":"event","durationMin":90,"content":"Taslak","tags":["proje"]}),Some("event")).unwrap();
+        db.upsert_item(&json!({"title":"Ders","date":"2099-04-02","time":"11:00","type":"event"}),Some("class")).unwrap();
+        let mut patch = json!({"moveFrom":{"date":event.date,"time":event.time,"updatedAt":event.updated_at},
+            "date":"2099-04-02","time":"10:00"});
+        assert!(db.update_item("event",&patch).is_err());
+        assert_eq!(db.get_item("event").unwrap().date, event.date);
+        patch["time"] = json!("12:00");
+        let moved = db.update_item("event",&patch).unwrap();
+        assert_eq!(moved.id,event.id);
+        assert_eq!(moved.content,event.content);
+        assert_eq!(moved.tags,event.tags);
+        assert_eq!(moved.duration_min,90);
+        assert_eq!(moved.date,"2099-04-02");
+        assert!(db.update_item("event",&patch).is_err());
+        assert_eq!(db.list_items().len(),2);
     }
 
     #[test]

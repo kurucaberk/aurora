@@ -382,6 +382,28 @@ class DataStoreClass {
     }
   }
 
+  async moveChatEvent(act) {
+    return this._enqueueWrite(async () => {
+      const source = this.getItemById(act.itemId);
+      if (!source || source.type !== "event" || source.completed || !act.from ||
+          source.date !== act.from.date || source.time !== act.from.time ||
+          !DateUtils.canSuggest(act)) return {stale:true};
+      const result = await AuroraApi.items.update(source.id, {
+        date:act.date, time:act.time, moveFrom:act.from,
+      });
+      if (result?.item?.id !== source.id || result.item.date !== act.date ||
+          result.item.time !== act.time || result.error || result.ok === false) return {stale:true};
+      // A later optimistic edit, if any, owns the visible object.
+      const index = this.state.items.indexOf(source);
+      if (index !== -1) {
+        this.state.items[index] = this._normalize(result.item);
+        this._save();
+        this._notify("items");
+      }
+      return {ok:true};
+    });
+  }
+
   // Button-approved model proposals use the same commit-before-display rule.
   async applyChatProposal(itemId, payload) {
     return this._enqueueWrite(async () => {

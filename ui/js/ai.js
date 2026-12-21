@@ -48,26 +48,8 @@ const AIEngine = {
   isPlanning: false,
   _lastHabitProfileSent: null,
 
-  _fixPastDates(actions) {
-    const today = DateUtils.toLocalDateStr();
-    if (!Array.isArray(actions)) return [];
-    return actions.map((act) => {
-      if (act && act.date && typeof act.date === "string" && act.date.length >= 10) {
-        const cleanDate = act.date.slice(0, 10);
-        if (cleanDate < today) {
-          const [y, m, d] = cleanDate.split("-");
-          const newY = parseInt(y, 10) + 1;
-          let day = d;
-          if (m === "02" && d === "29" && !DateUtils.parseLocalDate(`${newY}-02-29`)) {
-            day = "28";
-          }
-          let newDate = `${newY}-${m}-${day}`;
-          if (!DateUtils.parseLocalDate(newDate) || newDate < today) newDate = today;
-          return { ...act, date: newDate };
-        }
-      }
-      return act;
-    });
+  _currentActions(actions) {
+    return Array.isArray(actions) ? actions.filter(action => DateUtils.canSuggest(action)) : [];
   },
 
   /* --- 1. Sıfır-Token Alışkanlık Profilini Hesapla ve Senkronize Et --- */
@@ -278,7 +260,7 @@ const AIEngine = {
     const restoreFocus = document.activeElement?.id === "aiRefreshBtn";
     // Avoid animating container opacity/transform so .ai-daily-card backdrop-filter never flashes
     const data = res?.data || {};
-    const quickActions = this._fixPastDates(Array.isArray(data.quickActions) ? data.quickActions : []);
+    const quickActions = this._currentActions(Array.isArray(data.quickActions) ? data.quickActions : []);
     const matchedItems = quickActions.map((act) => this._findMatchingExistingItem(act));
     const errorReason = res.fallback && res.errorReason
       ? `<p class="ai-error-reason">${escapeAiHtml(res.errorReason)}</p>`
@@ -304,8 +286,8 @@ const AIEngine = {
         </div>
 
         <div class="ai-daily-body">
-          <strong class="ai-daily-headline">${escapeAiHtml(data.headline || "Günün Odak Noktası")}</strong>
-          <p class="ai-daily-suggestion">${escapeAiHtml(data.suggestion || "")}</p>
+          <strong class="ai-daily-headline">${escapeAiHtml(DateUtils.formatAiDates(data.headline || "Günün Odak Noktası"))}</strong>
+          <p class="ai-daily-suggestion">${escapeAiHtml(DateUtils.formatAiDates(data.suggestion))}</p>
         </div>
 
         ${quickActions.length ? `
@@ -317,7 +299,7 @@ const AIEngine = {
               return `
                 <button type="button" class="btn-soft ai-action-btn${existing ? " is-existing" : ""}" data-action-index="${i}" title="${tip}">
                   ${existing ? openSvg : plusSvg}
-                  <span>${escapeAiHtml(act.label)}</span>
+                  <span>${escapeAiHtml(DateUtils.formatAiDates(act.label))}</span>
                   ${priorityHtml}
                 </button>
               `;
@@ -352,6 +334,10 @@ const AIEngine = {
           return;
         }
 
+        if (!DateUtils.canSuggest(action)) {
+          btn.remove();
+          return Toast.show("Bu önerinin saati geçti.");
+        }
         const priority = [0, 1, 2, 3].includes(Number(action.priority)) ? Number(action.priority) : 0;
         const tags = normalizeAITags(action.tags, "event");
 
@@ -417,8 +403,8 @@ const AIEngine = {
       try {
         const result = await AuroraApi.ai.plan({ prompt: text, context });
 
-        const summary = result.summary || "Plan hazırlandı.";
-        const actions = this._fixPastDates(Array.isArray(result.actions) ? result.actions : []);
+        const summary = DateUtils.formatAiDates(result.summary || "Plan hazırlandı.");
+        const actions = this._currentActions(Array.isArray(result.actions) ? result.actions : []);
         const errorReason = result.fallback && result.errorReason
           ? `<p class="ai-plan-error-reason">${escapeAiHtml(result.errorReason)}</p>`
           : "";
@@ -444,7 +430,7 @@ const AIEngine = {
                         <span class="type-pill ${act.type === "event" ? "type-pill-event" : "type-pill-note"}">${act.type === "event" ? "Etkinlik" : "Not"}</span>
                         <strong>${escapeAiHtml(act.title)}</strong>
                         ${prioHtml}
-                        <span class="note-date-meta">${act.date ? DateUtils.formatShortTurkish(act.date) : ""}${act.time ? " • " + escapeAiHtml(act.time) : ""}</span>
+                        <span class="note-date-meta">${act.date ? DateUtils.formatAiDates(act.date) : ""}${act.time ? " • " + escapeAiHtml(act.time) : ""}</span>
                       </div>
                       <button type="button" class="btn-soft ai-plan-add-btn" data-action-index="${i}">
                         + Takvime Ekle
@@ -467,7 +453,10 @@ const AIEngine = {
           btn.addEventListener("click", () => {
             const idx = Number(btn.dataset.actionIndex);
             const act = actions[idx];
-            if (!act) return;
+            if (!DateUtils.canSuggest(act)) {
+              btn.closest(".ai-plan-item")?.remove();
+              return Toast.show("Bu önerinin saati geçti.");
+            }
 
             const priority = [0, 1, 2, 3].includes(Number(act.priority)) ? Number(act.priority) : 0;
             const actType = act.type === "note" ? "note" : "event";

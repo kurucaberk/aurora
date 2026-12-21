@@ -759,7 +759,7 @@ const WeekPlan = {
     btn.type = "button";
     btn.className = "ai-hub-act-btn";
     btn.dataset.weekStart = plan.date;
-    const range = DateUtils.formatShortTurkish(plan.date)+" – "+DateUtils.formatShortTurkish(plan.endDate);
+    const range = DateUtils.formatAiDates(plan.date)+" – "+DateUtils.formatAiDates(plan.endDate);
     const label = plan.title+" · "+range+" · 7 günü işaretle";
     btn.textContent = label;
     btn.addEventListener("click", async () => {
@@ -1254,7 +1254,7 @@ const AuroraAiHub = {
       return;
     }
     let list = null;
-    for (const raw of content.split(/\r?\n/)) {
+    for (const raw of DateUtils.formatAiDates(content).split(/\r?\n/)) {
       const line = raw.trim();
       if (!line) { list = null; continue; }
       const bullet = line.match(/^([-*•]|\d+[.)])\s+/);
@@ -1321,14 +1321,14 @@ const AuroraAiHub = {
           }
           const btn = document.createElement("button");
           btn.type = "button";
-          if (!act || typeof act !== "object") return;
+          if (!DateUtils.canSuggest(act)) return;
           const isDel = act.op === "delete";
           if (isDel && !act.itemId || act.mode === "open" && !act.existingItemId) return;
           if (!isDel && act.mode !== "open" && !(act.title || act.label)) return;
           if (act.date && !/^\d{4}-\d\d-\d\d$/.test(act.date)) return;
           const isOpen = act.mode === "open" && act.existingItemId;
           btn.className = `ai-hub-act-btn${isDel ? " is-danger" : ""}`;
-          const when = [act.date ? DateUtils.formatFriendlyTurkish(act.date) : "", act.time || ""].filter(Boolean).join(" ");
+          const when = [act.date ? DateUtils.formatAiDates(act.date) : "", act.time || ""].filter(Boolean).join(" ");
           btn.innerHTML = isDel
             ? `${AURORA_ICONS.trash}<span>Sil: ${escapeHtml(act.label || act.title)}</span>`
             : isOpen
@@ -1336,6 +1336,11 @@ const AuroraAiHub = {
               : `${AURORA_ICONS.plus}<span>${escapeHtml(act.title)}${when ? " (" + escapeHtml(when) + ")" : ""}</span>`;
           btn.addEventListener("click", async () => {
             if (btn.disabled) return;
+            if (!DateUtils.canSuggest(act)) {
+              btn.remove();
+              Toast.show("Bu önerinin saati geçti.");
+              return;
+            }
             if (isOpen) {
               if (act.existingDate) CalendarView.focusDate(act.existingDate);
               Router.navigate("calendar");
@@ -1364,7 +1369,7 @@ const AuroraAiHub = {
                 type: act.type === "note" ? "note" : "event",
                 title: act.title || act.label || "AI Plan",
                 content: act.content || "",
-                date: act.date || "",
+                date: act.date || (act.time ? DateUtils.toLocalDateStr() : ""),
                 time: act.time || "",
                 priority: Number(act.priority) || 0,
                 tags: Array.isArray(act.tags) ? act.tags : [],
@@ -1383,7 +1388,7 @@ const AuroraAiHub = {
           });
           actsWrap.appendChild(btn);
         });
-        item.querySelector(".ai-hub-bubble")?.appendChild(actsWrap);
+        if (actsWrap.childElementCount) item.querySelector(".ai-hub-bubble")?.appendChild(actsWrap);
       }
 
       if (previous[index]) previous[index].replaceWith(item);

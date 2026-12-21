@@ -33,7 +33,7 @@ async function checkWeekInChat(page) {
   await page.click("#aiHubSendBtn");
   const btn=page.locator('#aiHubMessages [data-week-start="2026-12-21"]').last();
   await btn.waitFor({state:"visible",timeout:5000});
-  assert.match(await btn.innerText(),/21 Aralık 2026.*27 Aralık 2026.*7 gün/);
+  assert.match(await btn.innerText(),/21\.12\.2026.*27\.12\.2026.*7 gün/);
   assert.equal(await count(),before);
   await btn.click();
   await page.waitForFunction(()=>document.querySelector("#aiHubMessages [data-week-start][data-saved]"));

@@ -2,7 +2,7 @@ use crate::db::{local_enrich_item, week_start, Database};
 use crate::models::{utc_now_iso, Item, UserSettings, DEFAULT_MODEL, MAX_VISION_IMAGES};
 use crate::schedule::analyze_day_schedule;
 use crate::secrets::{key_hash, SecretStore};
-use chrono::{Local, TimeDelta};
+use chrono::{Local, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
 use serde_json::{json, Value};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -137,7 +137,8 @@ impl AiClient {
     pub async fn get_daily(&self, force: bool, db: &Database, secrets: &SecretStore) -> Value {
         let today = Local::now().format("%Y-%m-%d").to_string();
         if !force {
-            if let Some(cached) = db.get_ai_cache(&today) {
+            if let Some(mut cached) = db.get_ai_cache(&today) {
+                filter_proposals(&mut cached, "quickActions", Local::now().naive_local());
                 return json!({ "cached": true, "fallback": false, "data": cached });
             }
         }
@@ -156,10 +157,10 @@ impl AiClient {
 
         let summary = build_context_summary(&today, &db.active_context(), &settings);
         let sys = format!(
-            "Sen Aurora kişisel planlama asistanısın. SADECE geçerli JSON döndür: \
+            "Sen Aurora kişisel planlama asistanısın. {}  SADECE geçerli JSON döndür: \
              {{\"headline\":\"kısa başlık\",\"suggestion\":\"2 cümle doğal Türkçe tavsiye\",\"quickActions\":[{{\"label\":\"kısa buton\",\"title\":\"etkinlik başlığı\",\"shortLabel\":\"tek kelime\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"priority\":2,\"tags\":[\"plan\"]}}]}}. \
              Tarih: {today}. {}",
-            tone_directive(&settings)
+            planning_clock(), tone_directive(&settings)
         );
         let msgs = vec![
             json!({ "role": "system", "content": sys }),
@@ -171,6 +172,8 @@ impl AiClient {
                 if let Some(obj) = extract_json_object(&raw) {
                     if obj.get("headline").is_some() && obj.get("suggestion").is_some() {
                         secrets.set_verified_hash(&key_hash(&api_key));
+                        let mut obj = obj;
+                        filter_proposals(&mut obj, "quickActions", Local::now().naive_local());
                         db.set_ai_cache(&today, &obj);
                         return json!({ "cached": false, "fallback": false, "data": obj });
                     }
@@ -283,8 +286,8 @@ impl AiClient {
         let sys = format!(
             "Sen Aurora planlayıcısısın. Kullanıcının isteğini yapılandırılmış adımlara böl. \
              SADECE JSON döndür: {{\"summary\":\"kısa özet\",\"actions\":[{{\"title\":\"...\",\"shortLabel\":\"...\",\"content\":\"...\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"priority\":0-3,\"tags\":[\"plan\"]}}]}}. \
-             Bugün: {today}. {}",
-            tone_directive(&settings)
+             Bugün: {today}. {} {}",
+            planning_clock(), tone_directive(&settings)
         );
         let msgs = vec![
             json!({ "role": "system", "content": sys }),
@@ -295,6 +298,8 @@ impl AiClient {
             Ok(raw) => {
                 if let Some(obj) = extract_json_object(&raw) {
                     secrets.set_verified_hash(&key_hash(&api_key));
+                    let mut obj = obj;
+                    filter_proposals(&mut obj, "actions", Local::now().naive_local());
                     return json!({
                         "fallback": false,
                         "summary": obj["summary"].as_str().unwrap_or("Plan hazırlandı."),
@@ -352,8 +357,9 @@ impl AiClient {
             )
         } else {
             let ctx = build_context_summary(&today, &db.active_context(), &settings);
+            let clock = planning_clock();
             let sys = format!(
-                "Sen Aurora kişisel asistanısın. Yanıtını kısa ve sade Türkçeyle yaz. İlk cümlede sonucu söyle. Gerekirse en fazla üç kısa adım öner. Saat ve tarihi açıkça yaz. Kullanıcıya teknik kod, iç talimat veya ham hata gösterme. Bilgi eksikse tek soru sor. Kullanıcı onaylamadan işlemi tamamladığını söyleme. Bugün: {today}. Kullanıcı bağlamı:\n{ctx}\n\n\
+                "Sen Aurora kişisel asistanısın. Yanıtını kısa ve sade Türkçeyle yaz. İlk cümlede sonucu söyle. Gerekirse en fazla üç kısa adım öner. Saat ve tarihi açıkça yaz. {clock} Özet istendiğinde takvimdeki gerçek kayıtları özetle, geçmiş saatler için ekleme teklif etme. Kullanıcıya teknik kod, iç talimat veya ham hata gösterme. Bilgi eksikse tek soru sor. Kullanıcı onaylamadan işlemi tamamladığını söyleme. Bugün: {today}. Kullanıcı bağlamı:\n{ctx}\n\n\
                  SADECE JSON döndür: {{\"reply\":\"doğal Türkçe yanıt\",\"actions\":[...]}}.\n\
                  Eklemek için action: {{\"op\":\"add\",\"label\":\"...\",\"title\":\"...\",\"shortLabel\":\"...\",\"content\":\"...\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"priority\":0-3,\"tags\":[\"plan\"]}}.\n\
                  Kullanıcı tüm haftayı işaretlemek isterse tek bir işlem öner: {{\"op\":\"addWeek\",\"title\":\"Final haftası\",\"date\":\"YYYY-MM-DD\",\"endDate\":\"YYYY-MM-DD\"}}. Başlangıç pazartesi, bitiş aynı haftanın pazarıdır. Haftanın belirli günü veya saati için normal add kullan. Onaydan önce eklendi deme.\n\
@@ -392,6 +398,7 @@ impl AiClient {
                     if let Some(obj) = extract_json_object(&raw) {
                         let r = obj["reply"].as_str().unwrap_or(&raw).trim().to_string();
                         let raw_acts = obj["actions"].as_array().cloned().unwrap_or_default();
+                        let received = Local::now().naive_local();
                         let safe_acts: Vec<Value> = raw_acts
                             .into_iter()
                             .filter(|a| {
@@ -403,7 +410,7 @@ impl AiClient {
                                 } else if a["op"] == "addWeek" {
                                     week_start(a).is_some()
                                 } else {
-                                    a["op"].as_str() == Some("add") && a["title"].as_str().map(|t| !t.trim().is_empty()).unwrap_or(false)
+                                    a["op"].as_str() == Some("add") && eligible_proposal(a, received) && a["title"].as_str().map(|t| !t.trim().is_empty()).unwrap_or(false)
                                 }
                             })
                             .collect();
@@ -649,6 +656,39 @@ impl AiClient {
     }
 }
 
+fn planning_clock() -> String {
+    format!("Yerel tarih ve saat {}. Yeni etkinlik önerileri yalnızca gelecekte olsun. \
+             Yanıt metnindeki tarihleri GG.AA.YYYY biçiminde, JSON date ve endDate alanlarını YYYY-MM-DD biçiminde yaz.",
+            Local::now().format("%d.%m.%Y %H:%M"))
+}
+
+// Check at response time and again when reading cached suggestions. The UI
+// checks at activation as a conversation may stay open past the proposed time.
+fn eligible_proposal(action: &Value, now: NaiveDateTime) -> bool {
+    if action["op"] == "delete" || action["mode"] == "open" || action["op"] == "addWeek" {
+        return true;
+    }
+    let date = match action["date"].as_str().unwrap_or("").trim() {
+        "" => now.date(),
+        raw => match NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
+            Ok(date) => date,
+            Err(_) => return false,
+        },
+    };
+    let time = action["time"].as_str().unwrap_or("").trim();
+    if time.is_empty() {
+        return date >= now.date();
+    }
+    NaiveTime::parse_from_str(&time.replace('.', ":"), "%H:%M")
+        .is_ok_and(|time| date.and_time(time) > now)
+}
+
+fn filter_proposals(data: &mut Value, key: &str, now: NaiveDateTime) {
+    if let Some(actions) = data.get_mut(key).and_then(Value::as_array_mut) {
+        actions.retain(|a| eligible_proposal(a, now));
+    }
+}
+
 fn tone_directive(settings: &UserSettings) -> String {
     let base = match settings.ai_tone.as_str() {
         "concise" => "Çok kısa ve doğrudan yaz.",
@@ -754,6 +794,23 @@ fn visible_answer(choice: &Value) -> String {
 #[cfg(test)]
 mod nvidia_tests {
     use super::*;
+    #[test]
+    fn no_past_slots_in_chat_or_cached_daily_actions() {
+        let now = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap().and_hms_opt(15, 8, 0).unwrap();
+        let mut daily = json!({"quickActions":[]});
+        for time in ["09:00", "11:00", "14:00", "14.30", "15:08", "15:09"] {
+            let action = json!({"op":"add", "date":"2026-12-21", "time":time});
+            assert_eq!(eligible_proposal(&action, now), time == "15:09");
+            daily["quickActions"].as_array_mut().unwrap().push(action);
+        }
+        filter_proposals(&mut daily, "quickActions", now);
+        assert_eq!(daily["quickActions"].as_array().unwrap().len(), 1);
+        assert!(!eligible_proposal(&json!({"time":"09:00"}), now));
+        assert!(eligible_proposal(&json!({"date":"2026-12-22","time":"09:00"}), now));
+        assert!(eligible_proposal(&json!({"date":"2026-12-21","time":""}), now));
+        assert!(eligible_proposal(&json!({"op":"delete","date":"2026-12-21","time":"09:00"}), now));
+    }
+
     #[test]
     fn only_display_final_text() {
         for content in [Value::Null, json!(" "), json!("<think>partial"), json!("<think>done</think>")] {

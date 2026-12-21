@@ -68,9 +68,67 @@ async function checkMacSnow(page) {
   });
 }
 
+async function checkTurkishPlans(page) {
+  page.setDefaultTimeout(6500);
+  await page.clock.setFixedTime(new Date("2026-12-21T15:08:00+03:00"));
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.evaluate(()=>Router.navigate("home"));
+  const saved = () => page.evaluate(async()=>{
+    await DataStore.whenWritesSettled();
+    return window.savedPlans.map(({date,time,title})=>[date,time,title]);
+  });
+  const expected = [];
+  for (const quote of ["'", "’"]) {
+    for (const [input,date,time,title] of [
+      ["24 Aralık 2026 saat 14:00"+quote+"te Skydive test etkinliği","2026-12-24","14:00","Skydive test etkinliği"],
+      ["Yarın saat 14:30"+quote+"da Skydive ikinci test","2026-12-22","14:30","Skydive ikinci test"],
+      ["Yarın saat 14.30"+quote+"da Skydive ikinci test","2026-12-22","14:30","Skydive ikinci test"]
+    ]) {
+      await page.fill("#quickPlanInput",input);
+      const hint = await page.innerText("#quickPlanDetectedHint");
+      assert.ok(hint.includes(Number(date.slice(-2))+" Aralık "+time), hint);
+      await page.press("#quickPlanInput","Enter");
+      expected.push([date,time,title]);
+      assert.deepEqual(await saved(),expected);
+    }
+  }
+  await page.evaluate(()=>{ Router.navigate("calendar"); CalendarView.focusDate("2026-12-22"); });
+  await page.click("#calFormSubmitBtn");
+  assert.equal(await page.locator("#calItemTitle").evaluate(el=>el.validationMessage),"Lütfen bir başlık girin.");
+  assert.equal(await page.textContent("#toast"),"Lütfen bir başlık girin.");
+  assert.deepEqual(await saved(),expected);
+  await page.fill("#calItemTitle","Manuel seçim");
+  await page.click("#calItemTime");
+  await page.locator(".pp-time-col").first().getByText("14",{exact:true}).click();
+  await page.locator(".pp-time-col").last().getByText("30",{exact:true}).click();
+  await page.click("#calFormSubmitBtn");
+  expected.push(["2026-12-22","14:30","Manuel seçim"]);
+  assert.deepEqual(await saved(),expected);
+
+  await page.evaluate(()=>Router.navigate("aurora-ai"));
+  await page.fill("#aiHubInput","Bugünkü planımı özetle");
+  await page.click("#aiHubSendBtn");
+  await page.waitForFunction(()=>window.summaryRequest && !AuroraAiHub.sending);
+  assert.equal(await page.evaluate(()=>window.summaryRequest),"Bugünkü planımı özetle");
+  const response = page.locator("#aiHubMessages .is-assistant").last();
+  assert.match(await response.innerText(),/21\.12\.2026/);
+  assert.doesNotMatch(await response.innerText(),/2026-12-/);
+  const buttons = response.locator(".ai-hub-act-btn");
+  assert.equal(await buttons.count(),2);
+  assert.match(await buttons.first().innerText(),/21\.12\.2026 15:09/);
+  assert.match(await buttons.last().innerText(),/22\.12\.2026 09:00/);
+  await page.clock.setFixedTime(new Date("2026-12-21T15:10:00+03:00"));
+  await buttons.first().click();
+  assert.deepEqual(await saved(),expected);
+  await buttons.last().click();
+  expected.push(["2026-12-22","09:00","Yarınki ders"]);
+  assert.deepEqual(await saved(),expected);
+  console.log("Turkish quick plans, manual time, validation and AI summary passed");
+}
+
 async function check(browser) {
-  const page = await browser.newPage({viewport:{width:1380,height:920},locale:"tr-TR",reducedMotion:"reduce"});
-  await page.clock.setFixedTime(new Date(2026,11,16,10));
+  const page = await browser.newPage({viewport:{width:1380,height:920},locale:"tr-TR",timezoneId:"Europe/Istanbul",reducedMotion:"reduce"});
+  await page.clock.setFixedTime(new Date("2026-12-16T10:00:00+03:00"));
   page.on("pageerror", error=>console.error(error.message));
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
@@ -82,8 +140,21 @@ async function check(browser) {
   await page.addInitScript(() => {
     window.addEventListener("resize",()=>{ window.lastResizeWidth = innerWidth; });
     window.__AURORA_PRELOAD__ = { userSettings:{theme:"dark",lastView:"calendar"}, items:[] };
-    window.__TAURI__ = {event:{listen:async()=>{}},core:{invoke:async cmd =>
-      cmd === "desktop_get_status" ? {version:"3.3.10",autoUpdateCheck:false} : null}};
+    window.savedPlans=[];
+    window.__TAURI__ = {event:{listen:async()=>{}},core:{invoke:async (cmd,args)=>{
+      if (cmd==="desktop_get_status") return {version:"3.4.0",autoUpdateCheck:false};
+      if (cmd==="create_item") { window.savedPlans.push(args.item); return args.item; }
+      if (cmd==="create_chat_session") return {ok:true,session:{id:"summary",title:args.title}};
+      if (cmd==="ai_chat") {
+        window.summaryRequest=args.payload.message;
+        const actions=["09:00","11:00","14:00","15:08","15:09"].map(time=>({
+          op:"add",date:"2026-12-21",time,title:"Odak çalışması",type:"event"
+        }));
+        actions.push({op:"add",date:"2026-12-22",time:"09:00",title:"Yarınki ders",type:"event"});
+        return {reply:"2026-12-21 için planın hazır.", actions};
+      }
+      return null;
+    }}};
   });
   await page.goto("http://127.0.0.1:4173/index.html#calendar", {waitUntil:"domcontentloaded"});
   await page.waitForSelector("html.platform-macos #auroraTitlebar");
@@ -122,6 +193,7 @@ async function check(browser) {
   for (const width of new Set(issues.map(i=>i[0]))) console.log(width,JSON.stringify(issues.filter(i=>i[0]===width).slice(0,2)));
   assert.equal(issues.length,0,JSON.stringify(issues.slice(0,6)));
   await checkMacSnow(page);
+  await checkTurkishPlans(page);
 }
 
 (async()=>{

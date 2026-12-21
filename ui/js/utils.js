@@ -81,6 +81,24 @@ const DateUtils = {
     return candidate;
   },
 
+  // Only format visible AI copy. Calendar records and native commands keep ISO dates.
+  formatAiDates(text) {
+    return String(text ?? "").replace(/https?:\/\/\S+|\b(\d{4})-(\d{2})-(\d{2})\b/g,
+      (raw, year, month, day) => year && this.parseLocalDate(raw) ? [day, month, year].join(".") : raw);
+  },
+
+  canSuggest(action, now = new Date()) {
+    if (!action || typeof action !== "object") return false;
+    if (action.op === "delete" || action.op === "addWeek" || action.mode === "open") return true;
+    const today = this.toLocalDateStr(now);
+    const date = action.date || today;
+    if (!this.parseLocalDate(date) || date < today) return false;
+    if (!action.time) return true;
+    const match = /^([01]?\d|2[0-3])[:.]([0-5]\d)$/.exec(action.time);
+    return Boolean(match) && (date > today ||
+      Number(match[1])*60 + Number(match[2]) > now.getHours()*60 + now.getMinutes());
+  },
+
   formatLongTurkish(dateOrStr) {
     const dt = typeof dateOrStr === "string" ? this.parseLocalDate(dateOrStr) : dateOrStr;
     if (!dt) return "";
@@ -321,6 +339,7 @@ const DateTimeParser = {
   normalize(s) {
     return String(s || "")
       .toLocaleLowerCase("tr-TR")
+      .replace(/[’‘ʼ＇]/g, "'")
       .replace(/ı/g, "i")
       .replace(/ğ/g, "g")
       .replace(/ü/g, "u")
@@ -550,31 +569,15 @@ const DateTimeParser = {
       }
     }
 
-    const saatFull = this._matchBounded(timeNorm, "saat\\s+([01]?\\d|2[0-3])(?:[.:]([0-5]\\d))?(?:'?(?:d[ae]|t[ae]))?");
-    if (saatFull) {
-      const m = saatFull.text.match(/^saat\s+([01]?\d|2[0-3])(?:[.:]([0-5]\d))?/i);
-      if (m) {
-        time = `${DateUtils.pad(+m[1])}:${m[2] || "00"}`;
-        timeSpans.push([saatFull.start, saatFull.end]);
-      }
-    } else {
-      const hmColon = this._matchBounded(timeNorm, "([01]?\\d|2[0-3]):([0-5]\\d)(?:'?(?:d[ae]|t[ae]))?");
-      if (hmColon) {
-        const m = hmColon.text.match(/^([01]?\d|2[0-3]):([0-5]\d)/);
-        if (m) {
-          time = `${DateUtils.pad(+m[1])}:${m[2]}`;
-          timeSpans.push([hmColon.start, hmColon.end]);
-        }
-      } else {
-        const hmDot = this._matchBounded(timeNorm, "([01]?\\d|2[0-3])\\.([0-5]\\d)(?:'?(?:d[ae]|t[ae]))?");
-        if (hmDot) {
-          const m = hmDot.text.match(/^([01]?\d|2[0-3])\.([0-5]\d)/);
-          if (m) {
-            time = `${DateUtils.pad(+m[1])}:${m[2]}`;
-            timeSpans.push([hmDot.start, hmDot.end]);
-          }
-        }
-      }
+    // One match owns both the parsed clock and the full span removed from the title.
+    // Never backtrack to just the hour when a minute component is present.
+    const clock = this._matchBounded(timeNorm,
+      String.raw`(?:saat\s+)?([01]?\d|2[0-3])[.:]([0-5]\d)(?:'?[dt][ae])?`) ||
+      this._matchBounded(timeNorm, String.raw`saat\s+([01]?\d|2[0-3])(?![.:]\d)(?:'?[dt][ae])?`);
+    if (clock) {
+      const [, , , hour, minute = "00"] = clock.match;
+      time = DateUtils.pad(Number(hour)) + ":" + minute;
+      timeSpans.push([clock.start, clock.end]);
     }
 
     for (const [keyword, timeValue] of this.dayTimeEntries) {

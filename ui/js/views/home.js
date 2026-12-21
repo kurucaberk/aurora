@@ -509,6 +509,10 @@ const DailyAiActionEnhancer = {
             return;
           }
 
+          if (!DateUtils.canSuggest(act)) {
+            btn.remove();
+            return Toast.show("Bu önerinin saati geçti.");
+          }
           // Create item with the exact priority displayed on the chip
           const prio = [0, 1, 2, 3].includes(Number(act.priority)) ? Number(act.priority) : 0;
           const targetDate = act.date || DateUtils.toLocalDateStr();
@@ -556,7 +560,7 @@ const DailyAiActionEnhancer = {
 
   setActions(list) {
     if (!Array.isArray(list)) return;
-    this.actions = list.map((a) => ({ ...a }));
+    this.actions = list.filter(a => DateUtils.canSuggest(a)).map((a) => ({ ...a }));
     this.scheduleSync();
 
   },

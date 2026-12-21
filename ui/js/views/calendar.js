@@ -199,7 +199,10 @@ const CalendarView = {
       $("calItemTime").value = "";
       this.syncPickerDisplay($("calItemTime"));
     }
-    if ($("calItemTitle")) $("calItemTitle").value = "";
+    if ($("calItemTitle")) {
+      $("calItemTitle").setCustomValidity("");
+      $("calItemTitle").value = "";
+    }
     if ($("calItemContent")) $("calItemContent").value = "";
     if ($("calItemDate")) {
       $("calItemDate").min = today;
@@ -227,7 +230,10 @@ const CalendarView = {
       $("calItemTime").value = item.time;
       this.syncPickerDisplay($("calItemTime"));
     }
-    if ($("calItemTitle")) $("calItemTitle").value = item.title;
+    if ($("calItemTitle")) {
+      $("calItemTitle").setCustomValidity("");
+      $("calItemTitle").value = item.title;
+    }
     if ($("calItemContent")) $("calItemContent").value = item.content;
     if ($("calItemDate")) {
       $("calItemDate").value = item.date || this.selectedDate;
@@ -252,10 +258,24 @@ const CalendarView = {
       el.addEventListener("input", onDateOrTimePick);
     });
 
+    const titleInput = $("calItemTitle");
+    const titleWarning = "Lütfen bir başlık girin.";
+    titleInput?.addEventListener("invalid", (event) => {
+      if (titleInput.value.trim()) return;
+      event.preventDefault();
+      titleInput.setCustomValidity(titleWarning);
+      titleInput.focus();
+      Toast.show(titleWarning);
+    });
+    titleInput?.addEventListener("input", () => titleInput.setCustomValidity(""));
     $("calItemForm")?.addEventListener("submit", (e) => {
       e.preventDefault();
       let title = $("calItemTitle")?.value.trim() || "";
-      if (!title) return Toast.show("Lütfen bir başlık girin");
+      if (!title) {
+        titleInput.setCustomValidity(titleWarning);
+        titleInput.reportValidity();
+        return;
+      }
       let content = $("calItemContent")?.value.trim() || "";
 
       const dtTitle = DateTimeParser.extract(title);

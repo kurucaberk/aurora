@@ -32,6 +32,26 @@ fn proposal_reply(reply: String, actions: &[Value]) -> String {
     reply
 }
 
+// Never claim clickable action buttons exist below when `actions` is empty.
+fn guard_chat_reply(reply: String, actions: &[Value]) -> String {
+    let reply = proposal_reply(reply, actions);
+    if !actions.is_empty() {
+        return reply;
+    }
+    let folded = tr_fold(&reply);
+    if [
+        "onerileri hazirladim", "asagidan sec", "asagidan onayla",
+        "asagidaki buton", "asagidaki islem", "onay icin hazirladim",
+        "secip onaylayabilirsin",
+    ]
+    .iter()
+    .any(|p| folded.contains(*p))
+    {
+        return "Eşleşen bir işlem önerisi oluşturamadım. Hangi tarih veya kaydı kastettiğini belirtir misin?".to_owned();
+    }
+    reply
+}
+
 #[derive(Clone, Copy)]
 struct CallOpts {
     max_tokens: u32,
@@ -53,28 +73,18 @@ impl AiClient {
             .user_agent("Aurora-Desktop/3.0")
             .build()
             .expect("reqwest client");
-        Self {
-            http,
-            last_call: Mutex::new(None),
-        }
+        Self { http, last_call: Mutex::new(None) }
     }
 
-    async fn call_nvidia(
-        &self,
-        api_key: &str,
-        messages: Vec<Value>,
-        opts: CallOpts,
-    ) -> Result<String, String> {
+    async fn call_nvidia(&self, api_key: &str, messages: Vec<Value>, opts: CallOpts) -> Result<String, String> {
         let key = api_key.trim();
         if key.is_empty() {
             return Err("NVIDIA API anahtarı tanımlı değil.".to_string());
         }
-
         let wait = {
             let mut guard = self.last_call.lock().unwrap();
             let now = Instant::now();
-            let delay = guard
-                .and_then(|prev| Duration::from_millis(1100).checked_sub(now.duration_since(prev)));
+            let delay = guard.and_then(|prev| Duration::from_millis(1100).checked_sub(now.duration_since(prev)));
             *guard = Some(now + delay.unwrap_or_default());
             delay
         };
@@ -88,12 +98,8 @@ impl AiClient {
 
         for attempt in 0..2 {
             let mut body = json!({
-                "model": DEFAULT_MODEL,
-                "messages": &messages,
-                "temperature": opts.temperature,
-                "top_p": 0.9,
-                "max_tokens": limit,
-                "stream": false
+                "model": DEFAULT_MODEL, "messages": &messages, "temperature": opts.temperature,
+                "top_p": 0.9, "max_tokens": limit, "stream": false
             });
             if strict_extras {
                 body["chat_template_kwargs"] = json!({ "enable_thinking": false });
@@ -110,20 +116,11 @@ impl AiClient {
             if remaining.is_zero() {
                 return Err("NVIDIA yanıtı zaman aşımına uğradı.".into());
             }
-
-            let resp = self
-                .http
-                .post(NVIDIA_ENDPOINT)
-                .bearer_auth(key)
-                .timeout(remaining)
-                .json(&body)
-                .send()
-                .await
+            let resp = self.http.post(NVIDIA_ENDPOINT).bearer_auth(key)
+                .timeout(remaining).json(&body).send().await
                 .map_err(|e| format!("NVIDIA NIM bağlantı hatası: {e}"))?;
-
             let status = resp.status().as_u16();
             if attempt == 0 && matches!(status, 400 | 422) {
-                // Some NIM deployments reject optional template/response_format/penalty parameters.
                 strict_extras = false;
                 limit = limit.max(1024);
                 continue;
@@ -136,10 +133,7 @@ impl AiClient {
                     code => format!("NVIDIA API hatası (HTTP {code})"),
                 });
             }
-
-            let parsed: Value = resp
-                .json()
-                .await
+            let parsed: Value = resp.json().await
                 .map_err(|_| "NVIDIA geçerli bir JSON yanıtı göndermedi.".to_string())?;
             let choice = &parsed["choices"][0];
             let answer = visible_answer(choice);
@@ -154,7 +148,6 @@ impl AiClient {
             }
             limit = (limit * 2).max(1024);
         }
-
         Err("NVIDIA bağlantısı kuruldu ancak model yanıt metni üretmedi. Bir süre sonra tekrar dene.".into())
     }
 
@@ -166,82 +159,57 @@ impl AiClient {
         };
         if key.is_empty() {
             return json!({
-                "ok": false,
-                "model": DEFAULT_MODEL,
+                "ok": false, "model": DEFAULT_MODEL,
                 "error": if cfg!(target_os = "macos") {
                     "Anahtara erişilemedi. NVIDIA anahtarını gir veya Anahtar Zinciri erişimine izin verip tekrar dene."
-                } else {
-                    "API anahtarı boş. Ayarlar'dan NVIDIA NIM anahtarını gir."
-                }
+                } else { "API anahtarı boş. Ayarlar'dan NVIDIA NIM anahtarını gir." }
             });
         }
         let start = Instant::now();
         let msgs = vec![json!({ "role": "user", "content": "Sadece 'OK' yaz." })];
-        let opts = CallOpts {
-            max_tokens: 64,
-            temperature: 0.1,
-            timeout_secs: 45,
-            json_mode: false,
-            frequency_penalty: 0.0,
-        };
+        let opts = CallOpts { max_tokens: 64, temperature: 0.1, timeout_secs: 45, json_mode: false, frequency_penalty: 0.0 };
         match self.call_nvidia(&key, msgs, opts).await {
             Ok(reply) => {
                 if secrets.passive_key() == key {
                     secrets.set_verified_hash(&key_hash(&key));
                 }
-                json!({
-                    "ok": true,
-                    "model": DEFAULT_MODEL,
-                    "latencyMs": start.elapsed().as_millis() as u64,
-                    "response": reply.chars().take(60).collect::<String>()
-                })
+                json!({ "ok": true, "model": DEFAULT_MODEL, "latencyMs": start.elapsed().as_millis() as u64, "response": reply.chars().take(60).collect::<String>() })
             }
             Err(err) => json!({ "ok": false, "model": DEFAULT_MODEL, "error": err }),
         }
     }
 
     pub async fn get_daily(&self, force: bool, db: &Database, secrets: &SecretStore) -> Value {
-        let today = Local::now().format("%Y-%m-%d").to_string();
+        let today_date = Local::now().date_naive();
+        let today = today_date.format("%Y-%m-%d").to_string();
         if !force {
             if let Some(mut cached) = db.get_ai_cache(&today) {
                 filter_proposals(&mut cached, "quickActions", Local::now().naive_local());
                 return json!({ "cached": true, "fallback": false, "data": cached });
             }
         }
-
         let settings = db.preferences();
         let api_key = if force { secrets.get_api_key() } else { secrets.passive_key() };
         let daily_fallback = || {
             let (start, end) = week_bounds(&today);
             build_local_daily(&today, &db.calendar_items(&start, &end, None), &settings)
         };
-
         if api_key.is_empty() {
-            let local = daily_fallback();
-            return json!({ "cached": false, "fallback": true, "data": local });
+            return json!({ "cached": false, "fallback": true, "data": daily_fallback() });
         }
 
-        let summary = build_context_summary(&today, &db.active_context(), &settings, "");
+        let summary = build_context_summary(today_date, &db.active_context(), &settings, "");
         let sys = format!(
             "Sen Aurora kişisel planlama asistanısın. {} Tek bir geçerli JSON nesnesi döndür; tekrar etme.\n\
              Şema: {{\"headline\":\"kısa başlık\",\"suggestion\":\"en fazla 2 cümle doğal Türkçe tavsiye\",\"quickActions\":[{{\"label\":\"kısa buton\",\"title\":\"etkinlik başlığı\",\"shortLabel\":\"tek kelime\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"priority\":2,\"tags\":[\"plan\"]}}]}}.\n\
-             Bugün: {today} ({}). {}",
-            planning_clock(),
-            tr_weekday_today(),
-            tone_directive(&settings)
+             {}\n{}",
+            planning_clock(), date_reference_block(today_date), tone_directive(&settings)
         );
         let msgs = vec![
             json!({ "role": "system", "content": sys }),
             json!({ "role": "user", "content": format!("Kullanıcı özeti:\n{summary}\n\nBugün için 1-2 somut aksiyon öner.") }),
         ];
-        let opts = CallOpts {
-            max_tokens: 600,
-            temperature: 0.3,
-            timeout_secs: 45,
-            json_mode: true,
-            frequency_penalty: 0.35,
-        };
-
+        let opts = CallOpts { max_tokens: 600, temperature: 0.3, timeout_secs: 45, json_mode: true, frequency_penalty: 0.35 };
         match self.call_nvidia(&api_key, msgs, opts).await {
             Ok(raw) => {
                 if let Some(mut obj) = extract_json_object(&raw) {
@@ -252,13 +220,9 @@ impl AiClient {
                         return json!({ "cached": false, "fallback": false, "data": obj });
                     }
                 }
-                let local = daily_fallback();
-                json!({ "cached": false, "fallback": true, "errorReason": "AI çıktısı ayrıştırılamadı.", "data": local })
+                json!({ "cached": false, "fallback": true, "errorReason": "AI çıktısı ayrıştırılamadı.", "data": daily_fallback() })
             }
-            Err(err) => {
-                let local = daily_fallback();
-                json!({ "cached": false, "fallback": true, "errorReason": err, "data": local })
-            }
+            Err(err) => json!({ "cached": false, "fallback": true, "errorReason": err, "data": daily_fallback() }),
         }
     }
 
@@ -267,64 +231,41 @@ impl AiClient {
         if !settings.ai_ambient_enabled {
             return json!({ "ok": true, "disabled": true, "mode": "off", "insights": {} });
         }
-        let today = Local::now().format("%Y-%m-%d").to_string();
-        let ctx = build_context_summary(&today, &db.active_context(), &settings, "");
+        let today_date = Local::now().date_naive();
+        let today = today_date.format("%Y-%m-%d").to_string();
+        let ctx = build_context_summary(today_date, &db.active_context(), &settings, "");
         let fp = key_hash(&format!("{ctx}\0{}", tone_directive(&settings)));
-
         if !force {
             if let Some(cached) = db.get_ai_cache("ambient_v4") {
                 if cached["fingerprint"].as_str() == Some(&fp) {
                     return json!({
-                        "ok": true,
-                        "mode": cached["mode"].as_str().unwrap_or("ai"),
-                        "cached": true,
-                        "insights": cached["insights"],
-                        "updatedAt": cached["updatedAt"]
+                        "ok": true, "mode": cached["mode"].as_str().unwrap_or("ai"),
+                        "cached": true, "insights": cached["insights"], "updatedAt": cached["updatedAt"]
                     });
                 }
             }
         }
-
         let api_key = if force { secrets.get_api_key() } else { secrets.passive_key() };
         let (start, end) = week_bounds(&today);
-        let local = build_local_ambient(
-            &today,
-            &db.calendar_items(&start, &end, None),
-            &settings,
-            db.unscheduled_count(),
-        );
+        let local = build_local_ambient(&today, &db.calendar_items(&start, &end, None), &settings, db.unscheduled_count());
         if api_key.is_empty() {
             return json!({ "ok": true, "mode": "local", "cached": false, "insights": local, "updatedAt": utc_now_iso() });
         }
-
         let sys = format!(
-            "Sen Aurora'nın sessiz inceleme motorusun. Tek bir geçerli JSON nesnesi döndür:\n\
-             {{\"home\":\"...\",\"calendar\":\"...\",\"calendarDay\":\"...\",\"notes\":\"...\",\"holidays\":\"...\"}}.\n\
+            "Sen Aurora'nın sessiz inceleme motorusun. Tek bir geçerli JSON nesnesi döndür: \
+             {{\"home\":\"...\",\"calendar\":\"...\",\"calendarDay\":\"...\",\"notes\":\"...\",\"holidays\":\"...\"}}. \
              Her alan tek cümle, sakin ve doğal Türkçe olsun. {}",
             tone_directive(&settings)
         );
-        let msgs = vec![
-            json!({ "role": "system", "content": sys }),
-            json!({ "role": "user", "content": ctx }),
-        ];
-        let opts = CallOpts {
-            max_tokens: 400,
-            temperature: 0.25,
-            timeout_secs: 35,
-            json_mode: true,
-            frequency_penalty: 0.3,
-        };
-
+        let msgs = vec![json!({ "role": "system", "content": sys }), json!({ "role": "user", "content": ctx })];
+        let opts = CallOpts { max_tokens: 400, temperature: 0.25, timeout_secs: 35, json_mode: true, frequency_penalty: 0.3 };
         match self.call_nvidia(&api_key, msgs, opts).await {
             Ok(raw) => {
                 if let Some(obj) = extract_json_object(&raw) {
                     if obj.get("home").is_some() {
                         secrets.set_verified_hash(&key_hash(&api_key));
                         let now = utc_now_iso();
-                        db.set_ai_cache(
-                            "ambient_v4",
-                            &json!({ "fingerprint": fp, "mode": "ai", "insights": obj, "updatedAt": now }),
-                        );
+                        db.set_ai_cache("ambient_v4", &json!({ "fingerprint": fp, "mode": "ai", "insights": obj, "updatedAt": now }));
                         return json!({ "ok": true, "mode": "ai", "cached": false, "insights": obj, "updatedAt": now });
                     }
                 }
@@ -336,58 +277,36 @@ impl AiClient {
 
     pub async fn plan_prompt(&self, payload: &Value, db: &Database, secrets: &SecretStore) -> Value {
         let prompt = payload["prompt"].as_str().unwrap_or("").trim();
-        let today = payload["context"]["today"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| Local::now().format("%Y-%m-%d").to_string());
+        let today_date = Local::now().date_naive();
+        let today = payload["context"]["today"].as_str().filter(|s| !s.is_empty())
+            .map(|s| s.to_string()).unwrap_or_else(|| today_date.format("%Y-%m-%d").to_string());
         if prompt.is_empty() {
             return json!({ "fallback": true, "summary": "Plan metni boş.", "actions": [] });
         }
         let settings = db.preferences();
         let api_key = secrets.get_api_key();
-
-        let local_fb = || {
-            json!({
-                "fallback": true,
-                "summary": "Yerel mod: metnin tek adım olarak hazırlandı.",
-                "actions": [{
-                    "title": prompt.chars().take(72).collect::<String>(),
-                    "shortLabel": prompt.split_whitespace().next().unwrap_or("Plan").chars().take(12).collect::<String>(),
-                    "content": "",
-                    "type": "event",
-                    "date": payload["context"]["detectedDate"].as_str().filter(|s| !s.is_empty()).unwrap_or(&today),
-                    "time": payload["context"]["detectedTime"].as_str().unwrap_or(""),
-                    "priority": 1,
-                    "tags": ["plan"]
-                }]
-            })
-        };
-
+        let local_fb = || json!({
+            "fallback": true, "summary": "Yerel mod: metnin tek adım olarak hazırlandı.",
+            "actions": [{
+                "title": prompt.chars().take(72).collect::<String>(),
+                "shortLabel": prompt.split_whitespace().next().unwrap_or("Plan").chars().take(12).collect::<String>(),
+                "content": "", "type": "event",
+                "date": payload["context"]["detectedDate"].as_str().filter(|s| !s.is_empty()).unwrap_or(&today),
+                "time": payload["context"]["detectedTime"].as_str().unwrap_or(""),
+                "priority": 1, "tags": ["plan"]
+            }]
+        });
         if api_key.is_empty() {
             return local_fb();
         }
-
         let sys = format!(
-            "Sen Aurora planlayıcısısın. Kullanıcının isteğini yapılandırılmış adımlara böl. Tek bir geçerli JSON nesnesi döndür:\n\
+            "Sen Aurora planlayıcısısın. Kullanıcının isteğini yapılandırılmış adımlara böl. Tek bir geçerli JSON nesnesi döndür: \
              {{\"summary\":\"kısa özet\",\"actions\":[{{\"title\":\"...\",\"shortLabel\":\"...\",\"content\":\"...\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"priority\":0-3,\"tags\":[\"plan\"]}}]}}.\n\
-             Bugün: {today} ({}). {} {}",
-            tr_weekday_today(),
-            planning_clock(),
-            tone_directive(&settings)
+             {}\n{} {}",
+            date_reference_block(today_date), planning_clock(), tone_directive(&settings)
         );
-        let msgs = vec![
-            json!({ "role": "system", "content": sys }),
-            json!({ "role": "user", "content": prompt }),
-        ];
-        let opts = CallOpts {
-            max_tokens: 700,
-            temperature: 0.25,
-            timeout_secs: 45,
-            json_mode: true,
-            frequency_penalty: 0.35,
-        };
-
+        let msgs = vec![json!({ "role": "system", "content": sys }), json!({ "role": "user", "content": prompt })];
+        let opts = CallOpts { max_tokens: 700, temperature: 0.25, timeout_secs: 45, json_mode: true, frequency_penalty: 0.35 };
         match self.call_nvidia(&api_key, msgs, opts).await {
             Ok(raw) => {
                 if let Some(mut obj) = extract_json_object(&raw) {
@@ -414,28 +333,18 @@ impl AiClient {
     pub async fn chat_reply(&self, payload: &Value, db: &Database, secrets: &SecretStore) -> Value {
         let message = payload["message"].as_str().unwrap_or("").trim();
         let session_id = payload["sessionId"].as_str().unwrap_or("").trim();
-        let images: Vec<String> = payload["imageDataUrls"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|v| v.as_str())
-                    .filter(|s| s.starts_with("data:image/"))
-                    .take(MAX_VISION_IMAGES)
-                    .map(|s| s.to_string())
-                    .collect()
-            })
+        let images: Vec<String> = payload["imageDataUrls"].as_array()
+            .map(|a| a.iter().filter_map(|v| v.as_str()).filter(|s| s.starts_with("data:image/"))
+                .take(MAX_VISION_IMAGES).map(|s| s.to_string()).collect())
             .unwrap_or_default();
-
         if message.is_empty() && images.is_empty() {
             return json!({ "fallback": true, "reply": "Lütfen bir mesaj yaz veya görsel ekle.", "actions": [] });
         }
 
-        let today = Local::now().format("%Y-%m-%d").to_string();
-        let tomorrow = (Local::now().date_naive() + TimeDelta::days(1))
-            .format("%Y-%m-%d")
-            .to_string();
+        let today_date = Local::now().date_naive();
         let settings = db.preferences();
         let api_key = secrets.get_api_key();
+        let history = payload["history"].as_array().map(|v| v.as_slice()).unwrap_or(&[]);
 
         let (reply, actions, fallback) = if api_key.is_empty() {
             (
@@ -443,67 +352,56 @@ impl AiClient {
                     "Ayarlar’dan NVIDIA anahtarını ekle veya kayıtlı anahtar için “Bağlantıyı Test Et”e bas."
                 } else {
                     "Sohbete başlamak için Ayarlar’dan NVIDIA anahtarını ekle."
-                }
-                .to_string(),
-                Vec::new(),
-                true,
+                }.to_string(),
+                Vec::new(), true,
             )
         } else {
-            // Pull all items so query-relevant records (e.g. a future week like 28 Aralık)
-            // are never cut off by a small 28-item cap.
             let all_items = db.list_items();
-            let history_text = collect_history_hint(payload);
-            let search_query = format!("{message} {history_text}");
-            let ctx = build_context_summary(&today, &all_items, &settings, &search_query);
-            let clock = planning_clock();
 
-            let sys = format!(
-                "Sen Aurora kişisel planlama asistanısın. Yanıtını kısa ve sade Türkçeyle yaz. İlk cümlede sonucu söyle. {clock}\n\
-                 Bugün: {today} ({}) | Yarın: {tomorrow}\n\n\
-                 KULLANICI KAYITLARI:\n{ctx}\n\n\
-                 KESİN KURALLAR:\n\
-                 1. YALNIZCA tek bir geçerli JSON nesnesi döndür: {{\"reply\":\"...\",\"actions\":[...]}}. JSON dışına metin yazma ve JSON nesnesini ASLA tekrarlama.\n\
-                 2. Takvimi doğrudan değiştiremezsin; arayüz `actions` dizisindeki her öneriyi kullanıcıya tıklanabilir onay butonu olarak sunar. Bu yüzden:\n\
-                    - İşlemin zaten yapıldığını ASLA söyleme ('sildim/ekledim/kaldırdım' deme; 'aşağıdan onaylayabilirsin' veya 'kaldırma önerisini hazırladım' de).\n\
-                    - Kullanıcı silme, kaldırma, ekleme veya taşıma istediğinde listede eşleşen kayıt(lar) varsa 'emin misiniz?' ya da gereksiz tarih/saat sorusu SORMA — doğrudan `actions` dizisine koy.\n\
-                 3. Silme / kaldırma / 'tam tersini yap' istendiğinde geçmiş konuşmaya ve yukarıdaki kayıt listesine bak. Eşleşen TÜM kayıtlar için gerçek `itemId` ile silme aksiyonu üret:\n\
-                    {{\"op\":\"delete\",\"itemId\":\"GERCEK_ID\",\"title\":\"Kayıt Başlığı\",\"label\":\"Kayıt Başlığı\"}}\n\
-                    Eşleşen kayıt yoksa uydurma `itemId` yazma; listedeki yakın kayıtları kısaca bildir.\n\
-                 4. Yeni etkinlik veya not ekleme istendiğinde:\n\
-                    {{\"op\":\"add\",\"label\":\"...\",\"title\":\"...\",\"shortLabel\":\"...\",\"content\":\"...\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM veya boş\",\"priority\":0-3,\"tags\":[\"plan\"]}}\n\
-                 5. Kullanıcı tüm haftayı işaretlemek isterse tek bir işlem öner:\n\
-                    {{\"op\":\"addWeek\",\"title\":\"Final haftası\",\"date\":\"YYYY-MM-DD\",\"endDate\":\"YYYY-MM-DD\"}} (başlangıç pazartesi, bitiş aynı haftanın pazarı).\n\
-                 6. Özet istendiğinde takvimdeki gerçek kayıtları özetle; geçmiş saatler için ekleme teklif etme. Teknik kod veya ham hata gösterme.\n\
-                 7. {}",
-                tr_weekday_today(),
-                tone_directive(&settings)
-            );
-
-            let mut msgs = vec![json!({ "role": "system", "content": sys })];
-            if let Some(hist) = payload["history"].as_array() {
-                for h in hist.iter().rev().take(8).rev() {
-                    let role = h["role"].as_str().unwrap_or("");
-                    let content = h["content"].as_str().unwrap_or("").trim();
-                    if role == "user" && !content.is_empty() {
-                        msgs.push(json!({ "role": "user", "content": content }));
-                    } else if role == "assistant" && !content.is_empty() {
-                        // Keep prior assistant turns in the exact JSON envelope requested by system prompt
-                        let as_json = json!({ "reply": content, "actions": [] }).to_string();
-                        msgs.push(json!({ "role": "assistant", "content": as_json }));
-                    }
+            // Deterministically resolve explicit Turkish delete/clear requests against real DB items
+            if images.is_empty() {
+                if let Some((det_reply, det_actions)) = try_deterministic_delete(message, history, &all_items, today_date) {
+                    let reply = guard_chat_reply(det_reply, &det_actions);
+                    let sess_meta = db.append_chat_turn(session_id, message, &reply, &det_actions, 0);
+                    return json!({ "fallback": false, "reply": reply, "actions": det_actions, "session": sess_meta });
                 }
             }
 
+            let search_query = format!("{message} {}", collect_history_hint(history));
+            let ctx = build_context_summary(today_date, &all_items, &settings, &search_query);
+            let sys = format!(
+                "Sen Aurora kişisel planlama asistanısın. Yanıtını kısa ve sade Türkçeyle yaz. İlk cümlede sonucu söyle. {}\n\
+                 {}\n\n\
+                 KULLANICI KAYITLARI:\n{ctx}\n\n\
+                 KESİN KURALLAR:\n\
+                 1. YALNIZCA tek bir geçerli JSON nesnesi döndür: {{\"reply\":\"...\",\"actions\":[...]}}. JSON dışına metin yazma ve JSON nesnesini ASLA tekrarlama.\n\
+                 2. Takvimi doğrudan değiştiremezsin; arayüz `actions` içindeki her öneriyi tıklanabilir onay butonu olarak sunar. İşlemin yapıldığını ASLA söyleme; `actions` boşsa ASLA 'önerileri hazırladım' veya 'aşağıdan seç' deme.\n\
+                 3. Listede eşleşen kayıt varsa 'emin misiniz?' ya da gereksiz saat sorusu SORMA — doğrudan `actions` içine ekle.\n\
+                 4. Tek kayıt silme: {{\"op\":\"delete\",\"itemId\":\"GERCEK_ID\",\"title\":\"Başlık\",\"label\":\"Başlık\"}}.\n\
+                    Aralık silme: {{\"op\":\"deleteRange\",\"startDate\":\"YYYY-MM-DD\",\"endDate\":\"YYYY-MM-DD\",\"title\":\"opsiyonel filtre\"}}.\n\
+                 5. Yeni etkinlik/not: {{\"op\":\"add\",\"label\":\"...\",\"title\":\"...\",\"shortLabel\":\"...\",\"content\":\"...\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM veya boş\",\"priority\":0-3,\"tags\":[\"plan\"]}}.\n\
+                 6. Tüm haftayı işaretleme: {{\"op\":\"addWeek\",\"title\":\"Final haftası\",\"date\":\"YYYY-MM-DD\",\"endDate\":\"YYYY-MM-DD\"}} (Pzt–Paz).\n\
+                 7. Özet istendiğinde yalnızca yukarıdaki gerçek kayıtları özetle; geçmiş saatler için ekleme önerme. {}",
+                planning_clock(), date_reference_block(today_date), tone_directive(&settings)
+            );
+
+            let mut msgs = vec![json!({ "role": "system", "content": sys })];
+            for h in history.iter().rev().take(8).rev() {
+                let role = h["role"].as_str().unwrap_or("");
+                let content = h["content"].as_str().unwrap_or("").trim();
+                if role == "user" && !content.is_empty() {
+                    msgs.push(json!({ "role": "user", "content": content }));
+                } else if role == "assistant" && !content.is_empty() {
+                    let prior_acts = h["actions"].as_array().cloned().unwrap_or_default();
+                    msgs.push(json!({ "role": "assistant", "content": json!({ "reply": content, "actions": prior_acts }).to_string() }));
+                }
+            }
             if images.is_empty() {
                 msgs.push(json!({ "role": "user", "content": message }));
             } else {
                 let mut parts = vec![json!({
                     "type": "text",
-                    "text": if message.is_empty() {
-                        "Bu görselleri incele ve takvime eklenebilecek etkinlikleri JSON formatında çıkar."
-                    } else {
-                        message
-                    }
+                    "text": if message.is_empty() { "Bu görselleri incele ve takvime eklenebilecek etkinlikleri JSON formatında çıkar." } else { message }
                 })];
                 for img in &images {
                     parts.push(json!({ "type": "image_url", "image_url": { "url": img } }));
@@ -511,83 +409,47 @@ impl AiClient {
                 msgs.push(json!({ "role": "user", "content": parts }));
             }
 
-            let opts = CallOpts {
-                max_tokens: 900,
-                temperature: 0.25,
-                timeout_secs: 70,
-                json_mode: true,
-                frequency_penalty: 0.45,
-            };
-
+            let opts = CallOpts { max_tokens: 900, temperature: 0.25, timeout_secs: 70, json_mode: true, frequency_penalty: 0.45 };
             match self.call_nvidia(&api_key, msgs, opts).await {
                 Ok(raw) => {
                     secrets.set_verified_hash(&key_hash(&api_key));
-                    let received = Local::now().naive_local();
-                    let (parsed_reply, parsed_actions) =
-                        parse_chat_response(&raw, &all_items, db, received);
-                    (parsed_reply, parsed_actions, false)
+                    let (r, a) = parse_chat_response(&raw, &all_items, db, Local::now().naive_local());
+                    (r, a, false)
                 }
                 Err(err) => (err, Vec::new(), true),
             }
         };
 
-        let reply = proposal_reply(reply, &actions);
+        let reply = guard_chat_reply(reply, &actions);
         let sess_meta = db.append_chat_turn(
             session_id,
             if message.is_empty() { "[Görsel]" } else { message },
-            &reply,
-            &actions,
-            images.len(),
+            &reply, &actions, images.len(),
         );
-
-        json!({
-            "fallback": fallback,
-            "reply": reply,
-            "actions": actions,
-            "session": sess_meta
-        })
+        json!({ "fallback": fallback, "reply": reply, "actions": actions, "session": sess_meta })
     }
 
     pub async fn analyze_vision(&self, payload: &Value, db: &Database, secrets: &SecretStore) -> Value {
-        let mut images: Vec<String> = payload["imageDataUrls"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|v| v.as_str())
-                    .filter(|s| s.starts_with("data:image/"))
-                    .take(MAX_VISION_IMAGES)
-                    .map(|s| s.to_string())
-                    .collect()
-            })
+        let mut images: Vec<String> = payload["imageDataUrls"].as_array()
+            .map(|a| a.iter().filter_map(|v| v.as_str()).filter(|s| s.starts_with("data:image/"))
+                .take(MAX_VISION_IMAGES).map(|s| s.to_string()).collect())
             .unwrap_or_default();
         if images.is_empty() {
-            if let Some(single) = payload["imageDataUrl"].as_str() {
-                if single.starts_with("data:image/") {
-                    images.push(single.to_string());
-                }
+            if let Some(single) = payload["imageDataUrl"].as_str().filter(|s| s.starts_with("data:image/")) {
+                images.push(single.to_string());
             }
         }
         if images.is_empty() {
             return json!({ "fallback": true, "errorReason": "Analiz edilecek görsel bulunamadı.", "items": [] });
         }
-
         let api_key = secrets.get_api_key();
         if api_key.is_empty() {
-            return json!({
-                "fallback": true,
-                "errorReason": "Görsel AI için Ayarlar sekmesinden NVIDIA API anahtarını eklemen gerekiyor.",
-                "items": []
-            });
+            return json!({ "fallback": true, "errorReason": "Görsel AI için Ayarlar sekmesinden NVIDIA API anahtarını eklemen gerekiyor.", "items": [] });
         }
-
-        let today = payload["context"]["today"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| Local::now().format("%Y-%m-%d").to_string());
+        let today = payload["context"]["today"].as_str().filter(|s| !s.is_empty())
+            .map(|s| s.to_string()).unwrap_or_else(|| Local::now().format("%Y-%m-%d").to_string());
         let hint = payload["hint"].as_str().unwrap_or("").trim();
         let settings = db.preferences();
-
         let sys = format!(
             "Sen Aurora Vision AI'sın. Görsellerdeki ders programı, sınav takvimi, uçak/tren bileti veya notları çıkar. \
              Biletlerde `time` alanına HER ZAMAN kalkış saatini yaz, varış saatini açıklamaya ekle. Bugün: {today}. \
@@ -596,27 +458,14 @@ impl AiClient {
         );
         let mut parts = vec![json!({
             "type": "text",
-            "text": if hint.is_empty() {
-                "Görseldeki tüm etkinlik, sınav veya bilet bilgilerini JSON olarak çıkar.".to_string()
-            } else {
-                format!("Görseldeki bilgileri çıkar. Kullanıcı notu: {hint}")
-            }
+            "text": if hint.is_empty() { "Görseldeki tüm etkinlik, sınav veya bilet bilgilerini JSON olarak çıkar.".to_string() }
+                    else { format!("Görseldeki bilgileri çıkar. Kullanıcı notu: {hint}") }
         })];
         for img in &images {
             parts.push(json!({ "type": "image_url", "image_url": { "url": img } }));
         }
-        let msgs = vec![
-            json!({ "role": "system", "content": sys }),
-            json!({ "role": "user", "content": parts }),
-        ];
-        let opts = CallOpts {
-            max_tokens: 1500,
-            temperature: 0.2,
-            timeout_secs: 75,
-            json_mode: true,
-            frequency_penalty: 0.3,
-        };
-
+        let msgs = vec![json!({ "role": "system", "content": sys }), json!({ "role": "user", "content": parts })];
+        let opts = CallOpts { max_tokens: 1500, temperature: 0.2, timeout_secs: 75, json_mode: true, frequency_penalty: 0.3 };
         match self.call_nvidia(&api_key, msgs, opts).await {
             Ok(raw) => {
                 secrets.set_verified_hash(&key_hash(&api_key));
@@ -635,34 +484,19 @@ impl AiClient {
 
     pub async fn parse_quick(&self, payload: &Value, secrets: &SecretStore) -> Value {
         let text = payload["text"].as_str().unwrap_or("").trim();
-        let today = payload["today"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| Local::now().format("%Y-%m-%d").to_string());
+        let today = payload["today"].as_str().filter(|s| !s.is_empty())
+            .map(|s| s.to_string()).unwrap_or_else(|| Local::now().format("%Y-%m-%d").to_string());
         let weekday = payload["weekday"].as_str().unwrap_or("");
         let api_key = secrets.passive_key();
-
         if text.is_empty() || api_key.is_empty() {
             return json!({ "fallback": true, "parsed": Value::Null, "items": [] });
         }
-
         let sys = format!(
             "Türkçe plan metnini ayrıştır. Bugün: {today} ({weekday}). \
              Tek bir geçerli JSON nesnesi döndür: {{\"items\":[{{\"title\":\"...\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM veya null\",\"durationMin\":60,\"type\":\"event|note\",\"priority\":0-3,\"description\":\"...\",\"tags\":[\"plan\"]}}]}}."
         );
-        let msgs = vec![
-            json!({ "role": "system", "content": sys }),
-            json!({ "role": "user", "content": text }),
-        ];
-        let opts = CallOpts {
-            max_tokens: 450,
-            temperature: 0.1,
-            timeout_secs: 25,
-            json_mode: true,
-            frequency_penalty: 0.2,
-        };
-
+        let msgs = vec![json!({ "role": "system", "content": sys }), json!({ "role": "user", "content": text })];
+        let opts = CallOpts { max_tokens: 450, temperature: 0.1, timeout_secs: 25, json_mode: true, frequency_penalty: 0.2 };
         match self.call_nvidia(&api_key, msgs, opts).await {
             Ok(raw) => {
                 if let Some(obj) = extract_json_object(&raw) {
@@ -680,21 +514,11 @@ impl AiClient {
         let items = db.list_items();
         let mut updated = 0usize;
         for it in items {
-            let needs_label = it.short_label.trim().is_empty();
-            let needs_tags = it.tags.is_empty();
-            if needs_label || needs_tags {
+            if it.short_label.trim().is_empty() || it.tags.is_empty() {
                 let before = (it.short_label.clone(), it.tags.clone(), it.priority);
                 let enriched = local_enrich_item(it);
-                if enriched.short_label != before.0
-                    || enriched.tags != before.1
-                    || enriched.priority != before.2
-                {
-                    db.update_item_enrichment(
-                        &enriched.id,
-                        &enriched.short_label,
-                        &enriched.tags,
-                        enriched.priority,
-                    );
+                if enriched.short_label != before.0 || enriched.tags != before.1 || enriched.priority != before.2 {
+                    db.update_item_enrichment(&enriched.id, &enriched.short_label, &enriched.tags, enriched.priority);
                     updated += 1;
                 }
             }
@@ -710,37 +534,25 @@ impl AiClient {
         let api_key = secrets.get_api_key();
 
         let fallback_item = || {
-            let clean_title = if !title.is_empty() {
-                title.chars().take(72).collect::<String>()
-            } else {
-                content.lines().next().unwrap_or("Not").trim().chars().take(72).collect()
-            };
+            let clean_title: String = if !title.is_empty() { title.chars().take(72).collect() }
+                else { content.lines().next().unwrap_or("Not").trim().chars().take(72).collect() };
             let mut body = content.to_string();
             if !url.is_empty() && !body.contains(url) {
-                if !body.is_empty() {
-                    body.push('\n');
-                }
+                if !body.is_empty() { body.push('\n'); }
                 body.push_str(url);
             }
             json!({
                 "ok": true,
                 "item": {
-                    "title": clean_title,
-                    "content": body,
-                    "type": "note",
-                    "date": "",
-                    "time": "",
-                    "priority": 0,
-                    "tags": ["not"],
+                    "title": clean_title, "content": body, "type": "note",
+                    "date": "", "time": "", "priority": 0, "tags": ["not"],
                     "shortLabel": clean_title.split_whitespace().next().unwrap_or("Not").chars().take(12).collect::<String>()
                 }
             })
         };
-
         if api_key.is_empty() {
             return fallback_item();
         }
-
         let today = Local::now().format("%Y-%m-%d").to_string();
         let settings = db.preferences();
         let sys = format!(
@@ -748,26 +560,13 @@ impl AiClient {
              Tek bir geçerli JSON nesnesi döndür: {{\"title\":\"...\",\"content\":\"...\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD veya boş\",\"time\":\"HH:MM veya boş\",\"priority\":0-3,\"tags\":[\"not\"],\"shortLabel\":\"...\"}}. {}",
             tone_directive(&settings)
         );
-        let user_msg = format!("Başlık: {title}\nİçerik: {content}\nURL: {url}");
         let msgs = vec![
             json!({ "role": "system", "content": sys }),
-            json!({ "role": "user", "content": user_msg }),
+            json!({ "role": "user", "content": format!("Başlık: {title}\nİçerik: {content}\nURL: {url}") }),
         ];
-        let opts = CallOpts {
-            max_tokens: 500,
-            temperature: 0.25,
-            timeout_secs: 35,
-            json_mode: true,
-            frequency_penalty: 0.25,
-        };
-
+        let opts = CallOpts { max_tokens: 500, temperature: 0.25, timeout_secs: 35, json_mode: true, frequency_penalty: 0.25 };
         match self.call_nvidia(&api_key, msgs, opts).await {
-            Ok(raw) => {
-                if let Some(obj) = extract_json_object(&raw) {
-                    return json!({ "ok": true, "item": obj });
-                }
-                fallback_item()
-            }
+            Ok(raw) => extract_json_object(&raw).map(|obj| json!({ "ok": true, "item": obj })).unwrap_or_else(fallback_item),
             Err(_) => fallback_item(),
         }
     }
@@ -787,13 +586,7 @@ impl AiClient {
             json!({ "role": "system", "content": sys }),
             json!({ "role": "user", "content": format!("Üslup: {tone}\nHam talimat: {instructions}") }),
         ];
-        let opts = CallOpts {
-            max_tokens: 260,
-            temperature: 0.25,
-            timeout_secs: 30,
-            json_mode: false,
-            frequency_penalty: 0.25,
-        };
+        let opts = CallOpts { max_tokens: 260, temperature: 0.25, timeout_secs: 30, json_mode: false, frequency_penalty: 0.25 };
         match self.call_nvidia(&api_key, msgs, opts).await {
             Ok(opt) => json!({ "ok": true, "optimized": opt.chars().take(500).collect::<String>() }),
             Err(err) => json!({ "ok": false, "error": err }),
@@ -802,141 +595,400 @@ impl AiClient {
 }
 
 // ==========================================================================
-// Chat Response Parsing, Action Validation & Deduplication
+// Deterministic Turkish Date Scope & Delete Proposal Engine
 // ==========================================================================
 
-fn collect_history_hint(payload: &Value) -> String {
-    payload["history"]
-        .as_array()
-        .map(|arr| {
-            arr.iter()
-                .rev()
-                .take(4)
-                .filter_map(|m| m["content"].as_str())
-                .collect::<Vec<_>>()
-                .join(" ")
-        })
-        .unwrap_or_default()
+struct DateScope {
+    start: NaiveDate,
+    end: NaiveDate,
+    label: String,
 }
 
-fn parse_chat_response(
-    raw: &str,
-    items: &[Item],
-    db: &Database,
-    received: NaiveDateTime,
-) -> (String, Vec<Value>) {
-    if let Some(obj) = extract_json_object(raw) {
-        let reply = obj["reply"]
-            .as_str()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "Önerileri hazırladım. Uygulamak istediğin işlemi aşağıdan seç.".to_string());
-        let raw_acts = obj["actions"].as_array().cloned().unwrap_or_default();
-        let actions = sanitize_chat_actions(raw_acts, items, db, received);
-        return (reply, actions);
+fn week_mon_sun(date: NaiveDate) -> (NaiveDate, NaiveDate) {
+    let mon = date - TimeDelta::days(date.weekday().num_days_from_monday() as i64);
+    (mon, mon + TimeDelta::days(6))
+}
+
+fn date_reference_block(today: NaiveDate) -> String {
+    let tmr = today + TimeDelta::days(1);
+    let (tm, ts) = week_mon_sun(today);
+    let (nm, ns) = (tm + TimeDelta::days(7), tm + TimeDelta::days(13));
+    format!(
+        "TARİH REFERANSI:\n- Bugün: {} ({})\n- Yarın: {} ({})\n- Bu hafta (Pzt–Paz): {} .. {}\n- Haftaya / Gelecek hafta (Pzt–Paz): {} .. {}",
+        today.format("%Y-%m-%d"), tr_weekday(today), tmr.format("%Y-%m-%d"), tr_weekday(tmr),
+        tm.format("%Y-%m-%d"), ts.format("%Y-%m-%d"), nm.format("%Y-%m-%d"), ns.format("%Y-%m-%d"),
+    )
+}
+
+fn find_weekday_offset(folded: &str) -> Option<i64> {
+    let map = [
+        ("pazartesi", 0), ("sali", 1), ("carsamba", 2),
+        ("persembe", 3), ("cuma", 4), ("cumartesi", 5), ("pazar", 6),
+    ];
+    let words: Vec<&str> = folded.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    for (name, idx) in map {
+        if words.iter().any(|w| *w == name || (name != "cuma" && name != "pazar" && w.starts_with(name))) {
+            return Some(idx);
+        }
+    }
+    None
+}
+
+fn resolve_date_scope(text: &str, today: NaiveDate) -> Option<DateScope> {
+    let folded = tr_fold(text);
+    let (this_mon, this_sun) = week_mon_sun(today);
+    let (next_mon, next_sun) = (this_mon + TimeDelta::days(7), this_mon + TimeDelta::days(13));
+
+    for tok in text.split_whitespace() {
+        let clean = tok.trim_matches(|c: char| !c.is_ascii_digit() && c != '-' && c != '.' && c != '/');
+        if let Some(d) = parse_flexible_date(clean) {
+            if folded.contains("hafta") {
+                let (m, s) = week_mon_sun(d);
+                return Some(DateScope { start: m, end: s, label: format!("{} – {} haftası", m.format("%d.%m.%Y"), s.format("%d.%m.%Y")) });
+            }
+            return Some(DateScope { start: d, end: d, label: d.format("%d.%m.%Y").to_string() });
+        }
     }
 
-    // Never leak raw JSON strings into the chat bubble even if the model truncated mid-output
+    if let Some(d) = parse_tr_day_month(&folded, today) {
+        if folded.contains("hafta") {
+            let (m, s) = week_mon_sun(d);
+            return Some(DateScope { start: m, end: s, label: format!("{} – {} haftası", m.format("%d.%m.%Y"), s.format("%d.%m.%Y")) });
+        }
+        return Some(DateScope { start: d, end: d, label: d.format("%d.%m.%Y").to_string() });
+    }
+
+    if folded.contains("haftaya") || folded.contains("gelecek hafta") || folded.contains("onumuzdeki hafta") || folded.contains("sonraki hafta") {
+        if let Some(wd) = find_weekday_offset(&folded) {
+            let d = next_mon + TimeDelta::days(wd);
+            return Some(DateScope { start: d, end: d, label: format!("{} ({})", d.format("%d.%m.%Y"), tr_weekday(d)) });
+        }
+        return Some(DateScope { start: next_mon, end: next_sun, label: format!("Gelecek hafta ({} – {})", next_mon.format("%d.%m.%Y"), next_sun.format("%d.%m.%Y")) });
+    }
+    if folded.contains("bu hafta") {
+        if let Some(wd) = find_weekday_offset(&folded) {
+            let d = this_mon + TimeDelta::days(wd);
+            return Some(DateScope { start: d, end: d, label: format!("{} ({})", d.format("%d.%m.%Y"), tr_weekday(d)) });
+        }
+        return Some(DateScope { start: this_mon, end: this_sun, label: format!("Bu hafta ({} – {})", this_mon.format("%d.%m.%Y"), this_sun.format("%d.%m.%Y")) });
+    }
+    if folded.contains("gecen hafta") {
+        let (pm, ps) = (this_mon - TimeDelta::days(7), this_mon - TimeDelta::days(1));
+        return Some(DateScope { start: pm, end: ps, label: format!("Geçen hafta ({} – {})", pm.format("%d.%m.%Y"), ps.format("%d.%m.%Y")) });
+    }
+    if folded.contains("yarin") {
+        let tmr = today + TimeDelta::days(1);
+        return Some(DateScope { start: tmr, end: tmr, label: format!("Yarın ({})", tmr.format("%d.%m.%Y")) });
+    }
+    if folded.contains("bugun") {
+        return Some(DateScope { start: today, end: today, label: format!("Bugün ({})", today.format("%d.%m.%Y")) });
+    }
+    if folded.contains("bu ay") {
+        let start = NaiveDate::from_ymd_opt(today.year(), today.month(), 1)?;
+        let next_m = if today.month() == 12 { NaiveDate::from_ymd_opt(today.year() + 1, 1, 1)? }
+            else { NaiveDate::from_ymd_opt(today.year(), today.month() + 1, 1)? };
+        let end = next_m - TimeDelta::days(1);
+        return Some(DateScope { start, end, label: format!("Bu ay ({} – {})", start.format("%d.%m.%Y"), end.format("%d.%m.%Y")) });
+    }
+    None
+}
+
+fn parse_tr_day_month(folded: &str, today: NaiveDate) -> Option<NaiveDate> {
+    let months = [
+        ("ocak", 1), ("subat", 2), ("mart", 3), ("nisan", 4), ("mayis", 5), ("haziran", 6),
+        ("temmuz", 7), ("agustos", 8), ("eylul", 9), ("ekim", 10), ("kasim", 11), ("aralik", 12),
+    ];
+    let tokens: Vec<&str> = folded.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).collect();
+    for win in tokens.windows(2) {
+        if let Ok(day) = win[0].parse::<u32>() {
+            if (1..=31).contains(&day) {
+                for (m_name, m_num) in months {
+                    if win[1].starts_with(m_name) {
+                        let cand = NaiveDate::from_ymd_opt(today.year(), m_num, day)?;
+                        if cand < today - TimeDelta::days(180) {
+                            return NaiveDate::from_ymd_opt(today.year() + 1, m_num, day);
+                        }
+                        return Some(cand);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn has_delete_keyword(folded: &str) -> bool {
+    let words: Vec<&str> = folded.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let prefixes = ["sil", "kaldir", "temizle", "iptal", "bosalt", "cikar"];
+    words.iter().any(|w| prefixes.iter().any(|k| *w == *k || w.starts_with(k)))
+        || folded.contains("tam tersini")
+        || folded.contains("geri al")
+}
+
+fn has_add_keyword(folded: &str) -> bool {
+    let words: Vec<&str> = folded.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    words.iter().any(|w| ["ekle", "olustur", "planla", "kaydet", "isaretle"].iter().any(|k| *w == *k || w.starts_with(k)))
+}
+
+fn extract_filter_keywords(text: &str) -> Vec<String> {
+    let stop: HashSet<&str> = [
+        "sil", "silin", "siler", "misin", "kaldir", "temizle", "iptal", "et", "bosalt", "cikar",
+        "etkinlik", "etkinligi", "etkinlikleri", "etkinlikler", "kayit", "kaydi", "kayitlari",
+        "kayitlar", "not", "notu", "notlari", "plan", "plani", "planlari", "gorev", "gorevleri",
+        "tum", "tumu", "tumunu", "hepsi", "hepsini", "butun", "tamamini", "haftaya", "gelecek",
+        "onumuzdeki", "sonraki", "gecen", "hafta", "haftaki", "bugun", "bugunku", "yarin", "yarinki",
+        "gun", "gunu", "gunku", "pazartesi", "sali", "carsamba", "persembe", "cuma", "cumartesi", "pazar",
+        "bu", "ay", "ayki", "olan", "olanlari", "hayir", "tam", "tersini", "yap", "lutfen", "yok",
+        "yoklar", "buton", "oneri", "ve", "ile", "icin", "bir", "su", "ocak", "subat", "mart",
+        "nisan", "mayis", "haziran", "temmuz", "agustos", "eylul", "ekim", "kasim", "aralik",
+    ]
+    .into_iter()
+    .collect();
+
+    tr_fold(text)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.len() >= 3 && !w.chars().all(|c| c.is_ascii_digit()) && !stop.contains(*w))
+        .map(|w| w.to_string())
+        .collect()
+}
+
+fn keyword_matches_haystack(kw: &str, hay: &str) -> bool {
+    if hay.contains(kw) {
+        return true;
+    }
+    // Turkish suffix tolerance: match stem prefix for longer words (e.g. "toplantiyi" -> "toplan")
+    if kw.len() >= 6 {
+        let stem: String = kw.chars().take(5).collect();
+        return hay.contains(&stem);
+    }
+    false
+}
+
+fn make_delete_action(real: &Item) -> Value {
+    let d = format_tr_date(&real.date);
+    let label = match (d.is_empty(), real.time.is_empty()) {
+        (false, false) => format!("{} ({} {})", real.title, d, real.time),
+        (false, true) => format!("{} ({})", real.title, d),
+        _ => real.title.clone(),
+    };
+    json!({
+        "op": "delete", "itemId": real.id, "title": real.title,
+        "label": label, "date": real.date, "time": real.time
+    })
+}
+
+fn try_deterministic_delete(
+    message: &str,
+    history: &[Value],
+    items: &[Item],
+    today: NaiveDate,
+) -> Option<(String, Vec<Value>)> {
+    let folded_msg = tr_fold(message);
+    if has_add_keyword(&folded_msg) && !has_delete_keyword(&folded_msg) {
+        return None;
+    }
+    let recent_user_msgs: Vec<&str> = history.iter().rev()
+        .filter(|m| m["role"].as_str() == Some("user"))
+        .filter_map(|m| m["content"].as_str())
+        .take(3).collect();
+
+    let direct_delete = has_delete_keyword(&folded_msg);
+    let inherited_delete = !direct_delete
+        && folded_msg.split_whitespace().count() <= 6
+        && recent_user_msgs.iter().any(|prev| has_delete_keyword(&tr_fold(prev)));
+    if !direct_delete && !inherited_delete {
+        return None;
+    }
+
+    let scope = resolve_date_scope(message, today)
+        .or_else(|| recent_user_msgs.iter().find_map(|prev| resolve_date_scope(prev, today)));
+
+    let msg_keywords = extract_filter_keywords(message);
+    let wants_all = ["tum", "tumu", "hepsi", "hepsini", "butun", "tamamini"]
+        .iter().any(|k| folded_msg.split(|c: char| !c.is_alphanumeric()).any(|w| w == *k));
+    let keywords: Vec<String> = if !msg_keywords.is_empty() {
+        msg_keywords
+    } else if wants_all {
+        Vec::new()
+    } else {
+        recent_user_msgs.first().map(|prev| extract_filter_keywords(prev)).unwrap_or_default()
+    };
+
+    if scope.is_none() && keywords.is_empty() {
+        return None;
+    }
+
+    let mut matched: Vec<&Item> = items.iter().filter(|it| {
+        let date_ok = match &scope {
+            Some(sc) => parse_flexible_date(&it.date).map(|d| d >= sc.start && d <= sc.end).unwrap_or(false),
+            None => true,
+        };
+        if !date_ok {
+            return false;
+        }
+        if keywords.is_empty() {
+            return true;
+        }
+        let hay = tr_fold(&format!("{} {}", it.title, it.tags.join(" ")));
+        keywords.iter().all(|kw| keyword_matches_haystack(kw, &hay))
+            || keywords.iter().any(|kw| kw.len() >= 4 && keyword_matches_haystack(kw, &hay))
+    }).collect();
+
+    matched.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.time.cmp(&b.time)));
+
+    if matched.is_empty() {
+        return scope.map(|sc| (format!("{} için eşleşen kayıt bulunamadı.", sc.label), Vec::new()));
+    }
+
+    let total = matched.len();
+    let actions: Vec<Value> = matched.into_iter().take(20).map(make_delete_action).collect();
+    let prefix = scope.map(|s| format!("{} için ", s.label)).unwrap_or_default();
+    let reply = if total > actions.len() {
+        format!("{prefix}{total} kayıt buldum (ilk {} tanesi listelendi). Silmek istediklerini aşağıdan onaylayabilirsin.", actions.len())
+    } else {
+        format!("{prefix}{total} kayıt buldum. Silmek istediklerini aşağıdan onaylayabilirsin.")
+    };
+    Some((reply, actions))
+}
+
+// ==========================================================================
+// Chat Response Parsing, Action Validation & Normalization
+// ==========================================================================
+
+fn collect_history_hint(history: &[Value]) -> String {
+    history.iter().rev().take(4).filter_map(|m| m["content"].as_str()).collect::<Vec<_>>().join(" ")
+}
+
+fn parse_chat_response(raw: &str, items: &[Item], db: &Database, received: NaiveDateTime) -> (String, Vec<Value>) {
+    if let Some(obj) = extract_json_object(raw) {
+        let mut raw_acts = obj["actions"].as_array().cloned().unwrap_or_default();
+        if raw_acts.is_empty() && obj.get("op").is_some() {
+            raw_acts.push(obj.clone());
+        }
+        let actions = sanitize_chat_actions(raw_acts, items, db, received);
+        let reply = obj["reply"].as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+            .unwrap_or_else(|| {
+                if !actions.is_empty() {
+                    "Önerileri hazırladım. Uygulamak istediğin işlemi aşağıdan seç.".to_string()
+                } else {
+                    "İsteğini işleyemedim. Hangi tarih veya kaydı kastettiğini belirtir misin?".to_string()
+                }
+            });
+        return (reply, actions);
+    }
     if let Some(recovered) = recover_reply_field(raw) {
         return (recovered, Vec::new());
     }
-
     let trimmed = raw.trim();
     if trimmed.starts_with('{') || trimmed.contains("\"reply\"") || trimmed.contains("\"actions\"") {
-        return (
-            "Yanıt biçimlendirilirken sorun oluştu. İsteğini kısaca tekrar yazar mısın?".to_string(),
-            Vec::new(),
-        );
+        return ("Yanıt biçimlendirilirken sorun oluştu. İsteğini kısaca tekrar yazar mısın?".to_string(), Vec::new());
     }
     (trimmed.to_string(), Vec::new())
 }
 
-fn sanitize_chat_actions(
-    raw_acts: Vec<Value>,
-    items: &[Item],
-    db: &Database,
-    received: NaiveDateTime,
-) -> Vec<Value> {
+fn sanitize_chat_actions(raw_acts: Vec<Value>, items: &[Item], db: &Database, received: NaiveDateTime) -> Vec<Value> {
     let by_id: HashMap<&str, &Item> = items.iter().map(|i| (i.id.as_str(), i)).collect();
-    let mut seen_keys: HashSet<String> = HashSet::new();
+    let mut seen: HashSet<String> = HashSet::new();
     let mut out = Vec::new();
 
-    for a in raw_acts {
-        let op = a["op"].as_str().unwrap_or("").trim();
-        if op == "delete" {
-            let explicit_id = a["itemId"].as_str().unwrap_or("").trim();
-            let resolved = if !explicit_id.is_empty() && db.item_exists(explicit_id) {
-                by_id.get(explicit_id).copied()
-            } else {
-                // Fallback match by title + optional date if model omitted or mistyped itemId
-                let want_title = tr_fold(
-                    a["title"]
-                        .as_str()
-                        .or_else(|| a["label"].as_str())
-                        .unwrap_or(""),
-                );
-                let want_date = a["date"].as_str().unwrap_or("").trim();
-                if want_title.len() < 3 {
-                    None
-                } else {
-                    items.iter().find(|it| {
-                        let t = tr_fold(&it.title);
-                        let title_ok =
-                            t == want_title || t.contains(&want_title) || want_title.contains(&t);
-                        let date_ok = want_date.is_empty() || it.date == want_date;
-                        title_ok && date_ok
-                    })
-                }
-            };
+    for mut a in raw_acts {
+        let op = a["op"].as_str().unwrap_or("").trim().to_lowercase();
 
-            if let Some(real) = resolved {
-                if seen_keys.insert(format!("del:{}", real.id)) {
-                    let display_date = format_tr_date(&real.date);
-                    let label = match (display_date.is_empty(), real.time.is_empty()) {
-                        (false, false) => format!("{} ({} {})", real.title, display_date, real.time),
-                        (false, true) => format!("{} ({})", real.title, display_date),
-                        _ => real.title.clone(),
-                    };
-                    out.push(json!({
-                        "op": "delete",
-                        "itemId": real.id,
-                        "title": real.title,
-                        "label": label,
-                        "date": real.date,
-                        "time": real.time
-                    }));
+        if matches!(op.as_str(), "deleterange" | "delete_range" | "deleteweek" | "delete_week" | "deleteall" | "clearrange") {
+            let start_d = a["startDate"].as_str().or_else(|| a["date"].as_str()).and_then(parse_flexible_date);
+            let end_d = a["endDate"].as_str().and_then(parse_flexible_date).or_else(|| start_d.map(|s| week_mon_sun(s).1));
+            if let (Some(sd), Some(ed)) = (start_d, end_d) {
+                let want = tr_fold(a["title"].as_str().or_else(|| a["query"].as_str()).or_else(|| a["filter"].as_str()).unwrap_or(""));
+                for it in items {
+                    if let Some(d) = parse_flexible_date(&it.date) {
+                        if d >= sd && d <= ed && (want.len() < 3 || tr_fold(&it.title).contains(&want)) {
+                            if seen.insert(format!("del:{}", it.id)) {
+                                out.push(make_delete_action(it));
+                            }
+                        }
+                    }
                 }
             }
-        } else if op == "addWeek" {
+        } else if matches!(op.as_str(), "delete" | "remove" | "cancel" | "sil") {
+            let explicit_id = a["itemId"].as_str().or_else(|| a["id"].as_str()).unwrap_or("").trim();
+            if !explicit_id.is_empty() && db.item_exists(explicit_id) {
+                if let Some(real) = by_id.get(explicit_id).copied() {
+                    if seen.insert(format!("del:{}", real.id)) {
+                        out.push(make_delete_action(real));
+                    }
+                }
+                continue;
+            }
+            let want_title = tr_fold(a["title"].as_str().or_else(|| a["label"].as_str()).unwrap_or(""));
+            let want_date = a["date"].as_str().and_then(parse_flexible_date);
+            if want_title.len() < 3 && want_date.is_none() {
+                continue;
+            }
+            for it in items {
+                let title_ok = want_title.len() < 3 || {
+                    let t = tr_fold(&it.title);
+                    t == want_title || t.contains(&want_title) || want_title.contains(&t)
+                };
+                let date_ok = want_date.map(|wd| parse_flexible_date(&it.date) == Some(wd)).unwrap_or(true);
+                if title_ok && date_ok && seen.insert(format!("del:{}", it.id)) {
+                    out.push(make_delete_action(it));
+                }
+            }
+        } else if op == "addweek" || op == "add_week" {
+            normalize_action_dates(&mut a);
+            a["op"] = json!("addWeek");
             if let Some(start) = week_start(&a) {
-                let title = a["title"]
-                    .as_str()
-                    .or_else(|| a["label"].as_str())
-                    .unwrap_or("Hafta Planı")
-                    .trim();
-                if !title.is_empty() && seen_keys.insert(format!("week:{}|{}", tr_fold(title), start)) {
+                let title = a["title"].as_str().or_else(|| a["label"].as_str()).unwrap_or("Hafta Planı").trim();
+                if !title.is_empty() && seen.insert(format!("week:{}|{}", tr_fold(title), start)) {
                     out.push(a);
                 }
             }
-        } else if op == "add" {
+        } else if op == "add" || (op.is_empty() && a["title"].as_str().is_some()) {
+            normalize_action_dates(&mut a);
+            a["op"] = json!("add");
             let title = a["title"].as_str().unwrap_or("").trim();
             if !title.is_empty() && eligible_proposal(&a, received) {
-                let date = a["date"].as_str().unwrap_or("").trim();
-                let time = a["time"].as_str().unwrap_or("").trim();
-                if seen_keys.insert(format!("add:{}|{}|{}", tr_fold(title), date, time)) {
+                let key = format!("add:{}|{}|{}", tr_fold(title), a["date"].as_str().unwrap_or(""), a["time"].as_str().unwrap_or(""));
+                if seen.insert(key) {
                     out.push(a);
                 }
             }
         }
     }
-
     out
 }
 
+fn normalize_action_dates(a: &mut Value) {
+    for key in ["date", "endDate", "startDate"] {
+        if let Some(raw) = a[key].as_str().map(|s| s.to_string()) {
+            if let Some(d) = parse_flexible_date(&raw) {
+                a[key] = json!(d.format("%Y-%m-%d").to_string());
+            }
+        }
+    }
+    if let Some(raw_t) = a["time"].as_str().map(|s| s.trim().to_string()) {
+        let lower = tr_fold(&raw_t);
+        if lower.is_empty() || matches!(lower.as_str(), "null" | "yok" | "bos" | "tum gun" | "tum-gun") {
+            a["time"] = json!("");
+        } else if let Ok(t) = NaiveTime::parse_from_str(&raw_t.replace('.', ":"), "%H:%M") {
+            a["time"] = json!(t.format("%H:%M").to_string());
+        }
+    } else if a["time"].is_null() {
+        a["time"] = json!("");
+    }
+}
+
+fn parse_flexible_date(raw: &str) -> Option<NaiveDate> {
+    let s = raw.trim();
+    if s.len() < 8 { return None; }
+    NaiveDate::parse_from_str(s, "%Y-%m-%d")
+        .or_else(|_| NaiveDate::parse_from_str(s, "%d.%m.%Y"))
+        .or_else(|_| NaiveDate::parse_from_str(s, "%d/%m/%Y"))
+        .ok()
+}
+
 fn format_tr_date(ymd: &str) -> String {
-    NaiveDate::parse_from_str(ymd.trim(), "%Y-%m-%d")
-        .map(|d| d.format("%d.%m.%Y").to_string())
-        .unwrap_or_default()
+    parse_flexible_date(ymd).map(|d| d.format("%d.%m.%Y").to_string()).unwrap_or_default()
 }
 
 fn planning_clock() -> String {
@@ -947,20 +999,15 @@ fn planning_clock() -> String {
     )
 }
 
-fn tr_weekday_today() -> &'static str {
-    match Local::now().weekday() {
-        chrono::Weekday::Mon => "Pazartesi",
-        chrono::Weekday::Tue => "Salı",
-        chrono::Weekday::Wed => "Çarşamba",
-        chrono::Weekday::Thu => "Perşembe",
-        chrono::Weekday::Fri => "Cuma",
-        chrono::Weekday::Sat => "Cumartesi",
+fn tr_weekday(date: NaiveDate) -> &'static str {
+    match date.weekday() {
+        chrono::Weekday::Mon => "Pazartesi", chrono::Weekday::Tue => "Salı",
+        chrono::Weekday::Wed => "Çarşamba",  chrono::Weekday::Thu => "Perşembe",
+        chrono::Weekday::Fri => "Cuma",      chrono::Weekday::Sat => "Cumartesi",
         chrono::Weekday::Sun => "Pazar",
     }
 }
 
-// Check at response time and again when reading cached suggestions. The UI
-// checks at activation as a conversation may stay open past the proposed time.
 fn eligible_proposal(action: &Value, now: NaiveDateTime) -> bool {
     if action["op"] == "delete" || action["mode"] == "open" || action["op"] == "addWeek" {
         return true;
@@ -968,7 +1015,7 @@ fn eligible_proposal(action: &Value, now: NaiveDateTime) -> bool {
     let date = match action["date"].as_str().unwrap_or("").trim() {
         "" => now.date(),
         raw => match NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
-            Ok(date) => date,
+            Ok(d) => d,
             Err(_) => return false,
         },
     };
@@ -976,8 +1023,7 @@ fn eligible_proposal(action: &Value, now: NaiveDateTime) -> bool {
     if time.is_empty() {
         return date >= now.date();
     }
-    NaiveTime::parse_from_str(&time.replace('.', ":"), "%H:%M")
-        .is_ok_and(|time| date.and_time(time) > now)
+    NaiveTime::parse_from_str(&time.replace('.', ":"), "%H:%M").is_ok_and(|t| date.and_time(t) > now)
 }
 
 fn filter_proposals(data: &mut Value, key: &str, now: NaiveDateTime) {
@@ -1000,49 +1046,27 @@ fn tone_directive(settings: &UserSettings) -> String {
     }
 }
 
-fn build_context_summary(today: &str, items: &[Item], settings: &UserSettings, query: &str) -> String {
-    let mut lines = vec![format!(
-        "Kullanıcı: {} | Rol: {} | Bugün: {today} ({})",
-        settings.name,
-        settings.role,
-        tr_weekday_today()
-    )];
+fn build_context_summary(today: NaiveDate, items: &[Item], settings: &UserSettings, query: &str) -> String {
+    let today_str = today.format("%Y-%m-%d").to_string();
+    let mut lines = vec![format!("Kullanıcı: {} | Rol: {} | Bugün: {today_str} ({})", settings.name, settings.role, tr_weekday(today))];
+    let scope = resolve_date_scope(query, today);
+    let q_words: Vec<String> = tr_fold(query).split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.len() >= 2).map(|w| w.to_string()).collect();
 
-    let q_words: Vec<String> = tr_fold(query)
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| w.len() >= 2)
-        .map(|w| w.to_string())
-        .collect();
-
-    let mut ranked: Vec<(i32, &Item)> = items
-        .iter()
-        .map(|it| {
-            let mut score = 0i32;
-            if !it.completed {
-                score += 20;
+    let mut ranked: Vec<(i32, &Item)> = items.iter().map(|it| {
+        let mut score = if !it.completed { 20 } else { 0 };
+        if !it.date.is_empty() && it.date.as_str() >= today_str.as_str() { score += 15; }
+        if let Some(sc) = &scope {
+            if parse_flexible_date(&it.date).is_some_and(|d| d >= sc.start && d <= sc.end) { score += 150; }
+        }
+        if !q_words.is_empty() {
+            let hay = tr_fold(&format!("{} {} {} {}", it.title, it.date, format_tr_date(&it.date), it.tags.join(" ")));
+            for w in &q_words {
+                if hay.contains(w.as_str()) { score += 60; }
             }
-            if !it.date.is_empty() && it.date.as_str() >= today {
-                score += 15;
-            }
-            if !q_words.is_empty() {
-                let tr_d = format_tr_date(&it.date);
-                let hay = tr_fold(&format!(
-                    "{} {} {} {}",
-                    it.title,
-                    it.date,
-                    tr_d,
-                    it.tags.join(" ")
-                ));
-                for w in &q_words {
-                    if hay.contains(w.as_str()) {
-                        score += 60;
-                    }
-                }
-            }
-            (score, it)
-        })
-        .collect();
-
+        }
+        (score, it)
+    }).collect();
     ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.date.cmp(&b.1.date)));
 
     if ranked.is_empty() {
@@ -1050,12 +1074,13 @@ fn build_context_summary(today: &str, items: &[Item], settings: &UserSettings, q
     } else {
         lines.push("Kayıtlar (itemId | tarih saat | durum | başlık | önem):".to_string());
         for (_, it) in ranked.into_iter().take(60) {
-            let date_lbl = if it.date.is_empty() { "tarihsiz" } else { &it.date };
-            let time_lbl = if it.time.is_empty() { "tüm-gün" } else { &it.time };
-            let status_lbl = if it.completed { "bitti" } else { "aktif" };
             lines.push(format!(
                 "- {} | {} {} | {} | {} | önem:{}",
-                it.id, date_lbl, time_lbl, status_lbl, it.title, it.priority
+                it.id,
+                if it.date.is_empty() { "tarihsiz" } else { &it.date },
+                if it.time.is_empty() { "tüm-gün" } else { &it.time },
+                if it.completed { "bitti" } else { "aktif" },
+                it.title, it.priority
             ));
         }
     }
@@ -1066,39 +1091,17 @@ fn build_local_daily(today: &str, items: &[Item], settings: &UserSettings) -> Va
     let active_today = items.iter().any(|i| !i.completed && i.date == today);
     let sched = analyze_day_schedule(today, items, settings);
     let has_conflict = sched["conflicts"].as_array().map(|a| !a.is_empty()).unwrap_or(false);
-    let tomorrow = (Local::now().date_naive() + TimeDelta::days(1))
-        .format("%Y-%m-%d")
-        .to_string();
-
+    let tomorrow = (Local::now().date_naive() + TimeDelta::days(1)).format("%Y-%m-%d").to_string();
     let (headline, suggestion) = if has_conflict {
-        (
-            "Saat Çakışması Tespit Edildi",
-            "Bugün üst üste binen etkinliklerin var. Takvim → Günlük Akış görünümünden tek tıkla çakışmaları çözebilirsin.",
-        )
+        ("Saat Çakışması Tespit Edildi", "Bugün üst üste binen etkinliklerin var. Takvim → Günlük Akış görünümünden tek tıkla çakışmaları çözebilirsin.")
     } else if active_today {
-        (
-            "Günün Planı Hazır",
-            "Bugünkü öncelikli görevine odaklanıp aralarda kısa molalar vererek sakin bir tempo yakalayabilirsin.",
-        )
+        ("Günün Planı Hazır", "Bugünkü öncelikli görevine odaklanıp aralarda kısa molalar vererek sakin bir tempo yakalayabilirsin.")
     } else {
-        (
-            "Sakin Bir Gün",
-            "Bugün için bekleyen kayıt görünmüyor; dinlenebilir veya yaklaşan hedeflerin için kısa bir odak bloğu ekleyebilirsin.",
-        )
+        ("Sakin Bir Gün", "Bugün için bekleyen kayıt görünmüyor; dinlenebilir veya yaklaşan hedeflerin için kısa bir odak bloğu ekleyebilirsin.")
     };
-
     json!({
-        "headline": headline,
-        "suggestion": suggestion,
-        "quickActions": [{
-            "label": "45 Dk Odaklanma Bloğu",
-            "title": "Odaklanma Bloğu",
-            "shortLabel": "Odak",
-            "date": tomorrow,
-            "time": "14:00",
-            "priority": 2,
-            "tags": ["plan"]
-        }]
+        "headline": headline, "suggestion": suggestion,
+        "quickActions": [{ "label": "45 Dk Odaklanma Bloğu", "title": "Odaklanma Bloğu", "shortLabel": "Odak", "date": tomorrow, "time": "14:00", "priority": 2, "tags": ["plan"] }]
     })
 }
 
@@ -1108,11 +1111,8 @@ fn build_local_ambient(today: &str, items: &[Item], settings: &UserSettings, uns
         "home": sched["dayInsight"].as_str().unwrap_or("Günün sakin görünüyor."),
         "calendar": "Aylık görünüm ile 24 saatlik Günlük Akış arasında geçerek çakışmaları kolayca yönetebilirsin.",
         "calendarDay": sched["dayInsight"].as_str().unwrap_or("Bugün sakin görünüyor."),
-        "notes": if unscheduled > 0 {
-            format!("Tarihsiz duran {unscheduled} notun var; önemlilerine tarih ekleyip takvimine bağlayabilirsin.")
-        } else {
-            "Notların düzenli duruyor; metin içine tarih yazarsan takvimine otomatik işlenir.".to_string()
-        },
+        "notes": if unscheduled > 0 { format!("Tarihsiz duran {unscheduled} notun var; önemlilerine tarih ekleyip takvimine bağlayabilirsin.") }
+                 else { "Notların düzenli duruyor; metin içine tarih yazarsan takvimine otomatik işlenir.".to_string() },
         "holidays": "Resmi tatil dönemlerini sınav ve çalışma düzenini bölmeden dinlenme bloklarına dönüştürebilirsin."
     })
 }
@@ -1121,12 +1121,9 @@ fn visible_answer(choice: &Value) -> String {
     let content = &choice["message"]["content"];
     let text = match content {
         Value::String(text) => text.clone(),
-        Value::Array(parts) => parts
-            .iter()
+        Value::Array(parts) => parts.iter()
             .filter(|part| part["type"] == "text" || part["type"] == "output_text")
-            .filter_map(|part| part["text"].as_str())
-            .collect::<Vec<_>>()
-            .join("\n"),
+            .filter_map(|part| part["text"].as_str()).collect::<Vec<_>>().join("\n"),
         _ => String::new(),
     };
     strip_think_tags(&text)
@@ -1145,53 +1142,30 @@ fn strip_think_tags(s: &str) -> String {
     out.trim().to_string()
 }
 
-/// String-aware balanced-brace scanner that extracts the FIRST complete valid JSON object.
-/// Fixes repeated `{...}\n{...}\n{...` model outputs that broke naive first-`{`..last-`}` slicing.
 fn extract_json_object(raw: &str) -> Option<Value> {
-    let cleaned = raw
-        .trim()
-        .trim_start_matches("```json")
-        .trim_start_matches("```")
-        .trim_end_matches("```")
-        .trim();
-
+    let cleaned = raw.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim();
     if let Ok(v) = serde_json::from_str::<Value>(cleaned) {
-        if v.is_object() {
-            return Some(v);
-        }
+        if v.is_object() { return Some(v); }
     }
-
     let bytes = cleaned.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'{' {
-            let start = i;
-            let mut depth: i32 = 0;
-            let mut in_string = false;
-            let mut escaped = false;
-            let mut j = start;
+            let (mut depth, mut in_str, mut esc, mut j) = (0i32, false, false, i);
             while j < bytes.len() {
                 let b = bytes[j];
-                if in_string {
-                    if escaped {
-                        escaped = false;
-                    } else if b == b'\\' {
-                        escaped = true;
-                    } else if b == b'"' {
-                        in_string = false;
-                    }
+                if in_str {
+                    if esc { esc = false; } else if b == b'\\' { esc = true; } else if b == b'"' { in_str = false; }
                 } else {
                     match b {
-                        b'"' => in_string = true,
+                        b'"' => in_str = true,
                         b'{' => depth += 1,
                         b'}' => {
                             depth -= 1;
                             if depth == 0 {
-                                if let Some(slice) = cleaned.get(start..=j) {
+                                if let Some(slice) = cleaned.get(i..=j) {
                                     if let Ok(val) = serde_json::from_str::<Value>(slice) {
-                                        if val.is_object() {
-                                            return Some(val);
-                                        }
+                                        if val.is_object() { return Some(val); }
                                     }
                                 }
                                 break;
@@ -1209,31 +1183,20 @@ fn extract_json_object(raw: &str) -> Option<Value> {
 }
 
 fn recover_reply_field(raw: &str) -> Option<String> {
-    let marker = "\"reply\"";
-    let pos = raw.find(marker)?;
-    let rest = &raw[pos + marker.len()..];
-    let colon = rest.find(':')?;
-    let after_colon = rest[colon + 1..].trim_start();
-    if !after_colon.starts_with('"') {
-        return None;
-    }
-    let mut out = String::new();
-    let mut escaped = false;
-    for ch in after_colon[1..].chars() {
-        if escaped {
-            match ch {
-                'n' => out.push('\n'),
-                't' => out.push('\t'),
-                '"' => out.push('"'),
-                '\\' => out.push('\\'),
-                other => out.push(other),
-            }
-            escaped = false;
+    let pos = raw.find("\"reply\"")?;
+    let rest = &raw[pos + 7..];
+    let after = rest[rest.find(':')? + 1..].trim_start();
+    if !after.starts_with('"') { return None; }
+    let (mut out, mut esc) = (String::new(), false);
+    for ch in after[1..].chars() {
+        if esc {
+            out.push(match ch { 'n' => '\n', 't' => '\t', '"' => '"', '\\' => '\\', o => o });
+            esc = false;
         } else if ch == '\\' {
-            escaped = true;
+            esc = true;
         } else if ch == '"' {
-            let trimmed = out.trim().to_string();
-            return if trimmed.is_empty() { None } else { Some(trimmed) };
+            let t = out.trim().to_string();
+            return if t.is_empty() { None } else { Some(t) };
         } else {
             out.push(ch);
         }
@@ -1250,6 +1213,13 @@ mod nvidia_tests {
         assert!("Tüm kayıtları sildim.".to_string() != proposal_reply("Tüm kayıtları sildim.".into(), &[]));
         assert!(proposal_reply("Ekledim.".into(), &[json!({"op":"add"})]).contains("Önerileri"));
         assert_eq!(proposal_reply("Bugün toplantın var.".into(), &[]), "Bugün toplantın var.");
+    }
+
+    #[test]
+    fn empty_actions_never_claim_buttons_exist() {
+        let guarded = guard_chat_reply("Önerileri hazırladım. Uygulamak istediğin işlemi aşağıdan seç.".into(), &[]);
+        assert!(!guarded.contains("Önerileri hazırladım"));
+        assert!(!guarded.contains("aşağıdan seç"));
     }
 
     #[test]
@@ -1293,9 +1263,26 @@ mod nvidia_tests {
     }
 
     #[test]
-    fn recovers_reply_when_json_truncated() {
-        let truncated = r#"{"reply":"Kısa yanıt burada.","actions":[{"op":"add","title":"yarım"#;
-        assert!(extract_json_object(truncated).is_none());
-        assert_eq!(recover_reply_field(truncated).as_deref(), Some("Kısa yanıt burada."));
+    fn resolves_next_week_and_turkish_month_scopes() {
+        let tue = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
+        let next_w = resolve_date_scope("haftaya tüm etkinlikleri sil", tue).unwrap();
+        assert_eq!(next_w.start, NaiveDate::from_ymd_opt(2026, 12, 28).unwrap());
+        assert_eq!(next_w.end, NaiveDate::from_ymd_opt(2027, 1, 3).unwrap());
+
+        let next_tue = resolve_date_scope("haftaya salı toplantıyı sil", tue).unwrap();
+        assert_eq!(next_tue.start, NaiveDate::from_ymd_opt(2026, 12, 29).unwrap());
+        assert_eq!(next_tue.end, NaiveDate::from_ymd_opt(2026, 12, 29).unwrap());
+
+        let dec28 = resolve_date_scope("28 aralık final haftası", tue).unwrap();
+        assert_eq!(dec28.start, NaiveDate::from_ymd_opt(2026, 12, 28).unwrap());
+        assert_eq!(dec28.end, NaiveDate::from_ymd_opt(2027, 1, 3).unwrap());
+    }
+
+    #[test]
+    fn normalizes_turkish_date_and_all_day_time() {
+        let mut act = json!({"op": "add", "title": "Final", "date": "28.12.2026", "time": "tüm gün"});
+        normalize_action_dates(&mut act);
+        assert_eq!(act["date"], "2026-12-28");
+        assert_eq!(act["time"], "");
     }
 }

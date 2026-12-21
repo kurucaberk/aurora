@@ -229,6 +229,10 @@ const SeasonalAtmosphere = (() => {
       photo.src = src;
     }
     syncLight();
+    window.addEventListener("aurora:perfchange", () => {
+      cache.clear();
+      syncLight();
+    });
     new MutationObserver(syncLight).observe(document.documentElement,
       {attributes:true,attributeFilter:["data-theme"]});
   }
@@ -718,6 +722,12 @@ const SeasonalAtmosphere = (() => {
       return;
     }
     applySeasonState(isNewYearSeason());
+    window.addEventListener("aurora:perfchange", () => {
+      if (!_snowCleanup) return;
+      _snowCleanup();
+      _snowCleanup = null;
+      syncSnow();
+    });
     let visited = new WeakSet();
     window.addEventListener("aurora:viewchange", () => {
       if (!_isActive) return;

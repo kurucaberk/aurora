@@ -4,6 +4,7 @@ const {trafficLightPosition: lights} = require("../src-tauri/tauri.macos.conf.js
 
 async function checkMacSnow(page) {
   await page.waitForSelector("#seasonalStarfield img");
+  assert.equal(await page.locator("#sbEcoBtn,#desktopPerfModeSelect").count(),0);
   await page.evaluate(async () => {
     const sprites = [...document.querySelectorAll("#seasonalStarfield img")];
     await Promise.all(sprites.map(img=>img.decode()));
@@ -13,6 +14,32 @@ async function checkMacSnow(page) {
   });
   await page.emulateMedia({reducedMotion:"no-preference"});
   await page.waitForFunction(()=>document.querySelector("#seasonalStarfield img").getAnimations().length > 0);
+  for (const forceLite of [true,false]) {
+    const metrics = await page.evaluate(async lite => {
+      const toggle = document.getElementById("desktopPrefLite");
+      if (toggle.checked !== lite) toggle.click();
+      if (lite !== (localStorage.getItem("auroraPerfMode")==="lite")) throw Error("Preference did not persist");
+      const field = document.getElementById("seasonalStarfield");
+      const sprites = [...field.querySelectorAll("img")];
+      if (lite && sprites.length>48) throw Error("Snow budget was not applied");
+      await Promise.all(sprites.map(img=>img.decode()));
+      const samples = ["far","mid","near","front"].map(d=>field.querySelector('[data-depth="'+d+'"]'));
+      await Promise.all(samples.map(el=>el.getAnimations()[0].ready));
+      const deltas=[];
+      const start = samples.map(el=>el.getBoundingClientRect().top);
+      let last = await new Promise(requestAnimationFrame);
+      for(let i=0; i<40; i++){
+        const now = await new Promise(requestAnimationFrame);
+        deltas.push(now-last);
+        last=now;
+      }
+      const displacement = samples.map((el,i)=>Math.abs(el.getBoundingClientRect().top-start[i]));
+      if (displacement.some(d=>d<1)) throw Error("Static snow plane "+displacement);
+      return {forceLite:lite,activeLite:window.AuroraPerf.isLite,count:sprites.length,
+        medianFrameMs:deltas.sort((a,b)=>a-b)[20],p95FrameMs:deltas[37],displacement};
+    },forceLite);
+    console.log("Snow performance",JSON.stringify(metrics));
+  }
   await page.evaluate(async () => {
     const field = document.getElementById("seasonalStarfield");
     const sprites = [...field.querySelectorAll("img")];

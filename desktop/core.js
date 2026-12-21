@@ -41,7 +41,6 @@
   const SVG_REFRESH = `<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"></path><polyline points="21 3 21 9 15 9"></polyline></svg>`;
   const SVG_DOWNLOAD = `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`;
   const SVG_SPARKLE = `<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3z"></path><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"></path></svg>`;
-  const SVG_BOLT = `<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>`;
   const SVG_FOLDER = `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>`;
   const SVG_FILE = `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>`;
   const SVG_IMAGE = `<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"></rect><circle cx="8.5" cy="9.5" r="1.5"></circle><polyline points="21 15 16 10 5 20"></polyline></svg>`;
@@ -141,18 +140,8 @@
   }
 
   /* Sleep & Visual Performance Management */
-  function getPerfModePref() {
-    try {
-      return localStorage.getItem("auroraPerfMode") || "auto";
-    } catch {
-      return "auto";
-    }
-  }
-
   function setSleepState(sleeping) {
-    const mode = getPerfModePref();
-    // Full effects profile keeps ambient animations running when unfocused
-    const next = mode === "full" ? false : Boolean(sleeping);
+    const next = Boolean(sleeping);
     if (next === _isSleeping) return;
     _isSleeping = next;
     document.documentElement.classList.toggle("desktop-sleeping", next);
@@ -161,49 +150,6 @@
       ctx.updateStatusBar();
       ctx.updateNextEventPill();
     }
-  }
-
-  function applyPerfMode(mode) {
-    if (window.AuroraPerf && typeof window.AuroraPerf.setMode === "function") {
-      window.AuroraPerf.setMode(mode);
-    } else {
-      try {
-        if (mode === "auto") localStorage.removeItem("auroraPerfMode");
-        else localStorage.setItem("auroraPerfMode", mode);
-      } catch (_) {}
-      const isLite = mode === "lite";
-      document.documentElement.classList.toggle("perf-lite", isLite);
-      window.dispatchEvent(new CustomEvent("aurora:perfchange", { detail: { isLite, mode } }));
-    }
-    document.documentElement.classList.toggle("perf-full", mode === "full");
-    if (mode === "full") {
-      setSleepState(false);
-    } else if (mode === "auto" && (!document.hasFocus() || document.hidden)) {
-      setSleepState(true);
-    }
-    syncEcoUi();
-  }
-
-  function syncEcoUi() {
-    const mode = getPerfModePref();
-    document.documentElement.classList.toggle("perf-full", mode === "full");
-    const isLite = document.documentElement.classList.contains("perf-lite");
-    const sbEco = document.getElementById("sbEcoBtn");
-    if (sbEco) {
-      sbEco.innerHTML = mode === "full"
-        ? `${SVG_SPARKLE}<span>Efektler: Tam</span>`
-        : isLite
-          ? `${SVG_BOLT}<span>Efektler: Tasarruf</span>`
-          : `${SVG_SPARKLE}<span>Efektler: Dengeli</span>`;
-      sbEco.classList.toggle("is-eco", isLite);
-      sbEco.title = mode === "full"
-        ? "Görsel efektler arka planda da tam kalitede çalışır — Değiştirmek için tıkla"
-        : isLite
-          ? "Düşük CPU tüketimi için görsel efektler azaltıldı — Değiştirmek için tıkla"
-          : "Görsel efektler pencere açıkken çalışır, arka planda durur — Değiştirmek için tıkla";
-    }
-    const sel = document.getElementById("desktopPerfModeSelect");
-    if (sel) sel.value = mode;
   }
 
   /* Overlay Coordinator (prevents overlapping drawers/popovers) */
@@ -313,7 +259,7 @@
     get pointerMovedAfterReveal() { return _pointerMovedAfterReveal; },
     set pointerMovedAfterReveal(v) { _pointerMovedAfterReveal = v; },
     icons: {
-      SVG_CHECK, SVG_CLOSE, SVG_REFRESH, SVG_DOWNLOAD, SVG_SPARKLE, SVG_BOLT,
+      SVG_CHECK, SVG_CLOSE, SVG_REFRESH, SVG_DOWNLOAD, SVG_SPARKLE,
       SVG_FOLDER, SVG_FILE, SVG_IMAGE, SVG_CLIPBOARD, SVG_COPY, SVG_EDIT,
       SVG_EXTERNAL, SVG_PIN, SVG_RAIN, SVG_WIND, SVG_COFFEE, SVG_PULSE,
     },
@@ -323,10 +269,7 @@
     foldTr,
     formatUpdateDateTr,
     downloadEstimate,
-    getPerfModePref,
     setSleepState,
-    applyPerfMode,
-    syncEcoUi,
     closeOpacityPopover,
     PluginManager,
     ViewHistory,

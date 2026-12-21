@@ -98,13 +98,10 @@ const PerfManager = {
   isSwitchingView: false,
   _switchTimer: null,
 
-  detectLite() {
-    try {
-      const pref = localStorage.getItem("auroraPerfMode");
-      if (pref === "lite") return true;
-      if (pref === "full") return false;
-    } catch (_) {}
+  forceLite: false,
 
+  detectLite() {
+    if (this.forceLite) return true;
     if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       return true;
     }
@@ -138,19 +135,27 @@ const PerfManager = {
   },
 
   init() {
+    try {
+      const pref = localStorage.getItem("auroraPerfMode");
+      this.forceLite = pref === "lite";
+      if (pref === "full") localStorage.removeItem("auroraPerfMode");
+    } catch (_) {}
     this.isLite = this.detectLite();
     document.documentElement.classList.toggle("perf-lite", this.isLite);
     window.AuroraPerf = this;
   },
 
-  setMode(mode) {
+  setForcedLite(enabled) {
+    this.forceLite = Boolean(enabled);
     try {
-      if (mode === "auto") localStorage.removeItem("auroraPerfMode");
-      else if (mode === "lite" || mode === "full") localStorage.setItem("auroraPerfMode", mode);
+      if (this.forceLite) localStorage.setItem("auroraPerfMode","lite");
+      else localStorage.removeItem("auroraPerfMode");
     } catch (_) {}
-    this.isLite = this.detectLite();
-    document.documentElement.classList.toggle("perf-lite", this.isLite);
-    window.dispatchEvent(new CustomEvent("aurora:perfchange", { detail: { isLite: this.isLite, mode } }));
+    const lite = this.detectLite();
+    if (this.isLite === lite) return;
+    this.isLite = lite;
+    document.documentElement.classList.toggle("perf-lite", lite);
+    window.dispatchEvent(new CustomEvent("aurora:perfchange", { detail: { isLite: lite } }));
   },
 
   beginViewSwitch(durationMs = 160) {

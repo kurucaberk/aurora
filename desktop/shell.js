@@ -13,17 +13,14 @@
     esc,
     formatUpdateDateTr,
     downloadEstimate,
-    getPerfModePref,
     setSleepState,
-    applyPerfMode,
-    syncEcoUi,
     closeOpacityPopover,
     PluginManager,
     ViewHistory,
     FocusStudio,
     WorkspaceDrawer,
     icons: {
-      SVG_CHECK, SVG_CLOSE, SVG_REFRESH, SVG_DOWNLOAD, SVG_SPARKLE, SVG_BOLT,
+      SVG_CHECK, SVG_CLOSE, SVG_REFRESH, SVG_DOWNLOAD,
       SVG_FOLDER, SVG_FILE, SVG_IMAGE, SVG_CLIPBOARD, SVG_COPY, SVG_EDIT,
       SVG_EXTERNAL, SVG_PIN,
     },
@@ -295,10 +292,9 @@
   /* Maintenance controls live in Settings. */
   function mountMaintenance() {
     const card = document.getElementById("desktopSettingsCard");
-    if (!card || document.getElementById("sbEcoBtn")) return;
+    if (!card || card.querySelector(".maintenance-row")) return;
     const row = document.createElement("div");
     row.className = "maintenance-row";
-    row.innerHTML = '<button type="button" id="sbEcoBtn">Efektler</button>';
     for (const [id, label] of [["tbVisionSnapBtn","Ekranı tara"],["tbOpacityBtn","Saydamlık"],["tbMiniBtn","Mini pencere"],["tbPinBtn","Üstte tut"]]) {
       const button = document.getElementById(id);
       if (!button) continue;
@@ -308,17 +304,6 @@
       row.append(button);
     }
     card.append(row);
-    document.getElementById("sbEcoBtn")?.addEventListener("click", () => {
-      const cur = getPerfModePref();
-      const next = cur === "auto" ? "lite" : cur === "lite" ? "full" : "auto";
-      applyPerfMode(next);
-      const labels = {
-        auto: "Efektler: Dengeli (pencere açıkken çalışır)",
-        lite: "Efektler: Tasarruf modu (düşük CPU)",
-        full: "Efektler: Tam görünüm (her zaman açık)",
-      };
-      showToast(labels[next]);
-    });
 
     document.getElementById("northAdd")?.setAttribute("aria-label","Yeni plan");
     const tbUpdBtn = document.getElementById("tbUpdate");
@@ -648,7 +633,8 @@
   }
 
   function updateStatusBar() {
-    syncEcoUi();
+    const toggle = document.getElementById("desktopPrefLite");
+    if (toggle) toggle.checked = Boolean(window.AuroraPerf?.forceLite);
   }
 
   /* Next Upcoming Event Pill */
@@ -880,17 +866,16 @@
           </span>
         </label>
 
-        <div class="desktop-toggle-row">
+        <label class="desktop-toggle-row">
           <span class="desktop-toggle-info">
-            <strong>Görsel Efekt Profili</strong>
-            <small>Dengeli: yalnızca uygulama açıkken çalışır • Tasarruf: düşük CPU • Tam: arka planda da çalışır.</small>
+            <strong>Efektlerde tasarruf</strong>
+            <small>Kar yoğunluğunu ve ışık efektlerinin çözünürlüğünü azaltır. Kapalıyken Aurora cihazına göre ayarlar.</small>
           </span>
-          <select id="desktopPerfModeSelect" class="field-input" style="width:168px;padding:6px 28px 6px 10px;font-size:12.5px;">
-            <option value="auto">Dengeli (Önerilen)</option>
-            <option value="lite">Tasarruf (Düşük CPU)</option>
-            <option value="full">Tam Efekt</option>
-          </select>
-        </div>
+          <span class="desktop-switch">
+            <input type="checkbox" id="desktopPrefLite" />
+            <span class="desktop-switch-slider"></span>
+          </span>
+        </label>
       </div>
 
       <div class="backup-actions-row">
@@ -967,9 +952,8 @@
     bindPref("desktopPrefBackup", "autoBackup", "Otomatik günlük yedekleme açıldı", "Otomatik günlük yedekleme kapatıldı");
     bindPref("desktopPrefAutoUpdate", "autoUpdateCheck", "Otomatik denetim açık", "Otomatik denetim kapalı");
 
-    document.getElementById("desktopPerfModeSelect")?.addEventListener("change", (e) => {
-      applyPerfMode(e.target.value);
-      showToast("Performans profili güncellendi");
+    card.querySelector("#desktopPrefLite").addEventListener("change", (event) => {
+      window.AuroraPerf.setForcedLite(event.target.checked);
     });
 
     document.getElementById("desktopOpenVaultBtn")?.addEventListener("click", () => {
@@ -1155,17 +1139,14 @@
     });
 
     window.addEventListener("blur", () => {
-      const mode = getPerfModePref();
-      if (mode === "full") return;
-      if (mode === "auto" || ctx.status.ecoSleepOnBlur) setSleepState(true);
+      if (ctx.status.ecoSleepOnBlur) setSleepState(true);
     });
     window.addEventListener("focus", () => {
       setSleepState(false);
       clearStuckNavTitles();
     });
     document.addEventListener("visibilitychange", () => {
-      if (getPerfModePref() === "full") setSleepState(false);
-      else setSleepState(document.hidden);
+      setSleepState(document.hidden || (ctx.status.ecoSleepOnBlur && !document.hasFocus()));
     });
   }
 

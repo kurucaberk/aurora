@@ -55,9 +55,6 @@ jobs:
         run: |
           npm install --ignore-scripts --no-save --no-package-lock playwright-core@1.56.1
           ./node_modules/.bin/playwright-core install webkit
-          cp desktop/index.html index.html
-          python3 -m http.server 4173 --bind 127.0.0.1 > "$RUNNER_TEMP/mac-http.log" 2>&1 &
-          trap 'kill $!; rm -f index.html' EXIT
           node tests/mac.cjs
 
       - name: Windows bakım komutunu doğrula

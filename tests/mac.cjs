@@ -4,14 +4,20 @@ const {webkit} = require("playwright-core");
 async function check(browser) {
   const page = await browser.newPage({viewport:{width:1380,height:920},locale:"tr-TR",reducedMotion:"reduce"});
   await page.clock.setFixedTime(new Date(2026,11,16,10));
-  await page.route("**/*", route => route.request().url().startsWith("http://127.0.0.1:4173/")
-    ? route.continue() : route.abort());
+  page.on("pageerror", error=>console.error(error.message));
+  await page.route("**/*", async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== "http://127.0.0.1:4173") return route.abort();
+    const file = url.pathname === "/index.html" ? "desktop/index.html" : url.pathname.slice(1);
+    if (!/^(ui\/|desktop\/|aurora-logo\.png)/.test(file)) return route.fulfill({status:404});
+    await route.fulfill({path:file}).catch(()=>route.abort());
+  });
   await page.addInitScript(() => {
     window.__AURORA_PRELOAD__ = { userSettings:{theme:"dark",lastView:"calendar"}, items:[] };
     window.__TAURI__ = {event:{listen:async()=>{}},core:{invoke:async cmd =>
       cmd === "desktop_get_status" ? {version:"3.3.10",autoUpdateCheck:false} : null}};
   });
-  await page.goto("http://127.0.0.1:4173/index.html#calendar");
+  await page.goto("http://127.0.0.1:4173/index.html#calendar", {waitUntil:"domcontentloaded"});
   await page.waitForSelector("html.platform-macos #auroraTitlebar");
   await page.waitForSelector("#northAdd");
   await page.evaluate(() => document.fonts.ready);

@@ -208,8 +208,8 @@ const SettingsView = {
     container.innerHTML = `
       <div class="role-sub-divider"></div>
       <div class="settings-row-header">
-        <span class="settings-label">Vize & Final Tarihleri</span>
-        <span class="settings-hint">Sınav tarihlerini ekle; takvimde vurgulanır ve tatil/mola önerilerinden hariç tutulur.</span>
+        <span class="settings-label">Sınav tarihleri</span>
+        <span class="settings-hint">Sınavların takvimde vurgulanır. Aurora bu günler için izin önermez.</span>
       </div>
       <form id="examAddForm" class="role-sub-form role-sub-form-exam">
         <input type="text" id="examCourseInput" class="field-input role-field-course" placeholder="Ders / Sınav Adı (Örn: İstatistik)" required />
@@ -313,8 +313,8 @@ const SettingsView = {
     container.innerHTML = `
       <div class="role-sub-divider"></div>
       <div class="settings-row-header">
-        <span class="settings-label">Çalışma Düzeni Modu</span>
-        <span class="settings-hint">Sabit haftalık düzen veya değişken vardiya takvimini yapılandır.</span>
+        <span class="settings-label">Çalışma düzeni</span>
+        <span class="settings-hint">Sabit bir program veya değişen vardiyalar seç.</span>
       </div>
       <div class="segmented-control" id="shiftModeSelector" style="grid-template-columns: 1fr 1fr; margin-bottom: 8px;">
         <button type="button" class="segment-btn ${shiftMode === "fixed" ? "is-selected" : ""}" data-shift-mode="fixed">
@@ -327,8 +327,8 @@ const SettingsView = {
 
       ${shiftMode === "fixed" ? `
         <div class="settings-row-header" style="margin-top: 6px;">
-          <span class="settings-label">Haftalık İzin (Off) Günleri</span>
-          <span class="settings-hint">İzinli olduğun günleri seç (Varsayılan: Cmt–Paz). Tatil köprü izinleri buna göre hesaplanır.</span>
+          <span class="settings-label">Haftalık izin günleri</span>
+          <span class="settings-hint">Her hafta çalışmadığın günleri seç. İzin önerileri bu günlere göre hazırlanır.</span>
         </div>
         <div class="weekday-chips" id="weeklyOffChips">
           ${weekdays.map((w) => `
@@ -339,8 +339,8 @@ const SettingsView = {
         </div>
       ` : `
         <div class="settings-row-header" style="margin-top: 6px;">
-          <span class="settings-label">Özel Vardiya Günleri</span>
-          <span class="settings-hint">Haftadan haftaya değişen izin ve çalışma günlerini ekle.</span>
+          <span class="settings-label">Vardiya değişiklikleri</span>
+          <span class="settings-hint">Normal düzeninden farklı çalıştığın veya izinli olduğun günleri ekle.</span>
         </div>
         <form id="shiftDateAddForm" class="role-sub-form role-sub-form-shift">
           <input type="text" id="shiftLabelInput" class="field-input role-field-course" placeholder="Açıklama (Örn: Akşam Vardiyası / Nöbet)" />
@@ -371,8 +371,8 @@ const SettingsView = {
 
         <div class="role-sub-divider" style="margin-top: 12px;"></div>
         <div class="settings-row-header">
-          <span class="settings-label">Planlı Yıllık / Özel İzinler</span>
-          <span class="settings-hint">Kullanacağın izin aralıklarını gir; takvimde ve tatil motorunda hesaba katılsın.</span>
+          <span class="settings-label">Planladığın izinler</span>
+          <span class="settings-hint">İzninin başlangıç ve bitiş tarihlerini seç. Bu günler takviminde görünür.</span>
         </div>
         <form id="leaveAddForm" class="role-sub-form role-sub-form-leave">
           <input type="text" id="leaveTitleInput" class="field-input role-field-course" placeholder="İzin Başlığı (Örn: Yıllık İzin)" required />
@@ -496,8 +496,8 @@ const AiSettingsEnhancer = {
       pill.innerHTML = `
         <code title="Seçerek veya kopyala butonuyla kopyalayabilirsin">${escapeHtml(FIXED_NVIDIA_MODEL)}</code>
         <span class="ai-model-pill-right">
-          <button type="button" class="ai-model-copy-btn" title="Model ID'yi kopyala" aria-label="Model ID'yi kopyala">${AURORA_ICONS.copy}<span>Kopyala</span></button>
-          <span class="ai-model-lock-badge">Sabit Model</span>
+          <button type="button" class="ai-model-copy-btn" title="Model adı'yi kopyala" aria-label="Model adı'yi kopyala">${AURORA_ICONS.copy}<span>Kopyala</span></button>
+          <span class="ai-model-lock-badge">Varsayılan model</span>
         </span>
       `;
       const copyBtn = pill.querySelector(".ai-model-copy-btn");
@@ -515,7 +515,7 @@ const AiSettingsEnhancer = {
             document.execCommand("copy");
             ta.remove();
           }
-          Toast.show("Model ID kopyalandı");
+          Toast.show("Model adı kopyalandı");
         } catch (_) {
           Toast.show("Kopyalama başarısız — metni seçip Ctrl+C yapabilirsin");
         }
@@ -545,11 +545,7 @@ const AiSettingsEnhancer = {
         banner.id = "auroraAiKeyInfoBanner";
         banner.className = "ai-key-info-banner";
         banner.innerHTML = `
-          <strong>Ücretsiz & Sana Özel:</strong> NVIDIA API anahtarı <strong>ücretsizdir</strong> ve
-          <strong>build.nvidia.com</strong> üzerinden kolayca alınabilir. Girdiğin anahtar yalnızca kendi
-          bilgisayarında saklanır. Anahtarını eklediğinde tüm sekmelerde yapay zekâ incelemeleri, kişisel
-          öneriler, not düzenleyici ve <strong>Aurora AI</strong> sekmesindeki <strong>Kişiselleştir</strong> menüsü kendiliğinden açılır.
-          Anahtar girmezsen Aurora yerel özellikleriyle eksiksiz çalışmaya devam eder.
+          Anahtarını <strong>build.nvidia.com</strong> üzerinden alabilirsin. Aurora anahtarını cihazının güvenli anahtar deposunda saklar. Çevrimiçi AI özelliklerini kullandığında ilgili metin, görsel ve plan bilgileri NVIDIA’ya gönderilir.
         `;
         card.appendChild(banner);
       }

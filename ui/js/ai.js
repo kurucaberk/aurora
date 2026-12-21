@@ -1,5 +1,5 @@
 /**
- * Aurora — AI Katmanı (NVIDIA NIM) & Sıfır Token Hafıza Motoru
+ * Aurora — Aurora AI bağlantısı & Sıfır Token Hafıza Motoru
  * - Günlük AI Öneri Kartı (Önbellek, Canlı AI, Akıllı Yerel Fallback)
  * - "AI ile Planla" Hızlı Planlama Desteği
  * - Sıfır-Token Alışkanlık Profili Senkronizasyonu
@@ -430,7 +430,7 @@ const AIEngine = {
                         <span class="type-pill ${act.type === "event" ? "type-pill-event" : "type-pill-note"}">${act.type === "event" ? "Etkinlik" : "Not"}</span>
                         <strong>${escapeAiHtml(act.title)}</strong>
                         ${prioHtml}
-                        <span class="note-date-meta">${act.date ? DateUtils.formatAiDates(act.date) : ""}${act.time ? " • " + escapeAiHtml(act.time) : ""}</span>
+                        <span class="note-date-meta">${act.date ? DateUtils.formatAiDates(act.date) : ""}${act.time ? " · " + escapeAiHtml(act.time) : ""}</span>
                       </div>
                       <button type="button" class="btn-soft ai-plan-add-btn" data-action-index="${i}">
                         + Takvime Ekle
@@ -474,7 +474,7 @@ const AIEngine = {
               source: "ai_plan",
             });
             Toast.show(`"${act.title}" Takvim'e eklendi`);
-            btn.textContent = "✓ Eklendi";
+            btn.textContent = "Eklendi";
             btn.disabled = true;
           });
         });
@@ -512,8 +512,8 @@ const AIEngine = {
       const hasKey = Boolean(keyInput.value.trim());
       if (statusNote) {
         statusNote.textContent = hasKey
-          ? "✓ NVIDIA NIM API anahtarı tanımlı. Canlı AI önerileri ve Görsel AI aktiftir."
-          : "API anahtarı girilmediğinde akıllı yerel mod devrededir.";
+          ? "Anahtarın kayıtlı. Erişimi kontrol etmek için Bağlantıyı Test Et’i seç."
+          : "Anahtar olmadan da takvimi, notları ve yerel planlamayı kullanabilirsin.";
         statusNote.style.color = hasKey ? "var(--secondary)" : "var(--muted)";
       }
     };
@@ -553,7 +553,7 @@ const AIEngine = {
     testBtn?.addEventListener("click", async () => {
       if (!testBtn || !testResult) return;
       testBtn.disabled = true;
-      testBtn.textContent = "Test ediliyor...";
+      testBtn.textContent = "Bağlantı kontrol ediliyor…";
       testResult.style.display = "none";
       testResult.innerHTML = "";
 
@@ -564,15 +564,16 @@ const AIEngine = {
         });
         testResult.style.display = "block";
         if (data.ok) {
-          testResult.innerHTML = `<span style="color:var(--secondary);">✓ Başarılı</span> • Model: ${escapeAiHtml(data.model)} • Gecikme: ${escapeAiHtml(data.latencyMs)}ms • Yanıt: ${escapeAiHtml(data.response)}`;
+          testResult.textContent = "Bağlantı kuruldu. Yanıt süresi " + data.latencyMs + " ms."; 
+          if (statusNote) statusNote.textContent = "Aurora AI kullanıma hazır.";
           testResult.style.color = "var(--secondary)";
         } else {
-          testResult.innerHTML = `<span style="color:var(--danger);">✗ Hata</span> • ${escapeAiHtml(data.error)}`;
+          testResult.textContent = "Bağlantı kurulamadı. Anahtarını ve internet bağlantını kontrol et.";
           testResult.style.color = "var(--danger)";
         }
       } catch (e) {
         testResult.style.display = "block";
-        testResult.innerHTML = `<span style="color:var(--danger);">✗ Hata</span> • ${escapeAiHtml(e.message)}`;
+        testResult.textContent = "Bağlantı kurulamadı. Anahtarını ve internet bağlantını kontrol et.";
         testResult.style.color = "var(--danger)";
       } finally {
         testBtn.disabled = false;

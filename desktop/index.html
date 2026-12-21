@@ -27,18 +27,18 @@
   <link rel="stylesheet" href="ui/css/base.css" />
   <link rel="stylesheet" href="ui/css/views.css" />
   <link rel="stylesheet" href="ui/css/overlays.css" />
-  <link rel="stylesheet" href="ui/css/responsive.css?v=fjord40" />
-  <link rel="stylesheet" href="ui/css/seasonal.css?v=fjord40" />
+  <link rel="stylesheet" href="ui/css/responsive.css?v=ai342" />
+  <link rel="stylesheet" href="ui/css/seasonal.css?v=ai342" />
   <link rel="stylesheet" href="ui/css/components.css" />
   <link rel="stylesheet" href="ui/css/timeline.css" />
   <link rel="stylesheet" href="ui/css/ai-hub.css" />
-  <link rel="stylesheet" href="desktop/shell.css?v=fjord41" />
+  <link rel="stylesheet" href="desktop/shell.css?v=ai342" />
   <link rel="stylesheet" href="desktop/focus.css" />
   <link rel="stylesheet" href="desktop/drawer.css" />
-  <link rel="stylesheet" href="ui/css/studio.css?v=week43" />
-  <link rel="stylesheet" href="ui/css/north.css?v=week44" />
-  <link rel="stylesheet" href="ui/css/glass.css?v=fjord41" />
-  <link rel="stylesheet" href="desktop/macos.css?v=mac340" />
+  <link rel="stylesheet" href="ui/css/studio.css?v=ai342" />
+  <link rel="stylesheet" href="ui/css/north.css?v=ai342" />
+  <link rel="stylesheet" href="ui/css/glass.css?v=ai342" />
+  <link rel="stylesheet" href="desktop/macos.css?v=ai342" />
   <link id="opaqueSurfaces" rel="stylesheet" href="desktop/opaque.css" media="(prefers-contrast: more), (forced-colors: active)" />
   <script>
     function setAuroraGlass(enabled) {
@@ -49,7 +49,7 @@
     try { setAuroraGlass(localStorage.getItem("auroraGlass") !== "off"); }
     catch { setAuroraGlass(true); }
   </script>
-  <script src="ui/js/glass.js?v=fjord41" defer></script>
+  <script src="ui/js/glass.js?v=ai342" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -163,7 +163,7 @@
                 aria-label="Şimdi ne planlayalım?"
               ></textarea>
               <div class="plan-bubble-actions">
-                <span class="plan-hint" id="quickPlanDetectedHint">Enter ile gönder • Tarih ve saat otomatik algılanır • Ctrl+V ile ekran görüntüsü yapıştır</span>
+                <span class="plan-hint" id="quickPlanDetectedHint">Tarih ve saati yaz, Enter ile kaydet. Ekran görüntüsü de yapıştırabilirsin.</span>
                 <div class="plan-action-buttons">
                   <button type="button" class="btn-soft ai-plan-btn" id="quickPlanAiBtn" title="NVIDIA AI ile Planla">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -203,8 +203,7 @@
             <article class="summary-card">
               <div class="card-header">
                 <div class="card-title-group">
-                  <span class="card-dot dot-accent"></span>
-                  <h2 class="card-title">Bugünkü Planlar</h2>
+<h2 class="card-title">Bugünkü Planlar</h2>
                 </div>
                 <span class="card-badge" id="todayPlansCount">0 kayıt</span>
               </div>
@@ -227,8 +226,7 @@
             <article class="summary-card">
               <div class="card-header">
                 <div class="card-title-group">
-                  <span class="card-dot dot-warm"></span>
-                  <h2 class="card-title" id="upcomingHolidayCardTitle">Yaklaşan Tatil Fırsatı</h2>
+<h2 class="card-title" id="upcomingHolidayCardTitle">Yaklaşan Tatil Fırsatı</h2>
                 </div>
                 <span class="card-badge" id="upcomingHolidayBadge">Yakında</span>
               </div>
@@ -246,7 +244,7 @@
           <header class="view-header view-header-row">
             <div>
               <h1 class="view-title">Takvim</h1>
-              <p class="view-subtitle">Tarihli tüm notlar, etkinlikler ve resmi tatiller tek görünümde.</p>
+              <p class="view-subtitle">Planlarını, tarihli notlarını ve resmî tatilleri birlikte gör.</p>
             </div>
             <div class="calendar-controls">
               <button type="button" class="btn-ghost" id="calPrevBtn" aria-label="Önceki ay" title="Önceki ay">
@@ -355,7 +353,7 @@
           <header class="view-header view-header-row">
             <div>
               <h1 class="view-title">Notlar</h1>
-              <p class="view-subtitle">Metindeki tarih ve saatler otomatik algılanıp Takvim ile eşleşir.</p>
+              <p class="view-subtitle">Notuna bir tarih yazdığında takviminde de görünür.</p>
             </div>
             <button type="button" class="btn-primary" id="notesNewBtn">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -469,7 +467,7 @@
           <header class="view-header view-header-row">
             <div>
               <h1 class="view-title" id="holidaysTitle">Tatil & Mola Fırsatları</h1>
-              <p class="view-subtitle" id="holidaysSubtitle">Resmi tatil dönemlerinde verimli dinlenme ve izin blokları.</p>
+              <p class="view-subtitle" id="holidaysSubtitle">Resmî tatillerle birleştirebileceğin izin günlerini bul.</p>
             </div>
             <div class="filter-pills" id="holidaysFilterGroup" role="group" aria-label="Yıl filtresi">
               <button type="button" class="filter-pill is-active" data-year-filter="upcoming">Yaklaşan</button>
@@ -488,7 +486,7 @@
         <div class="view-container">
           <header class="view-header">
             <h1 class="view-title">Görsel Ekle (AI)</h1>
-            <p class="view-subtitle">Ders programı, uçak/tren bileti, sınav takvimi veya el yazısı notlarını otomatik plana dönüştür.</p>
+            <p class="view-subtitle">Bir bilet, ders programı veya not fotoğrafı seç. Bulunan tarih ve saatleri kaydetmeden önce kontrol et.</p>
           </header>
 
           <div class="vision-upload-card" id="visionUploadCard">
@@ -498,8 +496,8 @@
                 <circle cx="9" cy="9" r="1.5"></circle>
                 <path d="m21 15-4.5-4.5a2 2 0 0 0-2.83 0L6 18"></path>
               </svg>
-              <p class="vision-drop-text">Görseli buraya sürükleyip bırakın veya tıklayarak seçin</p>
-              <p class="vision-drop-hint">Desteklenen formatlar: JPG, PNG, WebP • Maksimum 10 MB</p>
+              <p class="vision-drop-text">Görseli buraya bırak veya dosya seç</p>
+              <p class="vision-drop-hint">En fazla 10 MB boyutunda JPG, PNG veya WebP</p>
               <input type="file" id="vision-page-file-input" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;" />
               <label for="vision-page-file-input" class="vision-select-btn btn-primary">Dosya Seç</label>
             </div>
@@ -514,14 +512,13 @@
           <div class="vision-loading-card is-hidden" id="visionLoadingCard">
             <div class="vision-loading-spinner" aria-hidden="true"></div>
             <h3 class="vision-loading-title" id="visionLoadingTitle">Görsel Analiz Ediliyor...</h3>
-            <p class="vision-loading-text" id="visionLoadingText">NVIDIA Vision AI görseli işliyor, lütfen bekleyin.</p>
+            <p class="vision-loading-text" id="visionLoadingText">Görseldeki tarih ve saatler aranıyor…</p>
           </div>
 
           <div class="vision-confirm-card is-hidden" id="visionConfirmCard">
             <div class="vision-confirm-header">
               <div class="card-title-group">
-                <span class="card-dot dot-accent"></span>
-                <h3 class="card-title">Çıkarılan Planlar</h3>
+<h3 class="card-title">Çıkarılan Planlar</h3>
               </div>
               <button type="button" class="btn-link" id="visionConfirmCloseBtn">Kapat</button>
             </div>
@@ -549,14 +546,14 @@
         <div class="view-container settings-container">
           <header class="view-header">
             <h1 class="view-title">Ayarlar</h1>
-            <p class="view-subtitle">Aurora profilini, rolünü, yapay zeka bağlantını ve yedeklerini yönet.</p>
+            <p class="view-subtitle">Profilini, görünümü, AI bağlantını ve yedeklerini yönet.</p>
           </header>
 
           <div class="settings-stack">
             <div class="settings-card">
               <div class="settings-row-header">
-                <label class="settings-label" for="settingNameInput">Kullanıcı Adı</label>
-                <span class="settings-hint">Ana sayfadaki selamlama metninde görünür.</span>
+                <label class="settings-label" for="settingNameInput">Adın</label>
+                <span class="settings-hint">Aurora ana sayfada sana bu adla hitap eder.</span>
               </div>
               <input
                 type="text"
@@ -570,8 +567,8 @@
 
             <div class="settings-card">
               <div class="settings-row-header">
-                <span class="settings-label">Çalışma / Yaşam Rolü</span>
-                <span class="settings-hint">Plan önerileri ve ana sayfa rozeti rolüne göre güncellenir.</span>
+                <span class="settings-label">Günlük düzenin</span>
+                <span class="settings-hint">Derslerine veya çalışma saatlerine uygun öneriler al.</span>
               </div>
               <div class="segmented-control" role="radiogroup" aria-label="Rol seçimi" id="roleSelector">
                 <button type="button" class="segment-btn" data-role="student" role="radio" aria-checked="true">
@@ -590,8 +587,8 @@
 
             <div class="settings-card">
               <div class="settings-row-header">
-                <span class="settings-label">Görünüm Teması</span>
-                <span class="settings-hint">Açık, koyu veya cihazınla eşleşen sistem temasını seç.</span>
+                <span class="settings-label">Tema</span>
+                <span class="settings-hint">Cihazının temasını takip etmek için Sistem’i seç.</span>
               </div>
               <div class="theme-picker" role="radiogroup" aria-label="Tema seçimi" id="themeSelector">
                 <button type="button" class="theme-option" data-theme-choice="light" role="radio" aria-checked="true">
@@ -600,7 +597,7 @@
                   </span>
                   <span class="theme-option-text">
                     <strong>Pastel Açık</strong>
-                    <small>Ferah ve sıcak yüzeyler</small>
+                    <small>Aydınlık ortamlar için</small>
                   </span>
                 </button>
 
@@ -610,20 +607,19 @@
                   </span>
                   <span class="theme-option-text">
                     <strong>Pastel Koyu</strong>
-                    <small>Düşük ışıklı ortamlar için</small>
+                    <small>Loş ortamlar için</small>
                   </span>
                 </button>
               </div>
             </div>
 
-            <!-- AI Katmanı (NVIDIA NIM) Ayarları -->
+            <!-- Aurora AI bağlantısı Ayarları -->
             <div class="settings-card" id="aiSettingsCard">
               <div class="settings-row-header">
                 <div class="card-title-group">
-                  <span class="card-dot dot-accent"></span>
-                  <span class="settings-label">AI Katmanı (NVIDIA NIM)</span>
+<span class="settings-label">Aurora AI bağlantısı</span>
                 </div>
-                <span class="settings-hint">Kişisel günlük AI önerisi, doğal dil ayrıştırma ve Görsel AI bağlantısı.</span>
+                <span class="settings-hint">Sohbet, kişisel öneriler ve görsel analizi için NVIDIA anahtarını bağla.</span>
               </div>
               <div class="ai-settings-fields">
                 <div class="meta-field">
@@ -645,7 +641,7 @@
                   </div>
                 </div>
                 <div class="meta-field">
-                  <label class="meta-label" for="nvidiaModelInput">Model ID</label>
+                  <label class="meta-label" for="nvidiaModelInput">Model adı</label>
                   <input
                     type="text"
                     id="nvidiaModelInput" readonly
@@ -655,11 +651,11 @@
                   />
                 </div>
                 <div class="ai-settings-actions">
-                  <button type="button" class="btn-primary" id="saveAiSettingsBtn">AI Ayarlarını Kaydet</button>
+                  <button type="button" class="btn-primary" id="saveAiSettingsBtn">Anahtarı kaydet</button>
                   <button type="button" class="btn-soft" id="testAiConnectionBtn">Bağlantıyı Test Et</button>
                 </div>
                 <div class="ai-test-result" id="aiTestResult" style="display:none;"></div>
-                <span class="ai-status-note" id="aiStatusNote">API anahtarı girilmediğinde akıllı yerel mod devrededir.</span>
+                <span class="ai-status-note" id="aiStatusNote">Anahtar olmadan da takvimi, notları ve yerel planlamayı kullanabilirsin.</span>
               </div>
             </div>
 
@@ -667,10 +663,9 @@
             <div class="settings-card" id="backupSettingsCard">
               <div class="settings-row-header">
                 <div class="card-title-group">
-                  <span class="card-dot dot-secondary"></span>
-                  <span class="settings-label">Veri Yedekleme & Takvim Dışa Aktarım</span>
+<span class="settings-label">Yedekleme ve aktarım</span>
                 </div>
-                <span class="settings-hint">Tüm notlarını ve ayarlarını JSON olarak yedekle ya da tarihli planlarını Apple / Google Takvim'e (.ics) aktar.</span>
+                <span class="settings-hint">Kayıtlarını ve ayarlarını JSON olarak yedekle. Takvimini başka bir uygulamada açmak için .ics dosyası indir.</span>
               </div>
               <div class="backup-actions-row">
                 <button type="button" class="btn-soft" id="exportJsonBtn">JSON Yedek İndir</button>
@@ -684,7 +679,7 @@
             <div class="settings-card" id="shortcutsCard">
               <div class="settings-row-header">
                 <span class="settings-label">Klavye Kısayolları</span>
-                <span class="settings-hint">Aurora içinde fareye dokunmadan hızlı gezin.</span>
+                <span class="settings-hint">Sayfalar arasında geçmek ve yeni kayıt eklemek için bu tuşları kullan.</span>
               </div>
               <div class="shortcuts-grid">
                 <div class="shortcut-row"><span>Hızlı Arama & Komutlar</span><kbd>Ctrl + K</kbd></div>
@@ -723,26 +718,26 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="ui/api/tauri-adapter.js?v=week43" defer></script>
-  <script src="ui/api/client.js?v=week43" defer></script>
-  <script src="ui/js/utils.js?v=trplans1" defer></script>
-  <script src="ui/js/store.js?v=week43" defer></script>
-  <script src="ui/js/router.js?v=mac340" defer></script>
-  <script src="ui/js/views/home.js?v=trplans1" defer></script>
+  <script src="ui/api/tauri-adapter.js?v=ai342" defer></script>
+  <script src="ui/api/client.js?v=ai342" defer></script>
+  <script src="ui/js/utils.js?v=ai342" defer></script>
+  <script src="ui/js/store.js?v=ai342" defer></script>
+  <script src="ui/js/router.js?v=ai342" defer></script>
+  <script src="ui/js/views/home.js?v=ai342" defer></script>
   <script src="ui/js/views/notes.js" defer></script>
-  <script src="ui/js/views/calendar.js?v=trplans1" defer></script>
-  <script src="ui/js/views/calendar-timeline.js?v=323a" defer></script>
-  <script src="ui/js/views/settings.js?v=311c" defer></script>
+  <script src="ui/js/views/calendar.js?v=ai342" defer></script>
+  <script src="ui/js/views/calendar-timeline.js?v=ai342" defer></script>
+  <script src="ui/js/views/settings.js?v=ai342" defer></script>
   <script src="ui/js/views/vision.js" defer></script>
-  <script src="ui/js/views/ai-hub.js?v=trplans1" defer></script>
-  <script src="ui/js/bootstrap.js?v=303c" defer></script>
+  <script src="ui/js/views/ai-hub.js?v=ai342" defer></script>
+  <script src="ui/js/bootstrap.js?v=ai342" defer></script>
   <script src="ui/js/holidays.js" defer></script>
   <script src="ui/js/picker.js" defer></script>
-  <script src="ui/js/ai.js?v=trplans1" defer></script>
-  <script src="ui/js/seasonal.js?v=mac340" defer></script>
-  <script src="desktop/core.js?v=mac340" defer></script>
+  <script src="ui/js/ai.js?v=ai342" defer></script>
+  <script src="ui/js/seasonal.js?v=ai342" defer></script>
+  <script src="desktop/core.js?v=ai342" defer></script>
   <script src="desktop/focus.js" defer></script>
   <script src="desktop/drawer.js" defer></script>
-  <script src="desktop/shell.js?v=mac-update1" defer></script>
+  <script src="desktop/shell.js?v=ai342" defer></script>
 </body>
 </html>

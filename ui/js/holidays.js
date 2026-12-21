@@ -751,7 +751,7 @@ const HolidayEngine = {
     const verb = isPastYear ? "yapılabiliyordu" : "yapılabilir";
     const safePairs = overlapPairs.map((p) => (typeof escapeHtml === "function" ? escapeHtml(p) : p));
     const pairsHtml = safePairs.length
-      ? `<div class="holiday-overlap-note">Not: ${safePairs.join(" • ")}.</div>`
+      ? `<div class="holiday-overlap-note">Not: ${safePairs.join(" · ")}.</div>`
       : "";
 
     bubble.innerHTML = `
@@ -870,7 +870,7 @@ const HolidayEngine = {
       btn.type = "button";
       btn.className = `holiday-action-btn${added ? " is-added" : ""}`;
       if (added) {
-        btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg><span>${cfg.addedBtn} • Takvimde Gör</span>`;
+        btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg><span>${cfg.addedBtn} · Takvimde Gör</span>`;
       } else {
         btn.textContent = h.isExamClash
           ? "Sınav Çakışması"
@@ -928,7 +928,7 @@ const HolidayEngine = {
         <div class="upcoming-holiday-pill">${formatLeaveNumber(next.bridge.leaveTotal)} gün izinle ${next.bridge.totalDays} gün tatil</div>
         <div class="upcoming-holiday-actions">
           <button type="button" class="btn-soft upcoming-holiday-btn${added ? " is-added" : ""}" id="homeHolidayQuickAddBtn">
-            ${added ? `${checkSvg}<span>${cfg.addedBtn} • Gör</span>` : (next.bridge.leaveTotal > 0 ? cfg.addBtn : cfg.addZeroBtn)}
+            ${added ? `${checkSvg}<span>${cfg.addedBtn} · Gör</span>` : (next.bridge.leaveTotal > 0 ? cfg.addBtn : cfg.addZeroBtn)}
           </button>
           <button type="button" class="btn-link" id="homeHolidaySeeAllBtn">Tümünü Gör →</button>
         </div>

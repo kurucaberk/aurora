@@ -11,20 +11,21 @@
     });
   }).observe(root,{attributes:true,attributeFilter:["data-theme"]});
 
-  // Text fields match :focus-visible even after a pointer click. Keep the
-  // editing caret and selection intact, and restore rings on keyboard navigation.
-  document.addEventListener("pointerdown", () => {
-    root.toggleAttribute("data-pointer-focus", true);
-  }, {capture:true, passive:true});
+  // Only an actual Tab move opts into focus rings. A dialog's initial focus,
+  // typing and keyboard shortcuts must not turn them on.
+  const pointerMode = () => root.setAttribute("data-pointer-focus", "");
+  pointerMode();
+  document.addEventListener("pointerdown", pointerMode, {capture:true, passive:true});
   document.addEventListener("keydown", event => {
-    if (event.isComposing || event.key === "Process") return;
-    const editing = event.target.matches?.("input, textarea, [contenteditable=true]");
-    if (event.key === "Tab" || event.key === "Escape" ||
-        (!editing && /^(Arrow|Home|End|Enter| |F6)/.test(event.key)) ||
-        ((event.ctrlKey || event.metaKey || event.altKey) && !editing)) {
+    if (event.isComposing) return;
+    if (event.key === "Tab" && !event.ctrlKey && !event.metaKey && !event.altKey) {
       root.removeAttribute("data-pointer-focus");
+    } else if (event.key === "Escape" || event.key === "Enter" || event.ctrlKey || event.metaKey) {
+      pointerMode();
     }
   }, true);
+  document.addEventListener("aurora:dialog-open", pointerMode);
+  window.addEventListener("aurora:viewchange", pointerMode);
 
   const fine = matchMedia("(hover: hover) and (pointer: fine)");
   const controls = "button,a[href],[role=button],[role=tab],summary";

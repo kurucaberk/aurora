@@ -232,6 +232,24 @@ pub async fn ai_plan(payload: Value, state: State<'_, AppState>) -> Result<Value
 
 #[tauri::command]
 pub async fn ai_chat(payload: Value, state: State<'_, AppState>) -> Result<Value, String> {
+    let week = payload.get("calendarPlan").filter(|plan| !plan.is_null());
+    let undo = payload["undoLast"].as_bool() == Some(true);
+    let has_images = payload["imageDataUrls"].as_array().is_some_and(|list| !list.is_empty());
+    if !has_images && (week.is_some() || undo) {
+        let session = payload["sessionId"].as_str().unwrap_or("");
+        let message = payload["message"].as_str().unwrap_or("");
+        if message.trim().is_empty() || (week.is_some() && undo) {
+            return Err("Tek bir takvim işlemi seç.".into());
+        }
+        let (response, added, removed) = state.db.calendar_turn(session, message, week)?;
+        for item in added {
+            let _ = vault::sync_item_to_vault(&state.paths, &item);
+        }
+        for id in removed {
+            vault::remove_item_from_vault(&state.paths, &id);
+        }
+        return Ok(response);
+    }
     Ok(state.ai.chat_reply(&payload, &state.db, &state.secrets).await)
 }
 

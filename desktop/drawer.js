@@ -456,8 +456,8 @@
       if (typeof DateUtils !== "undefined") {
         const today = DateUtils.toLocalDateStr();
         const yest = DateUtils.toLocalDateStr(DateUtils.addDays(new Date(), -1));
-        if (dateStr === today) return `Bugün • ${DateUtils.formatFriendlyTurkish(dateStr)}`;
-        if (dateStr === yest) return `Dün • ${DateUtils.formatFriendlyTurkish(dateStr)}`;
+        if (dateStr === today) return `Bugün · ${DateUtils.formatFriendlyTurkish(dateStr)}`;
+        if (dateStr === yest) return `Dün · ${DateUtils.formatFriendlyTurkish(dateStr)}`;
         return DateUtils.formatShortTurkish(dateStr) || dateStr;
       }
       return dateStr;
@@ -554,7 +554,7 @@
                 <input type="text" data-ef="title" value="${esc(it.title || "")}" placeholder="Başlık" />
                 <textarea data-ef="content" rows="4" placeholder="${it.category === "link" ? "Kısa not..." : "Metin içeriği..."}">${esc(currentBody)}</textarea>
                 <div class="drawer-edit-footer">
-                  <span class="drawer-edit-hint">Ctrl+Enter kaydet • Esc iptal</span>
+                  <span class="drawer-edit-hint">Ctrl+Enter kaydet · Esc iptal</span>
                   <div style="display:flex;gap:6px;">
                     <button type="button" class="btn-soft" data-ef-cancel style="padding:5px 10px;font-size:11.5px;">İptal</button>
                     <button type="button" class="btn-primary" data-ef-save style="padding:5px 12px;font-size:11.5px;">Kaydet</button>

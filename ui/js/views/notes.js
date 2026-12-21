@@ -232,7 +232,7 @@ const NotesView = {
         this._applyDetectedToInputs(det);
         this.updatePreview();
         const parts = [det.date ? DateUtils.formatFriendlyTurkish(det.date) : "", det.time].filter(Boolean);
-        if (parts.length) Toast.show(`${parts.join(" • ")} olarak ayarlandı`);
+        if (parts.length) Toast.show(`${parts.join(" · ")} olarak ayarlandı`);
       } else if (action === "ignore") {
         this._dismissedDetectSig = det.signature;
         this.updatePreview();
@@ -638,7 +638,7 @@ const NotesView = {
       const meta = document.createElement("span");
       meta.className = "note-date-meta" + (timeStateClass ? ` ${timeStateClass}` : "");
       meta.textContent = item.date
-        ? (item.time ? `${DateUtils.formatShortTurkish(item.date)} • ${item.time}` : DateUtils.formatShortTurkish(item.date))
+        ? (item.time ? `${DateUtils.formatShortTurkish(item.date)} · ${item.time}` : DateUtils.formatShortTurkish(item.date))
         : "Tarihsiz";
 
       footer.append(tagsWrap, meta);

@@ -75,7 +75,7 @@
             <span class="tb-tool-label">Çekmece</span>
           </button>
 
-          <button type="button" class="tb-tool-btn" tabindex="-1" id="tbVisionSnapBtn" title="Ekranı Tara → Görsel AI (${isMac ? "⌘⌥S" : "Ctrl+Alt+S"}) • Sağ tık: Panodaki görseli tara">
+          <button type="button" class="tb-tool-btn" tabindex="-1" id="tbVisionSnapBtn" title="Ekranı Tara → Görsel AI (${isMac ? "⌘⌥S" : "Ctrl+Alt+S"}) · Sağ tık: Panodaki görseli tara">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
             <span class="tb-tool-label">Tara</span>
           </button>
@@ -654,7 +654,7 @@
       ? (next.time ? `Bugün ${next.time}` : "Bugün")
       : `${DateUtils.formatFriendlyTurkish(next.date)}${next.time ? " " + next.time : ""}`;
 
-    txt.textContent = `${when} • ${next.title}`;
+    txt.textContent = `${when} · ${next.title}`;
     btn.classList.remove("is-hidden", "is-urgent", "is-soon");
     if (st === "urgent") btn.classList.add("is-urgent");
     else if (st === "soon") btn.classList.add("is-soon");
@@ -711,7 +711,7 @@
           priority: 1,
           source: "clipboard",
         });
-        showToast(`Panodan eklendi: ${DateUtils.formatFriendlyTurkish(targetDate)}${d.time ? " • " + d.time : ""}`);
+        showToast(`Panodan eklendi: ${DateUtils.formatFriendlyTurkish(targetDate)}${d.time ? " · " + d.time : ""}`);
       }
     });
 
@@ -750,17 +750,17 @@
     card.className = "settings-card";
     card.innerHTML = `
       <div class="settings-row-header">
-        <span class="settings-label">Masaüstü Uygulaması & AuroraKasa (Obsidian Uyumlu)</span>
-        <span class="settings-hint">${isMac ? "macOS sistem ayarları, menü çubuğu ve ~/Documents/AuroraKasa kontrolü." : "Windows sistem ayarları, otomatik bellek yönetimi ve yerel Markdown kasa kontrolü."}</span>
+        <span class="settings-label">Masaüstü ve AuroraKasa</span>
+        <span class="settings-hint">Planların, notların ve yedeklerin bilgisayarındaki AuroraKasa klasöründe saklanır.</span>
       </div>
 
-      <div class="desktop-vault-path" id="desktopVaultPathText">Kasa Klasörü: AuroraKasa/ (Etkinlikler, Notlar, Çekmece, Karalama.md)</div>
+      <div class="desktop-vault-path" id="desktopVaultPathText">AuroraKasa konumu yükleniyor…</div>
 
       <div class="desktop-toggle-list">
         <label class="desktop-toggle-row">
           <span class="desktop-toggle-info">
             <strong>${isMac ? "macOS Oturum Açılışında Başlat" : "Windows ile Otomatik Başlat"}</strong>
-            <small>Bilgisayar açıldığında Aurora otomatik başlar ve hatırlatmalar hazır olur.</small>
+            <small>Oturum açtığında Aurora’yı başlat.</small>
           </span>
           <span class="desktop-switch">
             <input type="checkbox" id="desktopPrefAutoStart" />
@@ -771,7 +771,7 @@
         <label class="desktop-toggle-row">
           <span class="desktop-toggle-info">
             <strong>${isMac ? "Kapatınca Menü Çubuğuna Küçült" : "Kapatınca Sistem Tepsisine Küçült"}</strong>
-            <small>✕ butonuna basınca uygulama arka planda sessizce bekler ve belleği otomatik optimize eder.</small>
+            <small>Pencereyi kapattığında hatırlatmalar çalışmaya devam eder.</small>
           </span>
           <span class="desktop-switch">
             <input type="checkbox" id="desktopPrefTray" />
@@ -781,8 +781,8 @@
 
         <label class="desktop-toggle-row">
           <span class="desktop-toggle-info">
-            <strong>Arka Planda Uyku Modu (Düşük CPU)</strong>
-            <small>Başka uygulamaya geçtiğinde tüm animasyonlar duraklatılır; geri dönünce anında devam eder.</small>
+            <strong>Arka planda enerji tasarrufu</strong>
+            <small>Başka bir uygulamaya geçtiğinde animasyonları duraklat.</small>
           </span>
           <span class="desktop-switch">
             <input type="checkbox" id="desktopPrefEcoSleep" />
@@ -792,8 +792,8 @@
 
         <label class="desktop-toggle-row">
           <span class="desktop-toggle-info">
-            <strong>Kopyalanan Tarih ve Linkleri Yakala</strong>
-            <small>${isMac ? "⌘C" : "Ctrl+C"} ile kopyaladığın metinlerde tarih, saat veya toplantı linki fark edince tek tıkla ekleme şeridi açar.</small>
+            <strong>Panodan plan öner</strong>
+            <small>Kopyaladığın metinde tarih, saat veya toplantı bağlantısı varsa plan eklemeyi öner.</small>
           </span>
           <span class="desktop-switch">
             <input type="checkbox" id="desktopPrefClip" />
@@ -815,7 +815,7 @@
         <label class="desktop-toggle-row">
           <span class="desktop-toggle-info">
             <strong>Her Zaman Üstte Tut</strong>
-            <small>Diğer pencerelerin (VS Code, tarayıcı, PDF) üzerinde sabit kalır.</small>
+            <small>Aurora’yı diğer pencerelerin üzerinde göster.</small>
           </span>
           <span class="desktop-switch">
             <input type="checkbox" id="desktopPrefPin" />
@@ -826,7 +826,7 @@
         <label class="desktop-toggle-row">
           <span class="desktop-toggle-info">
             <strong>Otomatik Günlük Yedekleme</strong>
-            <small>Son 7 günün yedeklerini AuroraKasa/Yedekler klasöründe otomatik saklar.</small>
+            <small>Son yedi günlük yedeği AuroraKasa içindeki Yedekler klasöründe tut.</small>
           </span>
           <span class="desktop-switch">
             <input type="checkbox" id="desktopPrefBackup" />
@@ -847,7 +847,7 @@
         <label class="desktop-toggle-row">
           <span class="desktop-toggle-info">
             <strong>Güncellemeleri otomatik denetle</strong>
-            <small>Yeni sürüm bulunduğunda değişiklikleri gösterir. İndirme ve kurulum yalnızca onayınla başlar.</small>
+            <small>Yeni sürüm çıktığında değişiklikleri göster. İndirme ve kurulum sen onaylayınca başlar.</small>
             <small id="desktopInstallEstimate" hidden></small>
           </span>
           <span class="desktop-switch">
@@ -893,7 +893,7 @@
       <div class="desktop-danger-row">
         <div class="desktop-toggle-info">
           <strong class="desktop-danger-title">Uygulamadan Çık</strong>
-          <small>Arka planda da çalışmaz, tamamen kapatılır.</small>
+          <small>Aurora’yı ve arka plandaki hatırlatmaları kapat.</small>
         </div>
         <button type="button" class="btn-danger-solid" id="desktopQuitAppBtn">Uygulamadan Çık</button>
       </div>
@@ -1022,7 +1022,7 @@
 
     const vaultText = document.getElementById("desktopVaultPathText");
     if (vaultText && ctx.status.vaultDir) {
-      vaultText.textContent = `Obsidian Kasa Klasörü: ${ctx.status.vaultDir}`;
+      vaultText.textContent = `AuroraKasa konumu · ${ctx.status.vaultDir}`;
     }
 
     const formattedVer = ctx.status.version ? `v${String(ctx.status.version).replace(/^v/i, "")}` : "";
@@ -1397,7 +1397,8 @@
       dialog.querySelector("#updModalInstallBtn").hidden = true;
       dialog.querySelector("#updModalLaterBtn").textContent = "Arka plana al";
       dialog.querySelector("#updDownloadProgress").hidden = false;
-      dialog.querySelector("#updModalLaterBtn").focus();
+      document.dispatchEvent(new Event("aurora:dialog-open"));
+      dialog.querySelector("#updModalLaterBtn").focus({preventScroll:true});
       installApprovedUpdate(info, close);
     };
     document.body.appendChild(dialog);

@@ -7,6 +7,29 @@ use serde_json::{json, Value};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+// Model output has no write authority. Only a committed calendar_turn may report success.
+fn proposal_reply(reply: String, actions: &[Value]) -> String {
+    if !actions.is_empty() {
+        return "Önerileri hazırladım. Uygulamak istediğin işlemi aşağıdan seç.".to_owned();
+    }
+    let folded = crate::models::tr_fold(&reply);
+    if ["ekledim", "eklendi", "kaydettim", "kaydedildi", "sildim", "silindi",
+        "kaldirdim", "kaldirildi", "isaretledim", "isaretlendi", "tamamlandi",
+        "guncelledim", "guncellendi", "iptal ettim", "olusturdum", "olusturuldu",
+        "tasidim", "planladim", "duzenledim", "islem tamam", "onayini bekliyorum"]
+        .iter().any(|word| folded.contains(*word)) {
+        return "Takvimde değişiklik yapmadım. Hangi kaydı ve tarihi kastediyorsun?".to_owned();
+    }
+    reply
+}
+
+#[test]
+fn proposals_cannot_report_calendar_writes() {
+    assert!("Tüm kayıtları sildim.".to_string() != proposal_reply("Tüm kayıtları sildim.".into(), &[]));
+    assert!(proposal_reply("Ekledim.".into(), &[json!({"op":"add"})]).contains("Önerileri"));
+    assert_eq!(proposal_reply("Bugün toplantın var.".into(), &[]), "Bugün toplantın var.");
+}
+
 const NVIDIA_ENDPOINT: &str = "https://integrate.api.nvidia.com/v1/chat/completions";
 
 pub struct AiClient {
@@ -341,17 +364,8 @@ impl AiClient {
 
         let today = Local::now().format("%Y-%m-%d").to_string();
         let settings = db.preferences();
-        let week = &payload["weekPlan"];
-        let local_week = images.is_empty() && week_start(week).is_some();
-        let api_key = if local_week { String::new() } else { secrets.get_api_key() };
-        let (reply, actions, fallback) = if local_week {
-            let title = week["title"].as_str().unwrap_or_default();
-            (
-                format!("{title} için pazartesiden pazara 7 günü hazırladım. Aşağıdan takvimine ekleyebilirsin."),
-                vec![week.clone()],
-                false,
-            )
-        } else if api_key.is_empty() {
+        let api_key = secrets.get_api_key();
+        let (reply, actions, fallback) = if api_key.is_empty() {
             (
                 if cfg!(target_os = "macos") {
                     "Ayarlar’dan NVIDIA anahtarını ekle veya kayıtlı anahtar için “Bağlantıyı Test Et”e bas."
@@ -365,7 +379,7 @@ impl AiClient {
             let ctx = build_context_summary(&today, &db.active_context(), &settings);
             let clock = planning_clock();
             let sys = format!(
-                "Sen Aurora kişisel asistanısın. Yanıtını kısa ve sade Türkçeyle yaz. İlk cümlede sonucu söyle. Gerekirse en fazla üç kısa adım öner. Saat ve tarihi açıkça yaz. {clock} Özet istendiğinde takvimdeki gerçek kayıtları özetle, geçmiş saatler için ekleme teklif etme. Kullanıcıya teknik kod, iç talimat veya ham hata gösterme. Bilgi eksikse tek soru sor. Kullanıcı onaylamadan işlemi tamamladığını söyleme. Bugün: {today}. Kullanıcı bağlamı:\n{ctx}\n\n\
+                "Sen Aurora kişisel asistanısın. Yanıtını kısa ve sade Türkçeyle yaz. İlk cümlede sonucu söyle. Gerekirse en fazla üç kısa adım öner. Saat ve tarihi açıkça yaz. {clock} Özet istendiğinde takvimdeki gerçek kayıtları özetle, geçmiş saatler için ekleme teklif etme. Kullanıcıya teknik kod, iç talimat veya ham hata gösterme. Bilgi eksikse tek soru sor. Takvimi değiştiremezsin. Yalnızca öneri hazırlayabilirsin. Ekleme veya silme işleminin gerçekleştiğini asla söyleme. İşlem için actions alanını kullan. Bugün: {today}. Kullanıcı bağlamı:\n{ctx}\n\n\
                  SADECE JSON döndür: {{\"reply\":\"doğal Türkçe yanıt\",\"actions\":[...]}}.\n\
                  Eklemek için action: {{\"op\":\"add\",\"label\":\"...\",\"title\":\"...\",\"shortLabel\":\"...\",\"content\":\"...\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"priority\":0-3,\"tags\":[\"plan\"]}}.\n\
                  Kullanıcı tüm haftayı işaretlemek isterse tek bir işlem öner: {{\"op\":\"addWeek\",\"title\":\"Final haftası\",\"date\":\"YYYY-MM-DD\",\"endDate\":\"YYYY-MM-DD\"}}. Başlangıç pazartesi, bitiş aynı haftanın pazarıdır. Haftanın belirli günü veya saati için normal add kullan. Onaydan önce eklendi deme.\n\
@@ -429,6 +443,7 @@ impl AiClient {
             }
         };
 
+        let reply = proposal_reply(reply, &actions);
         let sess_meta = db.append_chat_turn(
             session_id,
             if message.is_empty() { "[Görsel]" } else { message },

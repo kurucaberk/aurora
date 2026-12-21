@@ -353,7 +353,7 @@
               ctx.updateStatusBar();
             }
           }
-          api?.sendNotification("Odak Süresi Tamamlandı • Aurora", `${mins} dakikalık odak bloğunu tamamladın!`);
+          api?.sendNotification("Odak Süresi Tamamlandı · Aurora", `${mins} dakikalık odak bloğunu tamamladın!`);
           showToast(`${mins} dakikalık odak bloğu tamamlandı`);
         }
         this.render();

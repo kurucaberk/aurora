@@ -574,7 +574,7 @@ const CommandPalette = {
     const itemEntries = DataStore.getAllItems().map((it) => ({
       kind: it.type === "event" ? "Etkinlik" : "Not",
       title: it.title,
-      meta: it.date ? `${DateUtils.formatFriendlyTurkish(it.date)}${it.time ? " • " + it.time : ""}` : "Tarihsiz",
+      meta: it.date ? `${DateUtils.formatFriendlyTurkish(it.date)}${it.time ? " · " + it.time : ""}` : "Tarihsiz",
       completed: Boolean(it.completed),
       searchHay: DateTimeParser.normalize(`${it.title} ${it.content} ${it.tags.join(" ")} ${it.date}`),
       run: () => {
@@ -589,7 +589,7 @@ const CommandPalette = {
     }));
 
     const drawerRaw = Array.isArray(window.__AURORA_DRAWER_ITEMS__) ? window.__AURORA_DRAWER_ITEMS__ : [];
-    const drawerCatMap = { text: "Çekmece • Metin", link: "Çekmece • Link", image: "Çekmece • Görsel" };
+    const drawerCatMap = { text: "Çekmece · Metin", link: "Çekmece · Link", image: "Çekmece · Görsel" };
     const drawerEntries = drawerRaw.map((drw) => {
       let metaStr = "";
       if (drw.createdAt) {
@@ -597,12 +597,12 @@ const CommandPalette = {
         if (!Number.isNaN(dt.getTime())) {
           const dStr = DateUtils.toLocalDateStr(dt);
           const tStr = `${DateUtils.pad(dt.getHours())}:${DateUtils.pad(dt.getMinutes())}`;
-          metaStr = `${DateUtils.formatFriendlyTurkish(dStr)} • ${tStr}`;
+          metaStr = `${DateUtils.formatFriendlyTurkish(dStr)} · ${tStr}`;
         }
       }
       if (!metaStr) {
         metaStr = drw.createdDate
-          ? `${DateUtils.formatFriendlyTurkish(drw.createdDate)}${drw.createdTime ? " • " + drw.createdTime : ""}`
+          ? `${DateUtils.formatFriendlyTurkish(drw.createdDate)}${drw.createdTime ? " · " + drw.createdTime : ""}`
           : (drw.createdTime || "Çekmece");
       }
       return {

@@ -474,9 +474,9 @@ const CalendarView = {
             (!it.completed && prio > 0 ? ` is-prio-${prio}` : "") +
             (timeStateClass ? ` ${timeStateClass}` : "");
           const isPassedGrid = DateUtils.getTimeState(it, nowForGrid).state === "passed";
-          const prioTxt = prio === 3 ? " • Kritik" : prio === 2 ? " • Orta" : prio === 1 ? " • Düşük" : "";
+          const prioTxt = prio === 3 ? " · Kritik" : prio === 2 ? " · Orta" : prio === 1 ? " · Düşük" : "";
           pill.title = it.time
-            ? `${it.time}${isPassedGrid ? " (Süresi Geçti)" : ""} • ${it.title}${prioTxt}`
+            ? `${it.time}${isPassedGrid ? " (Süresi Geçti)" : ""} · ${it.title}${prioTxt}`
             : `${it.title}${prioTxt}`;
           if (!it.completed && prio > 0) {
             const pDot = document.createElement("span");
@@ -507,7 +507,7 @@ const CalendarView = {
           const exPrio = Number(ex.priority) || 0;
           const exPill = document.createElement("span");
           exPill.className = `cal-pill cal-pill-exam${exPrio > 0 ? ` is-prio-${exPrio}` : ""}`;
-          const exPrioTxt = exPrio === 3 ? " • Kritik" : exPrio === 2 ? " • Orta" : exPrio === 1 ? " • Düşük" : "";
+          const exPrioTxt = exPrio === 3 ? " · Kritik" : exPrio === 2 ? " · Orta" : exPrio === 1 ? " · Düşük" : "";
           exPill.title = `${ex.type}: ${ex.course}${exPrioTxt}`;
           const dotHtml = exPrio > 0 ? `<span class="cal-pill-prio-dot prio-${exPrio}" aria-hidden="true"></span>` : "";
           exPill.innerHTML = `${dotHtml}<span class="cal-pill-label">${escapeHtml(ex.type || "Sınav")}: ${escapeHtml(ex.course)}</span>`;
@@ -676,7 +676,7 @@ const CalendarView = {
       examBannerHtml = dayExams.map((ex) => {
         const exPrio = Number(ex.priority) || 0;
         const exBadge = exPrio > 0 ? renderPriorityBadge(exPrio) : "";
-        return `<div class="cal-exam-banner${exPrio === 3 ? " is-critical-banner" : ""}"><span class="card-dot ${exPrio === 3 ? "dot-danger" : "dot-accent"}"></span><span class="cal-banner-text"><strong>Sınav:</strong> ${escapeHtml(ex.type)} — ${escapeHtml(ex.course)}${ex.time ? ` • ${escapeHtml(ex.time)}` : ""}</span>${exBadge}</div>`;
+        return `<div class="cal-exam-banner${exPrio === 3 ? " is-critical-banner" : ""}"><span class="card-dot ${exPrio === 3 ? "dot-danger" : "dot-accent"}"></span><span class="cal-banner-text"><strong>Sınav:</strong> ${escapeHtml(ex.type)} — ${escapeHtml(ex.course)}${ex.time ? ` · ${escapeHtml(ex.time)}` : ""}</span>${exBadge}</div>`;
       }).join("");
     }
 
@@ -734,7 +734,7 @@ const CalendarView = {
         const hrs = Math.floor(item.durationMin / 60);
         const rem = item.durationMin % 60;
         const durLbl = hrs ? (rem ? `${hrs} sa ${rem} dk` : `${hrs} sa`) : `${rem} dk`;
-        timePill.textContent = `${item.time} • ${durLbl}`;
+        timePill.textContent = `${item.time} · ${durLbl}`;
       } else {
         timePill.textContent = item.time || "Tüm Gün";
       }

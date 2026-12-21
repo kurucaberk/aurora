@@ -382,6 +382,21 @@ class DataStoreClass {
     }
   }
 
+  async calendarChat(send) {
+    // Publish committed changes once, even if the user switched views while waiting.
+    return this._enqueueWrite(async () => {
+      const result = await send();
+      if (!Array.isArray(result?.added) || !Array.isArray(result?.removed)) return null;
+      if (result.added.length || result.removed.length) {
+        const ids = new Set([...result.removed, ...result.added.map(it => it.id)]);
+        this.state.items = [...result.added.map(it => this._normalize(it)), ...this.state.items.filter(it => !ids.has(it.id))];
+        this._save();
+        this._notify("items");
+      }
+      return result;
+    });
+  }
+
   async createWeek(plan) {
     // Publish one state change only after the complete batch has been accepted.
     const result = await this._enqueueWrite(() => AuroraApi.items.createWeek(plan));

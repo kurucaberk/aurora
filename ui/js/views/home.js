@@ -44,7 +44,7 @@ const HomeView = {
     if (progressWrap) progressWrap.classList.remove("is-hidden");
     if (progressText) {
       progressText.textContent = passedCount > 0
-        ? `${doneCount}/${items.length} tamamlandı • ${passedCount} süresi geçti`
+        ? `${doneCount}/${items.length} tamamlandı · ${passedCount} süresi geçti`
         : `${doneCount}/${items.length} tamamlandı`;
     }
     if (progressPct) progressPct.textContent = `%${pct}`;
@@ -103,7 +103,7 @@ const HomeView = {
       const time = document.createElement("span");
       time.className = `plan-mini-time${item.time ? "" : " is-allday"}${timeStateClass ? ` ${timeStateClass}` : ""}`;
       time.textContent = item.time
-        ? (timeInfo.state === "passed" ? `${item.time} • Geçti` : item.time)
+        ? (timeInfo.state === "passed" ? `${item.time} · Geçti` : item.time)
         : "Tüm Gün";
       right.appendChild(time);
 
@@ -120,7 +120,7 @@ const HomeView = {
     const form = $("quickPlanForm");
     const input = $("quickPlanInput");
     const hint = $("quickPlanDetectedHint");
-    const defaultHint = "Enter ile gönder • Tarih ve saat otomatik algılanır • Ctrl+V ile ekran görüntüsü yapıştır";
+    const defaultHint = "Tarih ve saati yaz, Enter ile kaydet. Ekran görüntüsü de yapıştırabilirsin.";
 
     let detectState = { signature: "", mode: "apply", parsed: null };
 
@@ -366,7 +366,7 @@ const HomeView = {
       input.value = "";
       detectState = { signature: "", mode: "apply", parsed: null };
       update();
-      const timeSuffix = d.time ? ` • ${d.time}` : "";
+      const timeSuffix = d.time ? ` · ${d.time}` : "";
       Toast.show(d.date ? `Plan ${DateUtils.formatFriendlyTurkish(targetDate)}${timeSuffix} olarak eklendi` : "Bugünkü planlara eklendi");
     });
   },

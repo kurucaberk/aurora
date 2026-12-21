@@ -33,13 +33,11 @@ async function checkWeekInChat(page) {
   await page.click("#aiHubSendBtn");
   const btn=page.locator('#aiHubMessages [data-week-start="2026-12-21"]').last();
   await btn.waitFor({state:"visible",timeout:5000});
-  assert.match(await btn.innerText(),/21\.12\.2026.*27\.12\.2026.*7 gün/);
-  assert.equal(await count(),before);
-  await btn.click();
-  await page.waitForFunction(()=>document.querySelector("#aiHubMessages [data-week-start][data-saved]"));
+  assert.match(await btn.innerText(),/21\.12\.2026.*27\.12\.2026/);
+  assert.equal(await btn.getAttribute("data-saved"), "true");
   assert.equal(await count(),before+7);
   await page.evaluate(async()=>{
-    const plan=AuroraAiHub.messages.at(-1).actions[0];
+    const plan={...AuroraAiHub.messages.at(-1).actions[0],op:"addWeek"};
     if ((await DataStore.createWeek(plan))?.length!==0) throw Error("Duplicate week");
     for (const day of WeekPlan.dates(plan)) {
       if (DataStore.getItemsByDate(day).filter(i=>i.title===plan.title && !i.time).length!==1) throw Error("Missing day "+day);
@@ -48,6 +46,14 @@ async function checkWeekInChat(page) {
   await btn.click();
   await page.waitForSelector("#view-calendar.is-active");
   assert.equal(await page.evaluate(()=>CalendarView.selectedDate),"2026-12-21");
+  await page.click('.nav-item[data-view="aurora-ai"]');
+  await page.waitForFunction(()=>!document.documentElement.classList.contains("is-switching-view"));
+  assert.equal(await page.locator("#aiHubMessages .ai-hub-msg").last().evaluate(el=>getComputedStyle(el).animationName),"none");
+  await page.fill("#aiHubInput","hepsini kaldır");
+  await page.click("#aiHubSendBtn");
+  await page.waitForFunction(()=>!AuroraAiHub.sending);
+  assert.equal(await count(),before);
+  assert.match(await page.locator("#aiHubMessages .ai-hub-msg").last().innerText(),/7 kaydı kaldırdım/);
 }
 
 async function checkSnow(page, reduced) {
@@ -130,7 +136,13 @@ async function run(browser) {
     window.__TAURI__ = { event: {listen:async (name,fn)=>{window.nativeEvents[name]=fn;}}, core: { invoke: async (cmd, args) => {
       window.calls.push({cmd, args});
       if (cmd === "create_chat_session") return {ok:true,session:{id:"week",title:args.title}};
-      if (cmd === "ai_chat") return {reply:"Hafta hazır",actions:[args.payload.weekPlan]};
+      if (cmd === "ai_chat") {
+        if (args.payload.undoLast) return {reply:"7 kaydı kaldırdım",actions:[],added:[],removed:window.createdDays.map(i=>i.id)};
+        const week=args.payload.calendarPlan;
+        window.savedWeek=true;
+        window.createdDays=WeekPlan.dates(week).map(date=>({date,id:"day_"+date,type:"event",title:week.title}));
+        return {reply:"Hafta kaydedildi",actions:[{...week,op:"savedWeek"}],added:window.createdDays,removed:[]};
+      }
       if (cmd === "create_week") {
         if (window.savedWeek) return {items:[]};
         window.savedWeek=true;
@@ -207,6 +219,7 @@ async function run(browser) {
   assert.equal(await page.locator("#auroraUpdateModalBackdrop .desktop-update-notes").innerText(),
     "Hata düzeltmeleri ve iyileştirmeler. Daha fazla detay için v3.2.4 sürüm notlarına bak.");
   assert.equal(await page.evaluate(()=>document.activeElement.id),"updModalLaterBtn");
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.activeElement).outlineStyle),"none");
   await page.click("#updModalGithubBtn");
   assert.equal(await page.evaluate(() => window.calls.find(c=>c.cmd==="desktop_open_external_url")?.args.url),
     "https://github.com/kurucaberk/aurora/releases/tag/v3.2.4");
@@ -352,7 +365,7 @@ async function run(browser) {
   await page.keyboard.press("Escape");
   await page.keyboard.press("Control+k");
   assert.ok((await search()).active);
-  assert.notEqual((await search()).outline,"none");
+  assert.equal((await search()).outline,"none");
   await page.keyboard.press("Escape");
   await page.click("#tbDrawerBtn");
   await drawer.waitFor({state:"visible"});

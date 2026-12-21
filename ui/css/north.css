@@ -624,8 +624,6 @@ html.desktop-app #tbUpdate span {white-space:nowrap}
  html.desktop-app:root:root:root body .sidebar .nav-list .nav-item{padding:8px 10px;gap:6px}
  html.desktop-app:root:root:root body .sidebar #northAdd{width:36px;height:36px;font-size:0;padding:0;gap:0;justify-content:center}
  html.desktop-app #winterPendants{left:5px;top:5px;width:32px;z-index:602}
- html.desktop-app.platform-macos #winterPendants{left:87px}
- html.desktop-app.platform-macos:root:root:root body .sidebar{padding-left:275px!important;padding-right:255px!important}
  html.desktop-app #auroraTitlebar .tb-app-ver{display:block;font-size:11px;opacity:1}
 }
 
@@ -2756,10 +2754,6 @@ html.desktop-app:root:root:root[data-theme="dark"] body #seasonalAuroraTopGlow {
     -webkit-backdrop-filter: none !important;
   }
 
-  html.desktop-app.platform-macos:root:root:root body .sidebar {
-    padding: 0 20px 0 268px !important;
-  }
-
   html.desktop-app #winterPendants {
     top: 9px !important;
   }
@@ -2814,6 +2808,93 @@ html.desktop-app:root:root:root[data-theme="dark"] body #seasonalAuroraTopGlow {
     padding-inline: 11px !important;
     min-width: 96px !important;
   }
+}
+
+/* macOS has native traffic lights at the left and no Win32 button group.
+   Keep the title bar and the interactive navigation on the same rail. */
+@media (min-width:1100px) {
+  html.desktop-app.platform-macos:root {
+    --top:0px;
+    --nav:86px;
+    --desktop-titlebar-h:86px;
+    --mac-tools:174px;
+    --mac-actions:214px;
+  }
+  html.desktop-app.platform-macos body #auroraTitlebar {
+    inset:10px 14px auto !important;
+    width:auto !important;
+    height:70px !important;
+    padding:0 8px 0 80px !important;
+  }
+  html.desktop-app.platform-macos #winterPendants {left:82px; top:9px; width:30px; z-index:602}
+  html.platform-macos #auroraTitlebar .tb-brand {padding-left:24px; gap:9px}
+  html.platform-macos #auroraTitlebar .tb-brand :is(.tb-logo,.tb-app-name) {display:block}
+  html.platform-macos #auroraTitlebar .tb-logo {width:32px; height:32px; border-radius:9px}
+  html.platform-macos #auroraTitlebar .tb-app-name {font-size:20px; letter-spacing:-.045em; line-height:1.12}
+  html.platform-macos #auroraTitlebar .tb-app-ver {font-size:11px}
+  html.platform-macos #auroraTitlebar :is(.tb-next-event,.tb-tool-label) {display:none !important}
+  html.desktop-app.platform-macos:root:root body #auroraTitlebar .tb-tools {
+    margin-right:calc(var(--mac-actions) + 16px) !important;
+    gap:4px;
+  }
+  html.desktop-app.platform-macos:root:root:root body .sidebar {
+    inset:10px 14px auto !important;
+    height:70px !important;
+    width:auto !important;
+    padding:0 16px 0 300px !important;
+    gap:8px !important;
+    z-index:601;
+    pointer-events:none;
+    background:transparent !important;
+    border:0 !important;
+    box-shadow:none !important;
+    backdrop-filter:none !important;
+    -webkit-backdrop-filter:none !important;
+  }
+  html.desktop-app.platform-macos:root:root:root body .sidebar #sidebarBrandBtn {display:none !important}
+  html.platform-macos body .sidebar :is(button,a,.nav-item) {pointer-events:auto}
+  html.desktop-app.platform-macos:root:root:root body .sidebar .nav-list {
+    min-width:0;
+    justify-content:center;
+    margin-right:var(--mac-tools) !important;
+    gap:3px !important;
+  }
+  html.desktop-app.platform-macos:root:root:root body .sidebar .nav-list .nav-item {
+    padding:8px clamp(5px, calc(3vw - 30px), 11px) !important;
+    gap:6px !important;
+    min-height:38px !important;
+  }
+  html.desktop-app.platform-macos:root:root:root body .sidebar .sidebar-footer {
+    width:var(--mac-actions);
+    flex:none;
+    justify-content:flex-end;
+    gap:8px !important;
+  }
+  html.platform-macos .sidebar #cmdPaletteBtn {width:36px; height:36px}
+  html.desktop-app.platform-macos:root:root:root body .sidebar #northAdd {
+    height:38px;
+    padding-inline:12px !important;
+    font-size:13.5px;
+    gap:6px;
+  }
+}
+@media (min-width:1531px) {
+  html.desktop-app.platform-macos:root {--mac-tools:268px}
+}
+@media (min-width:1101px) and (max-width:1309px) {
+  html.desktop-app.platform-macos body #tbUpdate {width:34px; grid-template-columns:1fr; padding:0; gap:0}
+  html.platform-macos #tbUpdate:not([data-download]) span,
+  html.platform-macos #tbUpdate[data-download] .inline-spinner {display:none}
+  html.platform-macos #tbUpdate[data-download] span {font-size:10px; font-variant-numeric:tabular-nums}
+}
+@media (min-width:769px) and (max-width:970px), (min-width:1100px) and (max-width:1250px) {
+  html.desktop-app.platform-macos:root {--mac-actions:128px}
+  html.desktop-app.platform-macos:root:root:root body .sidebar #northAdd {
+    width:38px; min-width:38px; padding:0 !important; font-size:0; gap:0; justify-content:center;
+  }
+}
+@media (min-width:769px) and (max-width:860px) {
+  html.platform-macos .sidebar #sidebarBrandBtn .brand-name {display:none}
 }
 
 /* Preserve desktop.cjs glass-off (L89) & high-contrast (L93) assertions across all 3 surfaces */

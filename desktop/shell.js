@@ -335,6 +335,7 @@
   }
 
 
+  const INSTALL_SECONDS_KEY = "aurora_install_seconds_v1";
   const RESUME_STATE_KEY = "aurora_update_resume_v1";
 
   let dismissedUpdateVersion = "";
@@ -403,6 +404,12 @@
       if (ctx.status.version && st.fromVersion === ctx.status.version) {
         // Keep the retry available in the toolbar without prompting on a failed restart.
         dismissedUpdateVersion = st.toVersion;
+      } else if (st.fromVersion && st.toVersion && ctx.status.version === st.toVersion) {
+        // Only count a confirmed upgrade. Ignore delayed manual launches.
+        const seconds = Math.ceil((Date.now() - st.savedAt) / 1000);
+        if (seconds > 0 && seconds <= 180) {
+          try { localStorage.setItem(INSTALL_SECONDS_KEY, String(seconds)); } catch (_) {}
+        }
       }
       setTimeout(() => {
         if (st.activeView && typeof Router !== "undefined" && typeof Router.navigate === "function") {
@@ -462,10 +469,27 @@
     }
   }
 
-  function downloadPreview(bytes) {
+  function previousInstallSeconds() {
+    try {
+      const value = Number(localStorage.getItem(INSTALL_SECONDS_KEY));
+      return Number.isInteger(value) && value > 0 && value <= 180 ? value : 0;
+    } catch (_) { return 0; }
+  }
+
+  function installationPreview(bytes) {
     const size = bytes > 0 ? (bytes / 1e6).toLocaleString("tr-TR", { maximumFractionDigits: 1 }) + " MB · " : "";
-    const estimate = downloadEstimate(bytes, navigator.connection?.downlink);
-    return size + (estimate ? "Tahmini indirme süresi " + estimate : "Süre indirme sırasında hesaplanacak.");
+    const seconds = previousInstallSeconds();
+    const estimate = downloadEstimate(bytes, navigator.connection?.downlink, seconds);
+    const duration = estimate ? (seconds ? "yaklaşık " : "en az ") + estimate + " (indirme dahil)" :
+      "bağlantı hızı ölçülünce hesaplanacak.";
+    return size + "Tahmini kurulum süresi " + duration;
+  }
+
+  function syncInstallEstimate(info) {
+    const el = document.getElementById("desktopInstallEstimate");
+    if (!el) return;
+    el.textContent = transfer?.label || (info && !info.pending && !info.downloaded ? installationPreview(info.assetSize) : "");
+    el.hidden = !el.textContent;
   }
 
   let transfer = null;
@@ -473,11 +497,11 @@
   function updateTransferLabel() {
     if (!transfer) return;
     const { total, received, percent, rate, lastByte } = transfer;
-    const eta = downloadEstimate(total - received, rate);
+    const eta = downloadEstimate(total - received, rate, transfer.installSeconds);
     const status = percent == null ? "GitHub’a bağlanılıyor…" :
       percent === 100 || received === total ? "Paket doğrulanıyor…" :
       performance.now() - lastByte > 10000 ? "Veri bekleniyor…" :
-      eta ? "Yaklaşık " + eta + " kaldı" : "Hız ölçülüyor…";
+      eta ? (transfer.installSeconds ? "Yaklaşık " : "En az ") + eta + " kaldı" : "Hız ölçülüyor…";
     const label = percent == null ? status : "%" + percent + " · " + status;
     if (transfer.label === label) return;
     transfer.label = label;
@@ -506,7 +530,7 @@
   }
 
   async function preparePackage(info, closeProgress) {
-    transfer = { total: info.assetSize, sampleBytes: 0, received: 0, percent: null, rate: 0 };
+    transfer = { total: info.assetSize, installSeconds: previousInstallSeconds(), sampleBytes: 0, received: 0, percent: null, rate: 0 };
     updateTransferLabel();
     const timer = setInterval(updateTransferLabel, 2000);
     try {
@@ -575,6 +599,7 @@
 
   function syncDeferredUpdateButton() {
     const info = ctx.deferredUpdateInfo;
+    syncInstallEstimate(info);
     const busy = Boolean(ctx.checking || ctx.isUpdating);
     const [label, title] = ctx.checking ? ["Denetleniyor…", "Yeni sürüm aranıyor"] :
       ctx.isUpdating && info?.pending ? ["Hazırlanıyor…", "Paket doğrulandı. Aurora yeniden başlatmaya hazırlanıyor."] :
@@ -847,6 +872,7 @@
           <span class="desktop-toggle-info">
             <strong>Güncellemeleri otomatik denetle</strong>
             <small>Yeni sürüm bulunduğunda değişiklikleri gösterir. İndirme ve kurulum yalnızca onayınla başlar.</small>
+            <small id="desktopInstallEstimate" hidden></small>
           </span>
           <span class="desktop-switch">
             <input type="checkbox" id="desktopPrefAutoUpdate" />
@@ -1018,6 +1044,7 @@
     setCheck("desktopPrefPin", ctx.status.alwaysOnTop);
     setCheck("desktopPrefBackup", ctx.status.autoBackup);
     setCheck("desktopPrefAutoUpdate", ctx.status.autoUpdateCheck);
+    syncInstallEstimate(ctx.deferredUpdateInfo);
 
     const vaultText = document.getElementById("desktopVaultPathText");
     if (vaultText && ctx.status.vaultDir) {
@@ -1363,7 +1390,7 @@
         </div>
         <p class="upd-modal-meta">${current ? "Mevcut sürüm v" + esc(current) : ""}${date ? " · " + esc(date) : ""}</p>
         <div class="desktop-update-notes">Hata düzeltmeleri ve iyileştirmeler. Daha fazla detay için <a id="updModalGithubBtn" href="${releaseUrl}">v${esc(info.latestVersion)} sürüm notlarına bak</a>.</div>
-        <div id="updDownloadStatus">${esc(downloadPreview(info.assetSize))}</div>
+        <div id="updDownloadStatus">${esc(installationPreview(info.assetSize))}</div>
         <progress id="updDownloadProgress" max="100" aria-label="Güncelleme indiriliyor" hidden></progress>
         <p class="upd-modal-desc" id="updModalDesc">İndirme ve doğrulama bitince Aurora yeniden açılır. Paket yayıncı imzası taşımıyor.</p>
         <div class="upd-modal-actions">

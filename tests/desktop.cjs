@@ -218,11 +218,12 @@ async function run(browser) {
   assert.equal(await page.locator("#updModalInstallBtn").count(), 1);
   assert.equal(await page.locator("#updModalLaterBtn").count(), 1);
   assert.doesNotMatch(await page.locator(".upd-modal-desc").textContent(), /20 saniye/);
-  assert.match(await page.locator("#updDownloadStatus").textContent(), /10 MB/);
+  assert.match(await page.locator("#updDownloadStatus").textContent(), /10 MB · Tahmini kurulum süresi/);
+  assert.equal(await page.locator("#desktopInstallEstimate").textContent(), await page.locator("#updDownloadStatus").textContent());
   assert.deepEqual(await page.evaluate(()=> {
     const estimate=window.__AURORA_DESKTOP_CTX__.downloadEstimate;
-    return [estimate(10000000,10),estimate(10000000,1),estimate(10000000,undefined)];
-  }),["8 sn","1 dk 20 sn",""]);
+    return [estimate(10000000,10),estimate(10000000,1),estimate(10000000,undefined),estimate(10000000,10,12)];
+  }),["8 sn","1 dk 20 sn","","20 sn"]);
   assert.equal(await page.evaluate(() => window.calls.some(c => c.cmd === "desktop_prepare_update")), false);
   await page.click("#updModalLaterBtn");
   assert.equal(await page.locator("#auroraUpdateModalBackdrop").count(), 0);

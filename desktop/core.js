@@ -121,9 +121,9 @@
   }
 
   // GitHub reports bytes. Network Information reports decimal megabits per second.
-  function downloadEstimate(bytes, downlinkMbps) {
+  function downloadEstimate(bytes, downlinkMbps, installSeconds = 0) {
     if (!(bytes > 0 && downlinkMbps > 0) || !Number.isFinite(bytes) || !Number.isFinite(downlinkMbps)) return "";
-    const seconds = Math.ceil(bytes * 8 / (downlinkMbps * 1e6));
+    const seconds = Math.ceil(bytes * 8 / (downlinkMbps * 1e6) + installSeconds);
     if (seconds < 60) return Math.max(1, seconds) + " sn";
     const minutes = Math.floor(seconds / 60);
     return minutes + " dk" + (seconds % 60 ? " " + (seconds % 60) + " sn" : "");

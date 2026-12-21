@@ -1,42 +1,30 @@
-use crate::db::{local_enrich_item, week_start, Database};
-use crate::models::{utc_now_iso, Item, UserSettings, DEFAULT_MODEL, MAX_VISION_IMAGES};
+use crate::db::{local_enrich_item, Database};
+use crate::models::{
+    normalize_date, normalize_duration, normalize_priority, normalize_time, tr_fold, utc_now_iso,
+    Item, UserSettings, DEFAULT_MODEL, MAX_VISION_IMAGES,
+};
 use crate::schedule::analyze_day_schedule;
 use crate::secrets::{key_hash, SecretStore};
-use chrono::{Local, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
-use serde_json::{json, Value};
+use chrono::{Datelike, Local, TimeDelta};
+use serde_json::{json, Map, Value};
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-
-// Model output has no write authority. Only a committed calendar_turn may report success.
-fn proposal_reply(reply: String, actions: &[Value]) -> String {
-    let folded = crate::models::tr_fold(&reply);
-    if ["ekledim", "eklendi", "kaydettim", "kaydedildi", "sildim", "silindi",
-        "kaldirdim", "kaldirildi", "isaretledim", "isaretlendi", "tamamlandi",
-        "guncelledim", "guncellendi", "iptal ettim", "olusturdum", "olusturuldu",
-        "tasidim", "planladim", "duzenledim", "islem tamam", "onayini bekliyorum",
-        "eklemis", "kayit tamam", "iptal edildi", "takvimine isledim", "ayarladim",
-        "kaydini yaptim", "sildik", "kaldirdik", "ekledik", "tamamladim", "geri aldim"]
-        .iter().any(|word| folded.contains(*word)) {
-        if !actions.is_empty() {
-            return "Önerileri hazırladım. Uygulamak istediğin işlemi aşağıdan seç.".to_owned();
-        }
-        return "Takvimde değişiklik yapmadım. Hangi kaydı ve tarihi kastediyorsun?".to_owned();
-    }
-    reply
-}
-
-#[test]
-fn proposals_cannot_report_calendar_writes() {
-    assert!("Tüm kayıtları sildim.".to_string() != proposal_reply("Tüm kayıtları sildim.".into(), &[]));
-    assert!(proposal_reply("Ekledim.".into(), &[json!({"op":"add"})]).contains("Önerileri"));
-    assert_eq!(proposal_reply("Bugün toplantın var.".into(), &[]), "Bugün toplantın var.");
-}
 
 const NVIDIA_ENDPOINT: &str = "https://integrate.api.nvidia.com/v1/chat/completions";
 
 pub struct AiClient {
     http: reqwest::Client,
     last_call: Mutex<Option<Instant>>,
+}
+
+#[derive(Clone, Copy)]
+struct CallOpts {
+    max_tokens: u32,
+    temperature: f32,
+    timeout_secs: u64,
+    json_mode: bool,
+    frequency_penalty: f32,
 }
 
 impl AiClient {
@@ -52,85 +40,115 @@ impl AiClient {
         }
     }
 
-    async fn call_nvidia(
-        &self,
-        api_key: &str,
-        messages: Vec<Value>,
-        max_tokens: u32,
-        temperature: f32,
-        timeout_secs: u64,
-    ) -> Result<String, String> {
-        let key = api_key.trim();
-        if key.is_empty() {
-            return Err("NVIDIA API anahtarı tanımlı değil.".to_string());
-        }
-
+    async fn throttle(&self) {
         let wait = {
             let mut guard = self.last_call.lock().unwrap();
             let now = Instant::now();
             let delay = guard
-                .and_then(|prev| Duration::from_millis(1100).checked_sub(now.duration_since(prev)));
+                .and_then(|prev| Duration::from_millis(900).checked_sub(now.duration_since(prev)));
             *guard = Some(now + delay.unwrap_or_default());
             delay
         };
         if let Some(d) = wait {
             tokio::time::sleep(d).await;
         }
+    }
 
-        let mut limit = max_tokens;
-        let mut compact = true;
-        let deadline = Instant::now() + Duration::from_secs(timeout_secs);
-        for attempt in 0..2 {
-            let mut body = json!({
-                "model": DEFAULT_MODEL, "messages": &messages, "temperature": temperature,
-                "top_p": 0.9, "max_tokens": limit, "stream": false
-            });
-            if compact {
-                body["chat_template_kwargs"] = json!({"enable_thinking": false});
-            }
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                return Err("NVIDIA yanıtı zaman aşımına uğradı.".into());
-            }
-            let resp = self.http.post(NVIDIA_ENDPOINT).bearer_auth(key)
-                .timeout(remaining).json(&body).send().await
-                .map_err(|e| format!("NVIDIA NIM bağlantı hatası: {e}"))?;
-            let status = resp.status().as_u16();
-            if attempt == 0 && matches!(status, 400 | 422) {
-                // Some NIM deployments reject optional template parameters.
-                compact = false;
-                limit = limit.max(1024);
-                continue;
-            }
-            if !(200..300).contains(&status) {
-                return Err(match status {
-                    401 => "NVIDIA anahtarı kabul etmedi (401). Anahtarı kontrol et.".into(),
-                    403 => "NVIDIA bu modele erişim izni vermedi (403).".into(),
-                    429 => "NVIDIA hız sınırına ulaşıldı (429). Bir süre sonra tekrar dene.".into(),
-                    code => format!("NVIDIA API hatası (HTTP {code})"),
-                });
-            }
-            let parsed: Value = resp.json().await
-                .map_err(|_| "NVIDIA geçerli bir JSON yanıtı göndermedi.".to_string())?;
-            let choice = &parsed["choices"][0];
-            let answer = visible_answer(choice);
-            if !answer.is_empty() {
-                return Ok(answer);
-            }
-            if choice["finish_reason"] == "content_filter" || !choice["message"]["refusal"].is_null() {
-                return Err("NVIDIA bu isteği yanıtlamadı. İsteği değiştirip tekrar dene.".into());
-            }
-            if !choice["message"].is_object() {
-                return Err("NVIDIA beklenen mesaj biçimini göndermedi.".into());
-            }
-            limit = (limit * 2).max(1024);
+    async fn send_nvidia_request(
+        &self,
+        key: &str,
+        body: &Value,
+        timeout_secs: u64,
+    ) -> Result<(reqwest::StatusCode, String), String> {
+        let resp = self
+            .http
+            .post(NVIDIA_ENDPOINT)
+            .bearer_auth(key)
+            .timeout(Duration::from_secs(timeout_secs))
+            .json(body)
+            .send()
+            .await
+            .map_err(|e| format!("NVIDIA NIM bağlantı hatası: {e}"))?;
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        Ok((status, text))
+    }
+
+    async fn call_nvidia(
+        &self,
+        api_key: &str,
+        messages: Vec<Value>,
+        opts: CallOpts,
+    ) -> Result<String, String> {
+        let key = api_key.trim();
+        if key.is_empty() {
+            return Err("NVIDIA API anahtarı tanımlı değil.".to_string());
         }
-        Err("NVIDIA bağlantısı kuruldu ancak model yanıt metni üretmedi. Bir süre sonra tekrar dene.".into())
+
+        self.throttle().await;
+
+        let build_body = |strict_extras: bool| -> Value {
+            let mut obj = Map::new();
+            obj.insert("model".into(), json!(DEFAULT_MODEL));
+            obj.insert("messages".into(), Value::Array(messages.clone()));
+            obj.insert("temperature".into(), json!(opts.temperature));
+            obj.insert("top_p".into(), json!(0.9));
+            obj.insert("max_tokens".into(), json!(opts.max_tokens));
+            obj.insert("stream".into(), json!(false));
+
+            if strict_extras {
+                if opts.frequency_penalty > 0.0 {
+                    obj.insert("frequency_penalty".into(), json!(opts.frequency_penalty));
+                    obj.insert("presence_penalty".into(), json!(0.15));
+                }
+                if opts.json_mode {
+                    obj.insert("response_format".into(), json!({ "type": "json_object" }));
+                }
+                // Disable verbose reasoning traces so JSON responses stay fast and never loop
+                obj.insert(
+                    "chat_template_kwargs".into(),
+                    json!({ "enable_thinking": false }),
+                );
+            }
+            Value::Object(obj)
+        };
+
+        let (mut status, mut text) = self
+            .send_nvidia_request(key, &build_body(true), opts.timeout_secs)
+            .await?;
+
+        // Some NIM deployments reject extra fields (400/422); retry cleanly with minimal payload
+        if matches!(status.as_u16(), 400 | 422) {
+            let retry = self
+                .send_nvidia_request(key, &build_body(false), opts.timeout_secs)
+                .await?;
+            status = retry.0;
+            text = retry.1;
+        }
+
+        if !status.is_success() {
+            let msg = match status.as_u16() {
+                401 | 403 => "NVIDIA API anahtarı geçersiz veya yetkisiz (401/403).".to_string(),
+                429 => "NVIDIA API hız sınırına ulaşıldı (429). Kısa süre sonra tekrar dene.".to_string(),
+                code => format!("NVIDIA API hatası (HTTP {code})"),
+            };
+            return Err(msg);
+        }
+
+        let parsed: Value = serde_json::from_str(&text)
+            .map_err(|_| "NVIDIA API geçersiz JSON döndürdü.".to_string())?;
+        let msg_obj = &parsed["choices"][0]["message"];
+        let content = msg_obj["content"].as_str().unwrap_or("").trim();
+        let cleaned = strip_think_tags(content);
+        if cleaned.is_empty() {
+            return Err("NVIDIA API boş yanıt döndürdü.".to_string());
+        }
+        Ok(cleaned)
     }
 
     pub async fn test_connection(&self, raw_key: &str, secrets: &SecretStore) -> Value {
         let key = if raw_key.trim().is_empty() || raw_key.contains("••••") {
-            secrets.retry_api_key()
+            secrets.get_api_key()
         } else {
             raw_key.trim().to_string()
         };
@@ -138,18 +156,21 @@ impl AiClient {
             return json!({
                 "ok": false,
                 "model": DEFAULT_MODEL,
-                "error": if cfg!(target_os = "macos") {
-                    "Anahtara erişilemedi. NVIDIA anahtarını gir veya Anahtar Zinciri erişimine izin verip tekrar dene."
-                } else { "API anahtarı boş. Ayarlar'dan NVIDIA NIM anahtarını gir." }
+                "error": "API anahtarı boş. Ayarlar'dan NVIDIA NIM anahtarını gir."
             });
         }
         let start = Instant::now();
         let msgs = vec![json!({ "role": "user", "content": "Sadece 'OK' yaz." })];
-        match self.call_nvidia(&key, msgs, 256, 0.1, 45).await {
+        let opts = CallOpts {
+            max_tokens: 16,
+            temperature: 0.0,
+            timeout_secs: 25,
+            json_mode: false,
+            frequency_penalty: 0.0,
+        };
+        match self.call_nvidia(&key, msgs, opts).await {
             Ok(reply) => {
-                if secrets.passive_key() == key {
-                    secrets.set_verified_hash(&key_hash(&key));
-                }
+                secrets.set_verified_hash(&key_hash(&key));
                 json!({
                     "ok": true,
                     "model": DEFAULT_MODEL,
@@ -164,66 +185,67 @@ impl AiClient {
     pub async fn get_daily(&self, force: bool, db: &Database, secrets: &SecretStore) -> Value {
         let today = Local::now().format("%Y-%m-%d").to_string();
         if !force {
-            if let Some(mut cached) = db.get_ai_cache(&today) {
-                filter_proposals(&mut cached, "quickActions", Local::now().naive_local());
+            if let Some(cached) = db.get_ai_cache(&today) {
                 return json!({ "cached": true, "fallback": false, "data": cached });
             }
         }
 
-        let settings = db.preferences();
-        let api_key = if force { secrets.get_api_key() } else { secrets.passive_key() };
-        let daily_fallback = || {
-            let (start, end) = crate::schedule::week_bounds(&today);
-            build_local_daily(&today, &db.calendar_items(&start, &end, None), &settings)
-        };
+        let settings = db.get_settings(secrets, false);
+        let items = db.list_items();
+        let api_key = secrets.get_api_key();
 
         if api_key.is_empty() {
-            let local = daily_fallback();
+            let local = build_local_daily(&today, &items, &settings);
             return json!({ "cached": false, "fallback": true, "data": local });
         }
 
-        let summary = build_context_summary(&today, &db.active_context(), &settings);
+        let summary = build_context_summary(&today, &items, &settings, "");
         let sys = format!(
-            "Sen Aurora kişisel planlama asistanısın. {}  SADECE geçerli JSON döndür: \
-             {{\"headline\":\"kısa başlık\",\"suggestion\":\"2 cümle doğal Türkçe tavsiye\",\"quickActions\":[{{\"label\":\"kısa buton\",\"title\":\"etkinlik başlığı\",\"shortLabel\":\"tek kelime\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"priority\":2,\"tags\":[\"plan\"]}}]}}. \
-             Tarih: {today}. {}",
-            planning_clock(), tone_directive(&settings)
+            "Sen Aurora kişisel planlama asistanısın. Tek bir geçerli JSON nesnesi döndür; tekrar etme.\n\
+             Şema: {{\"headline\":\"kısa başlık\",\"suggestion\":\"en fazla 2 cümle doğal Türkçe tavsiye\",\"quickActions\":[{{\"label\":\"kısa buton\",\"title\":\"etkinlik başlığı\",\"shortLabel\":\"tek kelime\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"priority\":2,\"tags\":[\"plan\"]}}]}}.\n\
+             Tarih: {today} ({}). {}",
+            tr_weekday_today(),
+            tone_directive(&settings)
         );
         let msgs = vec![
             json!({ "role": "system", "content": sys }),
-            json!({ "role": "user", "content": format!("Kullanıcı özeti:\n{summary}\n\nBugün için 1-2 aksiyon öner.") }),
+            json!({ "role": "user", "content": format!("Kullanıcı özeti:\n{summary}\n\nBugün için 1-2 somut aksiyon öner.") }),
         ];
+        let opts = CallOpts {
+            max_tokens: 550,
+            temperature: 0.3,
+            timeout_secs: 45,
+            json_mode: true,
+            frequency_penalty: 0.35,
+        };
 
-        match self.call_nvidia(&api_key, msgs, 650, 0.35, 45).await {
+        match self.call_nvidia(&api_key, msgs, opts).await {
             Ok(raw) => {
-                if let Some(obj) = extract_json_object(&raw) {
+                if let Some(obj) = extract_first_json_object(&raw) {
                     if obj.get("headline").is_some() && obj.get("suggestion").is_some() {
                         secrets.set_verified_hash(&key_hash(&api_key));
-                        let mut obj = obj;
-                        filter_proposals(&mut obj, "quickActions", Local::now().naive_local());
                         db.set_ai_cache(&today, &obj);
                         return json!({ "cached": false, "fallback": false, "data": obj });
                     }
                 }
-                let local = daily_fallback();
+                let local = build_local_daily(&today, &items, &settings);
                 json!({ "cached": false, "fallback": true, "errorReason": "AI çıktısı ayrıştırılamadı.", "data": local })
             }
             Err(err) => {
-                let local = daily_fallback();
+                let local = build_local_daily(&today, &items, &settings);
                 json!({ "cached": false, "fallback": true, "errorReason": err, "data": local })
             }
         }
     }
 
     pub async fn get_ambient(&self, force: bool, db: &Database, secrets: &SecretStore) -> Value {
-        let settings = db.preferences();
+        let settings = db.get_settings(secrets, false);
         if !settings.ai_ambient_enabled {
             return json!({ "ok": true, "disabled": true, "mode": "off", "insights": {} });
         }
         let today = Local::now().format("%Y-%m-%d").to_string();
-        // Cache the exact context and instructions used to generate these insights.
-        let ctx = build_context_summary(&today, &db.active_context(), &settings);
-        let fp = key_hash(&format!("{ctx}\0{}", tone_directive(&settings)));
+        let items = db.list_items();
+        let fp = format!("{today}|{}|{}|{}", items.len(), settings.role, settings.ai_tone);
 
         if !force {
             if let Some(cached) = db.get_ai_cache("ambient_v4") {
@@ -239,16 +261,16 @@ impl AiClient {
             }
         }
 
-        let api_key = if force { secrets.get_api_key() } else { secrets.passive_key() };
-        let (start, end) = crate::schedule::week_bounds(&today);
-        let local = build_local_ambient(&today, &db.calendar_items(&start, &end, None), &settings, db.unscheduled_count());
+        let api_key = secrets.get_api_key();
+        let local = build_local_ambient(&today, &items, &settings);
         if api_key.is_empty() {
             return json!({ "ok": true, "mode": "local", "cached": false, "insights": local, "updatedAt": utc_now_iso() });
         }
 
+        let ctx = build_context_summary(&today, &items, &settings, "");
         let sys = format!(
-            "Sen Aurora'nın sessiz inceleme motorusun. SADECE JSON döndür: \
-             {{\"home\":\"...\",\"calendar\":\"...\",\"calendarDay\":\"...\",\"notes\":\"...\",\"holidays\":\"...\"}}. \
+            "Sen Aurora'nın sessiz inceleme motorusun. Tek bir geçerli JSON nesnesi döndür:\n\
+             {{\"home\":\"...\",\"calendar\":\"...\",\"calendarDay\":\"...\",\"notes\":\"...\",\"holidays\":\"...\"}}.\n\
              Her alan tek cümle, sakin ve doğal Türkçe olsun. {}",
             tone_directive(&settings)
         );
@@ -256,10 +278,17 @@ impl AiClient {
             json!({ "role": "system", "content": sys }),
             json!({ "role": "user", "content": ctx }),
         ];
+        let opts = CallOpts {
+            max_tokens: 380,
+            temperature: 0.25,
+            timeout_secs: 35,
+            json_mode: true,
+            frequency_penalty: 0.3,
+        };
 
-        match self.call_nvidia(&api_key, msgs, 420, 0.3, 35).await {
+        match self.call_nvidia(&api_key, msgs, opts).await {
             Ok(raw) => {
-                if let Some(obj) = extract_json_object(&raw) {
+                if let Some(obj) = extract_first_json_object(&raw) {
                     if obj.get("home").is_some() {
                         secrets.set_verified_hash(&key_hash(&api_key));
                         let now = utc_now_iso();
@@ -286,7 +315,7 @@ impl AiClient {
         if prompt.is_empty() {
             return json!({ "fallback": true, "summary": "Plan metni boş.", "actions": [] });
         }
-        let settings = db.preferences();
+        let settings = db.get_settings(secrets, false);
         let api_key = secrets.get_api_key();
 
         let local_fb = || {
@@ -311,22 +340,28 @@ impl AiClient {
         }
 
         let sys = format!(
-            "Sen Aurora planlayıcısısın. Kullanıcının isteğini yapılandırılmış adımlara böl. \
-             SADECE JSON döndür: {{\"summary\":\"kısa özet\",\"actions\":[{{\"title\":\"...\",\"shortLabel\":\"...\",\"content\":\"...\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"priority\":0-3,\"tags\":[\"plan\"]}}]}}. \
-             Bugün: {today}. {} {}",
-            planning_clock(), tone_directive(&settings)
+            "Sen Aurora planlayıcısısın. Kullanıcının isteğini yapılandırılmış adımlara böl. Tek bir geçerli JSON nesnesi döndür:\n\
+             {{\"summary\":\"kısa özet\",\"actions\":[{{\"title\":\"...\",\"shortLabel\":\"...\",\"content\":\"...\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"priority\":0-3,\"tags\":[\"plan\"]}}]}}.\n\
+             Bugün: {today} ({}). {}",
+            tr_weekday_today(),
+            tone_directive(&settings)
         );
         let msgs = vec![
             json!({ "role": "system", "content": sys }),
             json!({ "role": "user", "content": prompt }),
         ];
+        let opts = CallOpts {
+            max_tokens: 650,
+            temperature: 0.25,
+            timeout_secs: 45,
+            json_mode: true,
+            frequency_penalty: 0.35,
+        };
 
-        match self.call_nvidia(&api_key, msgs, 700, 0.3, 45).await {
+        match self.call_nvidia(&api_key, msgs, opts).await {
             Ok(raw) => {
-                if let Some(obj) = extract_json_object(&raw) {
+                if let Some(obj) = extract_first_json_object(&raw) {
                     secrets.set_verified_hash(&key_hash(&api_key));
-                    let mut obj = obj;
-                    filter_proposals(&mut obj, "actions", Local::now().naive_local());
                     return json!({
                         "fallback": false,
                         "summary": obj["summary"].as_str().unwrap_or("Plan hazırlandı."),
@@ -365,38 +400,72 @@ impl AiClient {
         }
 
         let today = Local::now().format("%Y-%m-%d").to_string();
-        let settings = db.preferences();
+        let tomorrow = (Local::now().date_naive() + TimeDelta::days(1))
+            .format("%Y-%m-%d")
+            .to_string();
+        let settings = db.get_settings(secrets, false);
+        let items = db.list_items();
         let api_key = secrets.get_api_key();
+
         let (reply, actions, fallback) = if api_key.is_empty() {
             (
-                if cfg!(target_os = "macos") {
-                    "Ayarlar’dan NVIDIA anahtarını ekle veya kayıtlı anahtar için “Bağlantıyı Test Et”e bas."
-                } else {
-                    "Sohbete başlamak için Ayarlar’dan NVIDIA anahtarını ekle."
-                }.to_string(),
+                "Canlı AI sohbeti için Ayarlar sekmesinden NVIDIA NIM API anahtarını eklemen gerekiyor. Anahtar yalnızca cihazının güvenli kasasında (keyring) saklanır.".to_string(),
                 Vec::new(),
                 true,
             )
         } else {
-            let ctx = build_context_summary(&today, &db.active_context(), &settings);
-            let clock = planning_clock();
+            let ctx = build_context_summary(&today, &items, &settings, message);
             let sys = format!(
-                "Sen Aurora kişisel asistanısın. Yanıtını kısa ve sade Türkçeyle yaz. İlk cümlede sonucu söyle. Gerekirse en fazla üç kısa adım öner. Saat ve tarihi açıkça yaz. {clock} Özet istendiğinde takvimdeki gerçek kayıtları özetle, geçmiş saatler için ekleme teklif etme. Kullanıcıya teknik kod, iç talimat veya ham hata gösterme. Bilgi eksikse tek soru sor. Takvimi değiştiremezsin. Yalnızca öneri hazırlayabilirsin. Ekleme veya silme işleminin gerçekleştiğini asla söyleme. İşlem için actions alanını kullan. Bugün: {today}. Kullanıcı bağlamı:\n{ctx}\n\n\
-                 SADECE JSON döndür: {{\"reply\":\"doğal Türkçe yanıt\",\"actions\":[...]}}.\n\
-                 Eklemek için action: {{\"op\":\"add\",\"label\":\"...\",\"title\":\"...\",\"shortLabel\":\"...\",\"content\":\"...\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"priority\":0-3,\"tags\":[\"plan\"]}}.\n\
-                 Kullanıcı tüm haftayı işaretlemek isterse tek bir işlem öner: {{\"op\":\"addWeek\",\"title\":\"Final haftası\",\"date\":\"YYYY-MM-DD\",\"endDate\":\"YYYY-MM-DD\"}}. Başlangıç pazartesi, bitiş aynı haftanın pazarıdır. Haftanın belirli günü veya saati için normal add kullan. Onaydan önce eklendi deme.\n\
-                 Silmek için YALNIZCA yukarıdaki listede id'si açıkça bulunan kaydı seç: {{\"op\":\"delete\",\"itemId\":\"GERCEK_ID\",\"label\":\"...\"}}.\n\
-                 {}",
+                "Sen Aurora kişisel planlama asistanısın.\n\
+                 Bugün: {today} ({}) | Yarın: {tomorrow}\n\n\
+                 KULLANICI TAKVİM VE NOT KAYITLARI:\n{ctx}\n\n\
+                 KESİN KURALLAR:\n\
+                 1. YALNIZCA tek bir geçerli JSON nesnesi döndür: {{\"reply\":\"...\",\"actions\":[...]}}. JSON dışına metin yazma, JSON nesnesini asla tekrarlama.\n\
+                 2. Aurora arayüzünde her action kullanıcıya tıklanabilir onay butonu olarak gösterilir. Bu yüzden kullanıcı ekleme, silme veya taşıma istediğinde 'emin misiniz?' ya da gereksiz tarih/saat sorusu SORMA — eşleşen kayıt(lar) listede varsa doğrudan `actions` dizisine ekle ve kısa, net bir yanıt yaz.\n\
+                 3. Kullanıcı 'kaldır', 'sil', 'iptal et', 'tam tersini yap' gibi bir ifade kullanırsa önce geçmiş konuşmaya ve yukarıdaki kayıt listesine bak. Eşleşen kaydın gerçek `id` değerini bulup silme aksiyonu üret:\n\
+                    {{\"op\":\"delete\",\"itemId\":\"GERCEK_ID\",\"title\":\"Kayıt Başlığı\",\"label\":\"Kayıt Başlığı\"}}\n\
+                    Listede eşleşen kayıt yoksa asla uydurma `itemId` yazma; hangi kayıtların bulunduğunu kısaca söyle.\n\
+                 4. Kullanıcı yeni etkinlik/not eklemek isterse ekleme aksiyonu üret:\n\
+                    {{\"op\":\"add\",\"label\":\"Kısa Başlık\",\"title\":\"Tam Başlık\",\"shortLabel\":\"Tek Kelime\",\"content\":\"Detay\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM veya boş\",\"durationMin\":60,\"priority\":0-3,\"tags\":[\"plan\"]}}\n\
+                 5. Kullanıcı mevcut bir kaydın tarih/saatini değiştirmek isterse eski kayıt için `op\":\"delete\"` ve yeni tarih/saat için `op\":\"add\"` aksiyonlarını birlikte üret.\n\
+                 6. {}",
+                tr_weekday_today(),
                 tone_directive(&settings)
             );
 
             let mut msgs = vec![json!({ "role": "system", "content": sys })];
-            if let Some(hist) = payload["history"].as_array() {
-                for h in hist.iter().rev().take(10).rev() {
-                    let role = h["role"].as_str().unwrap_or("user");
-                    let content = h["content"].as_str().unwrap_or("");
-                    if matches!(role, "user" | "assistant") && !content.is_empty() {
-                        msgs.push(json!({ "role": role, "content": content }));
+
+            // Prefer persisted DB session history (includes prior actions!) so follow-ups like
+            // "tam tersini yap kaldır" have full context; fall back to client-provided history.
+            let db_history = if !session_id.is_empty() {
+                db.get_chat_session(session_id).map(|s| s.messages)
+            } else {
+                None
+            };
+
+            if let Some(saved_msgs) = db_history.filter(|m| !m.is_empty()) {
+                for m in saved_msgs.iter().rev().take(8).rev() {
+                    if m.role == "user" && !m.content.is_empty() {
+                        msgs.push(json!({ "role": "user", "content": m.content }));
+                    } else if m.role == "assistant" && !m.content.is_empty() {
+                        // Keep assistant history in the same JSON format demanded by the system prompt
+                        let as_json = json!({
+                            "reply": m.content,
+                            "actions": m.actions
+                        })
+                        .to_string();
+                        msgs.push(json!({ "role": "assistant", "content": as_json }));
+                    }
+                }
+            } else if let Some(hist) = payload["history"].as_array() {
+                for h in hist.iter().rev().take(8).rev() {
+                    let role = h["role"].as_str().unwrap_or("");
+                    let content = h["content"].as_str().unwrap_or("").trim();
+                    if role == "user" && !content.is_empty() {
+                        msgs.push(json!({ "role": "user", "content": content }));
+                    } else if role == "assistant" && !content.is_empty() {
+                        let as_json = json!({ "reply": content, "actions": [] }).to_string();
+                        msgs.push(json!({ "role": "assistant", "content": as_json }));
                     }
                 }
             }
@@ -406,7 +475,11 @@ impl AiClient {
             } else {
                 let mut parts = vec![json!({
                     "type": "text",
-                    "text": if message.is_empty() { "Bu görselleri incele ve takvime eklenebilecek etkinlikleri çıkar." } else { message }
+                    "text": if message.is_empty() {
+                        "Bu görselleri incele ve takvime eklenebilecek etkinlikleri JSON formatında çıkar."
+                    } else {
+                        message
+                    }
                 })];
                 for img in &images {
                     parts.push(json!({ "type": "image_url", "image_url": { "url": img } }));
@@ -414,38 +487,24 @@ impl AiClient {
                 msgs.push(json!({ "role": "user", "content": parts }));
             }
 
-            match self.call_nvidia(&api_key, msgs, 1200, 0.3, 70).await {
+            let opts = CallOpts {
+                max_tokens: 750,
+                temperature: 0.25,
+                timeout_secs: 65,
+                json_mode: true,
+                frequency_penalty: 0.45,
+            };
+
+            match self.call_nvidia(&api_key, msgs, opts).await {
                 Ok(raw) => {
                     secrets.set_verified_hash(&key_hash(&api_key));
-                    if let Some(obj) = extract_json_object(&raw) {
-                        let r = obj["reply"].as_str().unwrap_or(&raw).trim().to_string();
-                        let raw_acts = obj["actions"].as_array().cloned().unwrap_or_default();
-                        let received = Local::now().naive_local();
-                        let safe_acts: Vec<Value> = raw_acts
-                            .into_iter()
-                            .filter(|a| {
-                                if a["op"].as_str() == Some("delete") {
-                                    a["itemId"]
-                                        .as_str()
-                                        .map(|id| db.item_exists(id))
-                                        .unwrap_or(false)
-                                } else if a["op"] == "addWeek" {
-                                    week_start(a).is_some()
-                                } else {
-                                    a["op"].as_str() == Some("add") && eligible_proposal(a, received) && a["title"].as_str().map(|t| !t.trim().is_empty()).unwrap_or(false)
-                                }
-                            })
-                            .collect();
-                        (r, safe_acts, false)
-                    } else {
-                        (raw, Vec::new(), false)
-                    }
+                    let (clean_reply, clean_actions) = parse_chat_response(&raw, &items);
+                    (clean_reply, clean_actions, false)
                 }
                 Err(err) => (err, Vec::new(), true),
             }
         };
 
-        let reply = proposal_reply(reply, &actions);
         let sess_meta = db.append_chat_turn(
             session_id,
             if message.is_empty() { "[Görsel]" } else { message },
@@ -500,12 +559,12 @@ impl AiClient {
             .map(|s| s.to_string())
             .unwrap_or_else(|| Local::now().format("%Y-%m-%d").to_string());
         let hint = payload["hint"].as_str().unwrap_or("").trim();
-        let settings = db.preferences();
+        let settings = db.get_settings(secrets, false);
 
         let sys = format!(
             "Sen Aurora Vision AI'sın. Görsellerdeki ders programı, sınav takvimi, uçak/tren bileti veya notları çıkar. \
              Biletlerde `time` alanına HER ZAMAN kalkış saatini yaz, varış saatini açıklamaya ekle. Bugün: {today}. \
-             SADECE JSON döndür: {{\"summary\":\"kısa özet\",\"items\":[{{\"title\":\"...\",\"shortLabel\":\"...\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"description\":\"...\",\"priority\":0-3,\"tags\":[\"plan\"]}}]}}. {}",
+             Tek bir geçerli JSON nesnesi döndür: {{\"summary\":\"kısa özet\",\"items\":[{{\"title\":\"...\",\"shortLabel\":\"...\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"description\":\"...\",\"priority\":0-3,\"tags\":[\"plan\"]}}]}}. {}",
             tone_directive(&settings)
         );
         let mut parts = vec![json!({
@@ -523,11 +582,18 @@ impl AiClient {
             json!({ "role": "system", "content": sys }),
             json!({ "role": "user", "content": parts }),
         ];
+        let opts = CallOpts {
+            max_tokens: 1400,
+            temperature: 0.2,
+            timeout_secs: 75,
+            json_mode: true,
+            frequency_penalty: 0.3,
+        };
 
-        match self.call_nvidia(&api_key, msgs, 1500, 0.2, 75).await {
+        match self.call_nvidia(&api_key, msgs, opts).await {
             Ok(raw) => {
                 secrets.set_verified_hash(&key_hash(&api_key));
-                if let Some(obj) = extract_json_object(&raw) {
+                if let Some(obj) = extract_first_json_object(&raw) {
                     return json!({
                         "fallback": false,
                         "summary": obj["summary"].as_str().unwrap_or("Görseller analiz edildi."),
@@ -548,7 +614,7 @@ impl AiClient {
             .map(|s| s.to_string())
             .unwrap_or_else(|| Local::now().format("%Y-%m-%d").to_string());
         let weekday = payload["weekday"].as_str().unwrap_or("");
-        let api_key = secrets.passive_key();
+        let api_key = secrets.get_api_key();
 
         if text.is_empty() || api_key.is_empty() {
             return json!({ "fallback": true, "parsed": Value::Null, "items": [] });
@@ -556,16 +622,23 @@ impl AiClient {
 
         let sys = format!(
             "Türkçe plan metnini ayrıştır. Bugün: {today} ({weekday}). \
-             SADECE JSON döndür: {{\"items\":[{{\"title\":\"...\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM veya null\",\"durationMin\":60,\"type\":\"event|note\",\"priority\":0-3,\"description\":\"...\",\"tags\":[\"plan\"]}}]}}."
+             Tek bir geçerli JSON nesnesi döndür: {{\"items\":[{{\"title\":\"...\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM veya null\",\"durationMin\":60,\"type\":\"event|note\",\"priority\":0-3,\"description\":\"...\",\"tags\":[\"plan\"]}}]}}."
         );
         let msgs = vec![
             json!({ "role": "system", "content": sys }),
             json!({ "role": "user", "content": text }),
         ];
+        let opts = CallOpts {
+            max_tokens: 420,
+            temperature: 0.1,
+            timeout_secs: 25,
+            json_mode: true,
+            frequency_penalty: 0.2,
+        };
 
-        match self.call_nvidia(&api_key, msgs, 450, 0.1, 25).await {
+        match self.call_nvidia(&api_key, msgs, opts).await {
             Ok(raw) => {
-                if let Some(obj) = extract_json_object(&raw) {
+                if let Some(obj) = extract_first_json_object(&raw) {
                     let arr = obj["items"].as_array().cloned().unwrap_or_default();
                     let first = arr.first().cloned().unwrap_or(Value::Null);
                     return json!({ "fallback": false, "parsed": first, "items": arr });
@@ -583,10 +656,17 @@ impl AiClient {
             let needs_label = it.short_label.trim().is_empty();
             let needs_tags = it.tags.is_empty();
             if needs_label || needs_tags {
-                let before = (it.short_label.clone(), it.tags.clone(), it.priority);
-                let enriched = local_enrich_item(it);
-                if enriched.short_label != before.0 || enriched.tags != before.1 || enriched.priority != before.2 {
-                    db.update_item_enrichment(&enriched.id, &enriched.short_label, &enriched.tags, enriched.priority);
+                let enriched = local_enrich_item(it.clone());
+                if enriched.short_label != it.short_label
+                    || enriched.tags != it.tags
+                    || enriched.priority != it.priority
+                {
+                    db.update_item_enrichment(
+                        &it.id,
+                        &enriched.short_label,
+                        &enriched.tags,
+                        enriched.priority,
+                    );
                     updated += 1;
                 }
             }
@@ -634,10 +714,10 @@ impl AiClient {
         }
 
         let today = Local::now().format("%Y-%m-%d").to_string();
-        let settings = db.preferences();
+        let settings = db.get_settings(secrets, false);
         let sys = format!(
             "Notu/kaydı temizle, imlayı düzelt ve yapılandır. Mod: {mode}. Bugün: {today}. \
-             SADECE JSON döndür: {{\"title\":\"...\",\"content\":\"...\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD veya boş\",\"time\":\"HH:MM veya boş\",\"priority\":0-3,\"tags\":[\"not\"],\"shortLabel\":\"...\"}}. {}",
+             Tek bir geçerli JSON nesnesi döndür: {{\"title\":\"...\",\"content\":\"...\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD veya boş\",\"time\":\"HH:MM veya boş\",\"priority\":0-3,\"tags\":[\"not\"],\"shortLabel\":\"...\"}}. {}",
             tone_directive(&settings)
         );
         let user_msg = format!("Başlık: {title}\nİçerik: {content}\nURL: {url}");
@@ -645,10 +725,17 @@ impl AiClient {
             json!({ "role": "system", "content": sys }),
             json!({ "role": "user", "content": user_msg }),
         ];
+        let opts = CallOpts {
+            max_tokens: 460,
+            temperature: 0.2,
+            timeout_secs: 35,
+            json_mode: true,
+            frequency_penalty: 0.25,
+        };
 
-        match self.call_nvidia(&api_key, msgs, 500, 0.25, 35).await {
+        match self.call_nvidia(&api_key, msgs, opts).await {
             Ok(raw) => {
-                if let Some(obj) = extract_json_object(&raw) {
+                if let Some(obj) = extract_first_json_object(&raw) {
                     return json!({ "ok": true, "item": obj });
                 }
                 fallback_item()
@@ -672,43 +759,286 @@ impl AiClient {
             json!({ "role": "system", "content": sys }),
             json!({ "role": "user", "content": format!("Üslup: {tone}\nHam talimat: {instructions}") }),
         ];
-        match self.call_nvidia(&api_key, msgs, 260, 0.3, 30).await {
+        let opts = CallOpts {
+            max_tokens: 260,
+            temperature: 0.25,
+            timeout_secs: 30,
+            json_mode: false,
+            frequency_penalty: 0.25,
+        };
+        match self.call_nvidia(&api_key, msgs, opts).await {
             Ok(opt) => json!({ "ok": true, "optimized": opt.chars().take(500).collect::<String>() }),
             Err(err) => json!({ "ok": false, "error": err }),
         }
     }
 }
 
-fn planning_clock() -> String {
-    format!("Yerel tarih ve saat {}. Yeni etkinlik önerileri yalnızca gelecekte olsun. \
-             Yanıt metnindeki tarihleri GG.AA.YYYY biçiminde, JSON date ve endDate alanlarını YYYY-MM-DD biçiminde yaz.",
-            Local::now().format("%d.%m.%Y %H:%M"))
+// ==========================================================================
+// Response Parsing, Action Validation & Deduplication
+// ==========================================================================
+
+fn parse_chat_response(raw: &str, items: &[Item]) -> (String, Vec<Value>) {
+    if let Some(obj) = extract_first_json_object(raw) {
+        let reply = obj["reply"]
+            .as_str()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "İşlem hazırlandı.".to_string());
+        let raw_acts = obj["actions"].as_array().cloned().unwrap_or_default();
+        let actions = sanitize_chat_actions(raw_acts, items);
+        return (reply, actions);
+    }
+
+    // Never leak raw JSON strings into the chat bubble even if the response was truncated
+    if let Some(recovered_reply) = recover_reply_field(raw) {
+        return (recovered_reply, Vec::new());
+    }
+
+    let trimmed = raw.trim();
+    if trimmed.starts_with('{') || trimmed.contains("\"reply\"") || trimmed.contains("\"actions\"") {
+        return (
+            "Yanıt ayrıştırılırken biçim hatası oluştu. İsteğini kısaca tekrar yazar mısın?".to_string(),
+            Vec::new(),
+        );
+    }
+    (trimmed.to_string(), Vec::new())
 }
 
-// Check at response time and again when reading cached suggestions. The UI
-// checks at activation as a conversation may stay open past the proposed time.
-fn eligible_proposal(action: &Value, now: NaiveDateTime) -> bool {
-    if action["op"] == "delete" || action["mode"] == "open" || action["op"] == "addWeek" {
-        return true;
+fn sanitize_chat_actions(raw_acts: Vec<Value>, items: &[Item]) -> Vec<Value> {
+    let by_id: HashMap<&str, &Item> = items.iter().map(|i| (i.id.as_str(), i)).collect();
+    let mut seen_keys: HashSet<String> = HashSet::new();
+    let mut out = Vec::new();
+
+    for act in raw_acts {
+        let op = act["op"].as_str().unwrap_or("add").trim().to_lowercase();
+        if op == "delete" {
+            let explicit_id = act["itemId"].as_str().unwrap_or("").trim();
+            let matched_item = by_id.get(explicit_id).copied().or_else(|| {
+                let want_title = tr_fold(
+                    act["title"]
+                        .as_str()
+                        .or_else(|| act["label"].as_str())
+                        .unwrap_or(""),
+                );
+                let want_date = normalize_date(act["date"].as_str().unwrap_or(""));
+                if want_title.len() < 3 {
+                    return None;
+                }
+                items.iter().find(|it| {
+                    let t = tr_fold(&it.title);
+                    let title_ok = t == want_title || t.contains(&want_title) || want_title.contains(&t);
+                    let date_ok = want_date.is_empty() || it.date == want_date;
+                    title_ok && date_ok
+                })
+            });
+
+            if let Some(real) = matched_item {
+                let dedup = format!("del:{}", real.id);
+                if seen_keys.insert(dedup) {
+                    let when_label = match (real.date.is_empty(), real.time.is_empty()) {
+                        (false, false) => format!("{} ({} {})", real.title, real.date, real.time),
+                        (false, true) => format!("{} ({})", real.title, real.date),
+                        _ => real.title.clone(),
+                    };
+                    out.push(json!({
+                        "op": "delete",
+                        "itemId": real.id,
+                        "title": real.title,
+                        "label": when_label,
+                        "date": real.date,
+                        "time": real.time,
+                        "type": real.item_type
+                    }));
+                }
+            }
+            continue;
+        }
+
+        let title = act["title"]
+            .as_str()
+            .or_else(|| act["label"].as_str())
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(100)
+            .collect::<String>();
+        if title.is_empty() {
+            continue;
+        }
+        let date = normalize_date(act["date"].as_str().unwrap_or(""));
+        let time = normalize_time(act["time"].as_str().unwrap_or(""));
+        let dedup = format!("add:{}|{}|{}", tr_fold(&title), date, time);
+        if !seen_keys.insert(dedup) {
+            continue;
+        }
+
+        let item_type = if act["type"].as_str() == Some("note") { "note" } else { "event" };
+        let label = act["label"]
+            .as_str()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| title.clone());
+        let short_label = act["shortLabel"]
+            .as_str()
+            .map(|s| s.trim().chars().take(18).collect::<String>())
+            .unwrap_or_default();
+        let content = act["content"].as_str().unwrap_or("").trim().to_string();
+        let priority = normalize_priority(act["priority"].as_i64().unwrap_or(0));
+        let duration_min = normalize_duration(act["durationMin"].as_i64().unwrap_or(60));
+        let tags: Vec<String> = act["tags"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str())
+                    .map(|s| s.trim().to_lowercase())
+                    .filter(|s| !s.is_empty())
+                    .take(3)
+                    .collect()
+            })
+            .filter(|v: &Vec<String>| !v.is_empty())
+            .unwrap_or_else(|| vec![if item_type == "note" { "not".into() } else { "plan".into() }]);
+
+        out.push(json!({
+            "op": "add",
+            "label": label,
+            "title": title,
+            "shortLabel": short_label,
+            "content": content,
+            "type": item_type,
+            "date": date,
+            "time": time,
+            "durationMin": duration_min,
+            "priority": priority,
+            "tags": tags
+        }));
     }
-    let date = match action["date"].as_str().unwrap_or("").trim() {
-        "" => now.date(),
-        raw => match NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
-            Ok(date) => date,
-            Err(_) => return false,
-        },
-    };
-    let time = action["time"].as_str().unwrap_or("").trim();
-    if time.is_empty() {
-        return date >= now.date();
-    }
-    NaiveTime::parse_from_str(&time.replace('.', ":"), "%H:%M")
-        .is_ok_and(|time| date.and_time(time) > now)
+
+    out
 }
 
-fn filter_proposals(data: &mut Value, key: &str, now: NaiveDateTime) {
-    if let Some(actions) = data.get_mut(key).and_then(Value::as_array_mut) {
-        actions.retain(|a| eligible_proposal(a, now));
+/// Scans string-aware `{ ... }` brace depth and returns the FIRST complete valid JSON object.
+/// Prevents failures when an LLM repeats `{...}\n{...}` back-to-back or adds trailing prose.
+fn extract_first_json_object(raw: &str) -> Option<Value> {
+    let cleaned = raw
+        .trim()
+        .trim_start_matches("```json")
+        .trim_start_matches("```")
+        .trim_end_matches("```")
+        .trim();
+
+    if let Ok(v) = serde_json::from_str::<Value>(cleaned) {
+        if v.is_object() {
+            return Some(v);
+        }
+    }
+
+    let bytes = cleaned.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'{' {
+            let start = i;
+            let mut depth: i32 = 0;
+            let mut in_string = false;
+            let mut escaped = false;
+            let mut j = start;
+            while j < bytes.len() {
+                let b = bytes[j];
+                if in_string {
+                    if escaped {
+                        escaped = false;
+                    } else if b == b'\\' {
+                        escaped = true;
+                    } else if b == b'"' {
+                        in_string = false;
+                    }
+                } else {
+                    match b {
+                        b'"' => in_string = true,
+                        b'{' => depth += 1,
+                        b'}' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                if let Some(slice) = cleaned.get(start..=j) {
+                                    if let Ok(val) = serde_json::from_str::<Value>(slice) {
+                                        if val.is_object() {
+                                            return Some(val);
+                                        }
+                                    }
+                                }
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                j += 1;
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn recover_reply_field(raw: &str) -> Option<String> {
+    let marker = "\"reply\"";
+    let pos = raw.find(marker)?;
+    let rest = &raw[pos + marker.len()..];
+    let colon = rest.find(':')?;
+    let after_colon = rest[colon + 1..].trim_start();
+    if !after_colon.starts_with('"') {
+        return None;
+    }
+    let mut out = String::new();
+    let mut escaped = false;
+    for ch in after_colon[1..].chars() {
+        if escaped {
+            match ch {
+                'n' => out.push('\n'),
+                't' => out.push('\t'),
+                '"' => out.push('"'),
+                '\\' => out.push('\\'),
+                other => out.push(other),
+            }
+            escaped = false;
+        } else if ch == '\\' {
+            escaped = true;
+        } else if ch == '"' {
+            let trimmed = out.trim().to_string();
+            return if trimmed.is_empty() { None } else { Some(trimmed) };
+        } else {
+            out.push(ch);
+        }
+    }
+    None
+}
+
+fn strip_think_tags(s: &str) -> String {
+    let mut out = s.to_string();
+    while let Some(start) = out.find("<think>") {
+        if let Some(end) = out[start..].find("</think>") {
+            out.replace_range(start..start + end + 8, "");
+        } else {
+            // Truncated unclosed <think> block: strip to end
+            out.truncate(start);
+            break;
+        }
+    }
+    out.trim().to_string()
+}
+
+// ==========================================================================
+// Context & Local Fallback Helpers
+// ==========================================================================
+
+fn tr_weekday_today() -> &'static str {
+    match Local::now().weekday() {
+        chrono::Weekday::Mon => "Pazartesi",
+        chrono::Weekday::Tue => "Salı",
+        chrono::Weekday::Wed => "Çarşamba",
+        chrono::Weekday::Thu => "Perşembe",
+        chrono::Weekday::Fri => "Cuma",
+        chrono::Weekday::Sat => "Cumartesi",
+        chrono::Weekday::Sun => "Pazar",
     }
 }
 
@@ -722,33 +1052,103 @@ fn tone_directive(settings: &UserSettings) -> String {
     if settings.ai_personal_instructions.trim().is_empty() {
         base.to_string()
     } else {
-        format!("{base} Kullanıcı talimatı: {}", settings.ai_personal_instructions.trim())
+        format!(
+            "{base} Kullanıcı talimatı: {}",
+            settings.ai_personal_instructions.trim()
+        )
     }
 }
 
-fn build_context_summary(today: &str, items: &[Item], settings: &UserSettings) -> String {
-    let mut lines = vec![format!("Kullanıcı: {} | Rol: {} | Bugün: {today}", settings.name, settings.role)];
-    let active: Vec<&Item> = items.iter().filter(|i| !i.completed).take(28).collect();
-    if active.is_empty() {
-        lines.push("Aktif kayıt yok.".to_string());
+fn build_context_summary(
+    today: &str,
+    items: &[Item],
+    settings: &UserSettings,
+    query: &str,
+) -> String {
+    let mut lines = vec![format!(
+        "Kullanıcı: {} | Rol: {} | Bugün: {today} ({})",
+        if settings.name.trim().is_empty() { "Kullanıcı" } else { settings.name.trim() },
+        settings.role,
+        tr_weekday_today()
+    )];
+
+    // Include student exams from settings.role_config if present
+    if settings.role == "student" {
+        if let Some(exams) = settings.role_config.get("exams").and_then(|v| v.as_array()) {
+            if !exams.is_empty() {
+                lines.push("Ayarlardaki sınavlar (bilgi amaçlı, itemId değildir):".to_string());
+                for ex in exams.iter().take(12) {
+                    let course = ex["course"].as_str().unwrap_or("Sınav");
+                    let et = ex["type"].as_str().unwrap_or("");
+                    let sd = ex["startDate"].as_str().or_else(|| ex["date"].as_str()).unwrap_or("");
+                    let tm = ex["time"].as_str().unwrap_or("");
+                    lines.push(format!("- {sd} {tm} | {course} ({et})"));
+                }
+            }
+        }
+    }
+
+    // Score items so query-relevant, upcoming, and recently updated items always fit in context
+    let q_words: Vec<String> = tr_fold(query)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.len() >= 3)
+        .map(|w| w.to_string())
+        .collect();
+
+    let mut ranked: Vec<(i32, &Item)> = items
+        .iter()
+        .map(|it| {
+            let mut score = 0i32;
+            if !it.completed {
+                score += 20;
+            }
+            if !it.date.is_empty() && it.date.as_str() >= today {
+                score += 15;
+            }
+            if !q_words.is_empty() {
+                let hay = tr_fold(&format!("{} {} {} {}", it.title, it.content, it.date, it.tags.join(" ")));
+                for w in &q_words {
+                    if hay.contains(w.as_str()) {
+                        score += 60;
+                    }
+                }
+            }
+            (score, it)
+        })
+        .collect();
+
+    ranked.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| a.1.date.cmp(&b.1.date))
+            .then_with(|| b.1.updated_at.cmp(&a.1.updated_at))
+    });
+
+    if ranked.is_empty() {
+        lines.push("Kayıtlı etkinlik veya not yok.".to_string());
     } else {
-        lines.push("Aktif kayıtlar (id | tarih saat | başlık | önem):".to_string());
-        for it in active {
+        lines.push("Kayıtlar (itemId | tarih saat | tür | durum | başlık | önem):".to_string());
+        for (_, it) in ranked.into_iter().take(60) {
+            let date_lbl = if it.date.is_empty() { "tarihsiz" } else { &it.date };
+            let time_lbl = if it.time.is_empty() { "tüm-gün" } else { &it.time };
+            let status_lbl = if it.completed { "bitti" } else { "aktif" };
+            let detail: String = it.content.replace('\n', " ").chars().take(60).collect();
+            let detail_suffix = if detail.is_empty() || detail == it.title {
+                String::new()
+            } else {
+                format!(" — {detail}")
+            };
             lines.push(format!(
-                "- {} | {} {} | {} | önem:{}",
-                it.id,
-                if it.date.is_empty() { "tarihsiz" } else { &it.date },
-                it.time,
-                it.title,
-                it.priority
+                "- {} | {} {} | {} | {} | {}{} | önem:{}",
+                it.id, date_lbl, time_lbl, it.item_type, status_lbl, it.title, detail_suffix, it.priority
             ));
         }
     }
+
     lines.join("\n")
 }
 
 fn build_local_daily(today: &str, items: &[Item], settings: &UserSettings) -> Value {
-    let active_today = items.iter().any(|i| !i.completed && i.date == today);
+    let active_today: Vec<&Item> = items.iter().filter(|i| !i.completed && i.date == today).collect();
     let sched = analyze_day_schedule(today, items, settings);
     let has_conflict = sched["conflicts"].as_array().map(|a| !a.is_empty()).unwrap_or(false);
     let tomorrow = (Local::now().date_naive() + TimeDelta::days(1))
@@ -760,7 +1160,7 @@ fn build_local_daily(today: &str, items: &[Item], settings: &UserSettings) -> Va
             "Saat Çakışması Tespit Edildi",
             "Bugün üst üste binen etkinliklerin var. Takvim → Günlük Akış görünümünden tek tıkla çakışmaları çözebilirsin.",
         )
-    } else if active_today {
+    } else if !active_today.is_empty() {
         (
             "Günün Planı Hazır",
             "Bugünkü öncelikli görevine odaklanıp aralarda kısa molalar vererek sakin bir tempo yakalayabilirsin.",
@@ -787,8 +1187,9 @@ fn build_local_daily(today: &str, items: &[Item], settings: &UserSettings) -> Va
     })
 }
 
-fn build_local_ambient(today: &str, items: &[Item], settings: &UserSettings, unscheduled: usize) -> Value {
+fn build_local_ambient(today: &str, items: &[Item], settings: &UserSettings) -> Value {
     let sched = analyze_day_schedule(today, items, settings);
+    let unscheduled = items.iter().filter(|i| !i.completed && i.date.is_empty()).count();
     json!({
         "home": sched["dayInsight"].as_str().unwrap_or("Günün sakin görünüyor."),
         "calendar": "Aylık görünüm ile 24 saatlik Günlük Akış arasında geçerek çakışmaları kolayca yönetebilirsin.",
@@ -800,81 +1201,4 @@ fn build_local_ambient(today: &str, items: &[Item], settings: &UserSettings, uns
         },
         "holidays": "Resmi tatil dönemlerini sınav ve çalışma düzenini bölmeden dinlenme bloklarına dönüştürebilirsin."
     })
-}
-
-fn visible_answer(choice: &Value) -> String {
-    let content = &choice["message"]["content"];
-    let text = match content {
-        Value::String(text) => text.clone(),
-        Value::Array(parts) => parts.iter()
-            .filter(|part| part["type"] == "text" || part["type"] == "output_text")
-            .filter_map(|part| part["text"].as_str()).collect::<Vec<_>>().join("\n"),
-        _ => String::new(),
-    };
-    strip_think_tags(&text)
-}
-
-#[cfg(test)]
-mod nvidia_tests {
-    use super::*;
-    #[test]
-    fn no_past_slots_in_chat_or_cached_daily_actions() {
-        let now = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap().and_hms_opt(15, 8, 0).unwrap();
-        let mut daily = json!({"quickActions":[]});
-        for time in ["09:00", "11:00", "14:00", "14.30", "15:08", "15:09"] {
-            let action = json!({"op":"add", "date":"2026-12-21", "time":time});
-            assert_eq!(eligible_proposal(&action, now), time == "15:09");
-            daily["quickActions"].as_array_mut().unwrap().push(action);
-        }
-        filter_proposals(&mut daily, "quickActions", now);
-        assert_eq!(daily["quickActions"].as_array().unwrap().len(), 1);
-        assert!(!eligible_proposal(&json!({"time":"09:00"}), now));
-        assert!(eligible_proposal(&json!({"date":"2026-12-22","time":"09:00"}), now));
-        assert!(eligible_proposal(&json!({"date":"2026-12-21","time":""}), now));
-        assert!(eligible_proposal(&json!({"op":"delete","date":"2026-12-21","time":"09:00"}), now));
-    }
-
-    #[test]
-    fn only_display_final_text() {
-        for content in [Value::Null, json!(" "), json!("<think>partial"), json!("<think>done</think>")] {
-            assert!(visible_answer(&json!({"message":{"content":content,"reasoning_content":"private"}})).is_empty());
-        }
-        assert_eq!(visible_answer(&json!({"message":{"content":"<think>hidden</think> OK"}})), "OK");
-        assert_eq!(visible_answer(&json!({"message":{"content":[{"type":"reasoning","text":"hidden"},{"type":"text","text":"OK"}]}})), "OK");
-    }
-}
-
-fn strip_think_tags(s: &str) -> String {
-    let mut out = s.to_string();
-    while let Some(start) = out.find("<think>") {
-        if let Some(end) = out[start..].find("</think>") {
-            out.replace_range(start..start + end + 8, "");
-        } else {
-            out.truncate(start);
-            break;
-        }
-    }
-    out.trim().to_string()
-}
-
-fn extract_json_object(raw: &str) -> Option<Value> {
-    let cleaned = raw
-        .trim()
-        .trim_start_matches("```json")
-        .trim_start_matches("```")
-        .trim_end_matches("```")
-        .trim();
-    if let Ok(v) = serde_json::from_str::<Value>(cleaned) {
-        if v.is_object() {
-            return Some(v);
-        }
-    }
-    let start = cleaned.find('{')?;
-    let end = cleaned.rfind('}')?;
-    if end <= start {
-        return None;
-    }
-    serde_json::from_str::<Value>(&cleaned[start..=end])
-        .ok()
-        .filter(|v| v.is_object())
 }

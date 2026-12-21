@@ -1,5 +1,40 @@
 const assert = require("node:assert/strict");
 const {webkit} = require("playwright-core");
+const {trafficLightPosition: lights} = require("../src-tauri/tauri.macos.conf.json").app.windows[0];
+
+async function checkMacSnow(page) {
+  await page.waitForSelector("#seasonalStarfield img");
+  await page.evaluate(async () => {
+    const sprites = [...document.querySelectorAll("#seasonalStarfield img")];
+    await Promise.all(sprites.map(img=>img.decode()));
+    if (new Set(sprites.map(img=>img.src)).size > 10 || new Set(sprites.map(img=>img.dataset.depth)).size !== 4)
+      throw Error("Missing depth or unshared textures");
+    if (sprites.some(img=>img.getAnimations().length)) throw Error("Reduced motion ignored");
+  });
+  await page.emulateMedia({reducedMotion:"no-preference"});
+  await page.waitForFunction(()=>document.querySelector("#seasonalStarfield img").getAnimations().length > 0);
+  await page.evaluate(async () => {
+    const field = document.getElementById("seasonalStarfield");
+    const sprites = [...field.querySelectorAll("img")];
+    const animations = sprites.map(img=>img.getAnimations()[0]);
+    if (sprites.some(img=>img.getAnimations().length!==1)) throw Error("Expected one motion per flake");
+    const scroller = document.getElementById("mainContent");
+    const extra = document.createElement("div");
+    extra.style.cssText = "height:2000px;flex:none";
+    scroller.append(extra);
+    const start = animations.map(a=>a.currentTime);
+    let moved=false;
+    for (const top of [100,220,430,240,60,0]) {
+      scroller.scrollTo({top,behavior:"instant"});
+      await new Promise(requestAnimationFrame);
+      if (scroller.scrollTop>0) moved=true;
+      if (Math.abs(field.getBoundingClientRect().top)>1 || animations.some(a=>a.playState!=="running"))
+        throw Error("Scrolling displaced or stopped the snow");
+    }
+    extra.remove();
+    if (!moved || animations.some((a,i)=>!(a.currentTime>start[i]))) throw Error("Scroll or snow did not advance");
+  });
+}
 
 async function check(browser) {
   const page = await browser.newPage({viewport:{width:1380,height:920},locale:"tr-TR",reducedMotion:"reduce"});
@@ -31,6 +66,9 @@ async function check(browser) {
       await page.waitForFunction(expected=>window.lastResizeWidth===expected,width,{timeout:5000});
     }
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    const bar = await page.locator("#auroraTitlebar").boundingBox();
+    if (Math.abs(bar.y + bar.height/2 - lights.y)>2 || lights.x<bar.x+10)
+      issues.push([width,"native control inset",bar,lights]);
     const boxes = await page.evaluate(() => {
       const selectors = ".tb-brand,#tbBackBtn,#tbForwardBtn,#tbUpdate,#tbPomoBtn,#tbDrawerBtn,.tb-win-controls,#sidebarBrandBtn,.sidebar .nav-item,#northAdd,#cmdPaletteBtn";
       return [...document.querySelectorAll(selectors)].map(el => {
@@ -42,7 +80,7 @@ async function check(browser) {
       boxes.some(b=>b.id==="sidebarBrandBtn"))) issues.push([width,"missing navigation or duplicate brand"]);
     if (!boxes.some(b=>b.id==="tbUpdate") || boxes.some(b=>b.id==="tb-win-controls")) issues.push([width,"controls",boxes]);
     for (const [i,a] of boxes.entries()) {
-      if (a.left<0 || a.right>width || (a.top<30 && a.left<78)) issues.push([width,"edge",a]);
+      if (a.left<0 || a.right>width || (a.top<lights.y+10 && a.bottom>lights.y-10 && a.left<lights.x+56)) issues.push([width,"edge",a]);
       if (width>=1100 && Math.abs((a.top+a.bottom)/2-45)>3) issues.push([width,"alignment",a]);
       for (const b of boxes.slice(i+1)) {
         if (a.left<b.right && b.left<a.right && a.top<b.bottom && b.top<a.bottom) issues.push([width,"overlap",a,b]);
@@ -51,6 +89,7 @@ async function check(browser) {
   }
   for (const width of new Set(issues.map(i=>i[0]))) console.log(width,JSON.stringify(issues.filter(i=>i[0]===width).slice(0,2)));
   assert.equal(issues.length,0,JSON.stringify(issues.slice(0,6)));
+  await checkMacSnow(page);
 }
 
 (async()=>{

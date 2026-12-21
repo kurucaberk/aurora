@@ -1,26 +1,27 @@
 /* macOS has native traffic lights at the left and no Win32 button group.
    Keep the title bar and the interactive navigation on the same rail. */
 
+html.desktop-app.platform-macos:root { --desktop-titlebar-h:86px }
 html.desktop-app.mac-rail:root {
   --top:0px;
   --nav:86px;
-  --desktop-titlebar-h:86px;
   --mac-tools:174px;
   --mac-actions:214px;
 }
-html.desktop-app.mac-rail body #auroraTitlebar {
+html.desktop-app.platform-macos body #auroraTitlebar {
   inset:10px 14px auto !important;
   width:auto !important;
   height:70px !important;
   padding:0 8px 0 80px !important;
+  border-radius:24px;
 }
-html.desktop-app.mac-rail #winterPendants {left:82px; top:9px; width:30px; z-index:602}
+html.desktop-app.mac-rail #winterPendants {left:87px; top:9px; width:28px; z-index:602}
 html.mac-rail #auroraTitlebar .tb-brand {padding-left:24px; gap:9px}
 html.mac-rail #auroraTitlebar .tb-brand :is(.tb-logo,.tb-app-name) {display:block !important}
 html.mac-rail #auroraTitlebar .tb-logo {width:32px; height:32px; border-radius:9px}
 html.mac-rail #auroraTitlebar .tb-app-name {font-size:20px; letter-spacing:-.045em; line-height:1.12}
 html.mac-rail #auroraTitlebar .tb-app-ver {font-size:11px}
-html.mac-rail #auroraTitlebar :is(.tb-next-event,.tb-tool-label) {display:none !important}
+html.platform-macos #auroraTitlebar :is(.tb-next-event,.tb-tool-label) {display:none !important}
 html.desktop-app.mac-rail:root:root body #auroraTitlebar .tb-tools {
   margin-right:calc(var(--mac-actions) + 16px) !important;
   gap:4px;
@@ -79,3 +80,37 @@ html.desktop-app.mac-small-actions:root:root:root body .sidebar #northAdd {
 }
 
 html.mac-small-brand .sidebar #sidebarBrandBtn .brand-name {display:none}
+
+/* A single composited transform per sprite. Do not animate individual
+   translate/rotate properties alongside transform on WKWebView. */
+html.platform-macos #seasonalStarfield {
+  transform:translate3d(0,0,0);
+  isolation:isolate;
+}
+html.platform-macos #seasonalStarfield img {
+  position:absolute;
+  pointer-events:none;
+  top:var(--rest);
+  opacity:var(--alpha);
+}
+@keyframes macSnowfall {
+  0%   {transform:translate3d(calc(-.5 * var(--carry)), -40px, 0) rotate(0deg) scaleX(.92)}
+  16%  {transform:translate3d(calc(.6 * var(--sway)), calc(16vh - 27.2px), 0) rotate(calc(.19 * var(--turn))) scaleX(.72)}
+  32%  {transform:translate3d(calc(-.8 * var(--sway)), calc(32vh - 14.4px), 0) rotate(calc(.31 * var(--turn))) scaleX(1)}
+  51%  {transform:translate3d(var(--sway), calc(51vh + .8px), 0) rotate(calc(.55 * var(--turn))) scaleX(.84)}
+  69%  {transform:translate3d(calc(-.3 * var(--sway)), calc(69vh + 15.2px), 0) rotate(calc(.65 * var(--turn))) scaleX(.74)}
+  82%  {transform:translate3d(calc(.35 * var(--sway)), calc(82vh + 25.6px), 0) rotate(calc(.84 * var(--turn))) scaleX(1)}
+  100% {transform:translate3d(calc(.5 * var(--carry)), calc(100vh + 40px), 0) rotate(var(--turn)) scaleX(.92)}
+}
+@keyframes macDistantSnow {
+  from {transform:translate3d(0,-40px,0)}
+  to {transform:translate3d(var(--carry),calc(100vh + 40px),0)}
+}
+@media (prefers-reduced-motion:no-preference) {
+  html.platform-macos #seasonalStarfield img {
+    top:0;
+    animation:macSnowfall var(--fall) linear var(--offset) infinite;
+  }
+  html.platform-macos #seasonalStarfield img[data-depth=far] {animation-name:macDistantSnow}
+  html.platform-macos.desktop-sleeping #seasonalStarfield img {animation-play-state:paused}
+}

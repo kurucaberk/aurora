@@ -114,3 +114,33 @@ html.platform-macos #seasonalStarfield img {
   html.platform-macos #seasonalStarfield img[data-depth=far] {animation-name:macDistantSnow}
   html.platform-macos.desktop-sleeping #seasonalStarfield img {animation-play-state:paused}
 }
+
+/* Keep scroll indicators native in WKWebView. Custom scrollbar pseudo-elements
+   are scoped out in the shared stylesheets, including for nested scrollers. */
+html.platform-macos #mainContent,
+html.platform-macos :is(.day-detail-panel, .cal-tl-scroll, .notes-list, .drawer-body,
+                        .ai-hub-stage, .ai-hub-session-list, .ai-hub-prefs-body) {
+  scrollbar-color: auto;
+  scrollbar-width: auto;
+}
+html.platform-macos #mainContent {
+  will-change: scroll-position;
+  overscroll-behavior-y: none;
+}
+html.platform-macos #seasonalAuroraTopGlow {
+  transform: translateZ(0);
+}
+
+/* Don't start a trail of paint-heavy hover transitions underneath a stationary
+   pointer. Keep controls hit-testable and leave glass and snow untouched. */
+@layer mac-scroll {
+  [data-mac-scrolling] :is(button, a, [role=button], [role=tab], .chip,
+      .note-card, .holiday-card, .cal-day-cell, .cal-hover-glow, .cal-tl-hour-ghost,
+      .cal-tl-block, .ai-hub-session-row, .ai-tone-card, .day-item) {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+  }
+  [data-mac-scrolling] :is(.cal-hover-glow, .cal-tl-hour-ghost) {
+    opacity: 0 !important;
+  }
+}

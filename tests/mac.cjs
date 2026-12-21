@@ -62,6 +62,7 @@ async function checkMacSnow(page) {
         throw Error("Scrolling displaced or stopped the snow");
     }
     extra.remove();
+    scroller.style.removeProperty("scroll-behavior");
     if (!moved) throw Error("No scroll movement. Available range "+range);
     const stalled = animations.filter((a,i)=>!(a.currentTime>start[i]));
     if (stalled.length) throw Error("Stalled flakes "+stalled.length+" of "+animations.length+" "+start[0]+" -> "+animations[0].currentTime);
@@ -71,7 +72,7 @@ async function checkMacSnow(page) {
 // scrollTop assignments never exercise WebKit's wheel dispatch or hover hit testing.
 // Replay small deltas with a stationary cursor and a decaying tail in both directions.
 async function checkMacWheel(page) {
-  await page.evaluate(() => Router.navigate("settings"));
+  await page.evaluate(() => { Router.navigate("settings"); });
   await page.waitForSelector("#view-settings.is-active .settings-card");
   await page.waitForFunction(()=>!document.documentElement.classList.contains("is-switching-view"));
   const pos = await page.evaluate(() => {
@@ -91,6 +92,7 @@ async function checkMacWheel(page) {
     await Promise.all(motion.map(a=>a.ready));
     const start = motion.map(a=>a.currentTime);
     const frames = [];
+    let guarded=0;
     let prev=0, raf, peak=0, events=0, stalled=0, glints=0;
     const watch = new MutationObserver(records=>{glints+=records.length;});
     watch.observe(scroller,{attributes:true,subtree:true,attributeFilter:["data-glint"]});
@@ -102,6 +104,7 @@ async function checkMacWheel(page) {
     function onScroll() {
       peak=Math.max(peak,scroller.scrollTop);
       events++;
+      if (scroller.hasAttribute("data-mac-scrolling")) guarded++;
       if (motion.some(a=>a.playState!=="running")) stalled++;
     }
     scroller.addEventListener("scroll",onScroll,{passive:true});
@@ -111,7 +114,7 @@ async function checkMacWheel(page) {
       scroller.removeEventListener("scroll",onScroll);
       watch.disconnect();
       frames.sort((a,b)=>a-b);
-      return {peak,events,glints,stalled,top:scroller.scrollTop,skyTop:field.getBoundingClientRect().top,
+      return {peak,events,guarded,glints,stalled,top:scroller.scrollTop,skyTop:field.getBoundingClientRect().top,
         medianMs:frames[Math.floor(frames.length*.5)],p95Ms:frames[Math.floor(frames.length*.95)],
         continuous:motion.every((a,i)=>samples[i].getAnimations()[0]===a && a.currentTime>start[i])};
     };
@@ -126,6 +129,30 @@ async function checkMacWheel(page) {
   console.log("WebKit wheel",JSON.stringify(result));
   assert(result.events>=2 && result.peak>120 && result.top<result.peak, "Wheel did not move both ways");
   assert(result.continuous && !result.stalled && Math.abs(result.skyTop)<=1);
+  assert.equal(result.guarded,result.events);
+  await page.waitForFunction(()=>!document.querySelector("[data-mac-scrolling]"));
+  // While a scroll is in progress, hover alone must not start a new highlight
+  // or interfere with a click. After settling, the same button lights up again.
+  const check = await page.evaluate(async () => {
+    const section = document.getElementById("mainContent");
+    const button = section.querySelector("#view-settings button:not(:disabled)");
+    const card = section.querySelector(".settings-card");
+    const glass = () => getComputedStyle(card).backdropFilter || getComputedStyle(card).webkitBackdropFilter;
+    const before = glass();
+    const hover = () => button.dispatchEvent(new PointerEvent("pointerover",{bubbles:true,pointerType:"mouse"}));
+    section.dispatchEvent(new Event("scroll"));
+    hover();
+    const during = {glint:button.hasAttribute("data-glint"),transition:getComputedStyle(button).transitionDuration,
+      interactive:getComputedStyle(button).pointerEvents!=="none",blur:glass()};
+    await new Promise(resolve=>setTimeout(resolve,300));
+    hover();
+    return {before,during,settled:!section.hasAttribute("data-mac-scrolling"),
+      restored:!matchMedia("(hover:hover) and (pointer:fine)").matches || button.hasAttribute("data-glint")};
+  });
+  assert(check.before.includes("blur(") && check.during.blur === check.before,JSON.stringify(check));
+  assert(check.settled && check.restored && check.during.interactive && !check.during.glint,JSON.stringify(check));
+  assert.equal(check.during.transition,"0s");
+  await page.mouse.move(1,1);
 }
 
 async function checkTurkishPlans(page) {

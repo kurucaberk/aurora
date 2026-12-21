@@ -6,8 +6,8 @@ body :is(input,textarea,select) {caret-color:var(--accent)}
 body :is(input,textarea)::placeholder {color:var(--muted); opacity:1}
 body select option {color:var(--text);background:var(--surface)}
 :where(html,body,body *) {scrollbar-width:thin;scrollbar-color:var(--border) transparent}
-::-webkit-scrollbar {width:8px;height:8px}
-::-webkit-scrollbar-thumb {background:var(--border);border-radius:var(--radius-pill)}
+:where(html:not(.platform-macos),html:not(.platform-macos) *)::-webkit-scrollbar {width:8px;height:8px}
+:where(html:not(.platform-macos),html:not(.platform-macos) *)::-webkit-scrollbar-thumb {background:var(--border);border-radius:var(--radius-pill)}
 body :focus-visible {outline:2px solid var(--accent);outline-offset:3px}
 body .main-content {
   background:radial-gradient(ellipse 70% 260px at 85% 0,var(--lilac),transparent),

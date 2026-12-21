@@ -219,21 +219,21 @@
   scrollbar-color: var(--border) transparent;
 }
 
-::-webkit-scrollbar {
+:where(html:not(.platform-macos),html:not(.platform-macos) *)::-webkit-scrollbar {
   width: 7px;
   height: 7px;
 }
 
-::-webkit-scrollbar-track {
+:where(html:not(.platform-macos),html:not(.platform-macos) *)::-webkit-scrollbar-track {
   background: transparent;
 }
 
-::-webkit-scrollbar-thumb {
+:where(html:not(.platform-macos),html:not(.platform-macos) *)::-webkit-scrollbar-thumb {
   background-color: var(--border);
   border-radius: 999px;
 }
 
-::-webkit-scrollbar-thumb:hover {
+:where(html:not(.platform-macos),html:not(.platform-macos) *)::-webkit-scrollbar-thumb:hover {
   background-color: var(--muted);
 }
 

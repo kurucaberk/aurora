@@ -404,7 +404,14 @@ fn strip_folded_prefix<'a>(original: &'a str, folded_prefix: &str) -> Option<&'a
 fn extract_explicit_memories(message: &str, profile: &mut UserAiProfile) -> bool {
     let trimmed = message.trim();
     if trimmed.len() < 8 || trimmed.len() > 260 { return false; }
-    for seg in trimmed.split('\n').map(|s| s.trim()).filter(|s| s.len() >= 8) {
+    // Keep 18.30 intact without folding the next sentence into a preference.
+    let mut parts = String::with_capacity(trimmed.len());
+    for (pos, ch) in trimmed.char_indices() {
+        let clock = ch == '.' && pos > 0 && trimmed.as_bytes()[pos-1].is_ascii_digit()
+            && trimmed.as_bytes().get(pos+1).is_some_and(u8::is_ascii_digit);
+        parts.push(if ch == '.' && !clock { '\n' } else { ch });
+    }
+    for seg in parts.lines().map(str::trim).filter(|s| s.len() >= 8) {
         for trigger in ["unutma ", "unutma:", "unutma,", "hatirla ", "hatirla:", "aklinda tut ", "aklinda tut:"] {
             if let Some(tail) = strip_folded_prefix(seg, trigger) {
                 if tail.len() >= 4 { return upsert_memory(profile, "preference", tail.trim_end_matches('.'), "explicit"); }
@@ -1027,7 +1034,7 @@ impl AiClient {
                 return json!({ "cached": true, "fallback": false, "data": cached });
             }
         }
-        let daily_fallback = || build_local_daily(&today, &db.list_items(), &settings, &profile);
+        let daily_fallback = || build_local_daily(&today, &all_items, &settings, &profile);
         if api_key.is_empty() { return json!({ "cached": false, "fallback": true, "data": daily_fallback() }); }
 
         let mut summary = build_context_summary(today_date, &db.active_context(), &settings, "");
@@ -1164,6 +1171,10 @@ impl AiClient {
         let history = payload["history"].as_array().map(|v| v.as_slice()).unwrap_or(&[]);
 
         if images.is_empty() {
+            if let Some((reply, actions)) = tomorrow_move(message, &all_items, Local::now().naive_local()) {
+                let session = db.append_chat_turn(session_id, message, &reply, &actions, 0);
+                return json!({"reply":reply,"actions":actions,"session":session,"fallback":false});
+            }
             if let Some(reply) = crate::routine::overview(message, &all_items, Local::now().naive_local(), &settings.ai_personal_instructions) {
                 let session = db.append_chat_turn(session_id, message, &reply, &[], 0);
                 return json!({"reply":reply,"actions":[],"session":session,"fallback":false});
@@ -1919,6 +1930,31 @@ fn parse_chat_response(raw: &str, items: &[Item], db: &Database, received: Naive
     (trimmed.to_string(), Vec::new())
 }
 
+fn tomorrow_move(message: &str, items: &[Item], now: NaiveDateTime) -> Option<(String, Vec<Value>)> {
+    let raw = tr_fold(message.trim().trim_end_matches(['.', '!']));
+    let title = [" yarina at", " yarina tasi", " yarina ertele", " yarina al"]
+        .iter().find_map(|ending| raw.strip_suffix(*ending))?.trim();
+    if title.is_empty() || title.contains(['?', ';', '\n']) { return None; }
+    let tomorrow = now.date() + TimeDelta::days(1);
+    let mut candidates = items.iter().filter(|it| {
+        !it.completed && it.item_type == "event" && !it.time.is_empty()
+            && parse_flexible_date(&it.date).is_some_and(|d| d >= now.date())
+            && crate::routine::title_matches(title, &it.title)
+    });
+    let Some(found) = candidates.next() else {
+        return Some(("Taşıyabileceğim saatli bir etkinlik bulamadım. Mevcut kaydın tam başlığı ne?".into(), vec![]));
+    };
+    if candidates.next().is_some() {
+        return Some(("Aynı adla birden fazla plan var. Hangisini taşımak istiyorsun?".into(), vec![]));
+    }
+    if found.date == tomorrow.to_string() {
+        return Some((format!("“{}” zaten yarın saat {} için planlanmış.", found.title, found.time), vec![]));
+    }
+    let ids = HashMap::from([(found.id.as_str(), found)]);
+    let action = move_proposal(&json!({"itemId":found.id,"date":tomorrow.to_string()}), items, &ids, now)?;
+    Some((format!("“{}” için saati {} olarak korudum. Yarın için taşıma önerisini onaylayabilirsin.", found.title, found.time), vec![action]))
+}
+
 // A move is a single update of the real item. Ambiguous titles and stale IDs
 // cannot become a pair of independent delete/create buttons.
 fn move_proposal(a: &Value, items: &[Item], by_id: &HashMap<&str, &Item>, received: NaiveDateTime) -> Option<Value> {
@@ -2290,6 +2326,22 @@ mod nvidia_tests {
         assert_eq!(next_w.end, NaiveDate::from_ymd_opt(2027, 1, 3).unwrap());
         let next_tue = resolve_date_scope("haftaya salı toplantıyı sil", tue).unwrap();
         assert_eq!(next_tue.start, NaiveDate::from_ymd_opt(2026, 12, 29).unwrap());
+    }
+
+    #[test]
+    fn casual_move_is_not_a_new_event() {
+        let now = NaiveDate::from_ymd_opt(2026,12,31).unwrap().and_hms_opt(9,0,0).unwrap();
+        let item = crate::db::sanitize_item(&json!({"type":"event","title":"Koşu",
+            "date":"2026-12-31","time":"17:00","durationMin":45}), Some("only"));
+        let data = [item.clone()];
+        let (_, actions) = tomorrow_move("koşuyu yarına at", &data, now).unwrap();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0]["op"], "reschedule");
+        assert_eq!(actions[0]["itemId"], "only");
+        assert_eq!(actions[0]["date"], "2027-01-01");
+        assert_eq!(actions[0]["time"], "17:00");
+        assert!(tomorrow_move("koşuyu yarına at", &[item.clone(),item], now).unwrap().1.is_empty());
+        assert!(tomorrow_move("koşuyu yarına atma", &data, now).is_none());
     }
 
     #[test]

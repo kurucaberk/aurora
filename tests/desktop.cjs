@@ -20,10 +20,10 @@ async function checkWeekInChat(page) {
     if(!css.backgroundColor.startsWith("rgba(") || !(css.backdropFilter || css.webkitBackdropFilter || "").includes("blur(2px)")) {
       throw Error("AI glass "+css.backgroundColor+" "+(css.backdropFilter||css.webkitBackdropFilter));
     }
-    for (const text of ["Yarın koşu rutinimi ekle", "Bugünkü yüzme rutinimi uygun saate ekle"]) {
+    for (const text of ["yarınki koşuyu eklesene", "Yarın koşu rutinimi ekle", "Bugünkü yüzme rutinimi uygun saate ekle"]) {
       if (WeekPlan.command(text).calendarPlan?.op!=="routine") throw Error("Missing routine intent: "+text);
     }
-    for (const text of ["Yarınki rutinlerim neler?", "Yarın koşu rutinimi ekleme", "Yarın koşu rutinimi ekle?"]) {
+    for (const text of ["koşuyu yarına at", "Yarınki rutinlerim neler?", "Yarın koşu rutinimi ekleme", "Yarın koşu rutinimi ekle?"]) {
       if (WeekPlan.command(text).calendarPlan) throw Error("Unwanted calendar write: "+text);
     }
     const sunday=new Date(2026,11,27);

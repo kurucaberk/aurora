@@ -727,7 +727,7 @@ const WeekPlan = {
     if (/^(?:lutfen )?(?:(?:hepsini|tumunu|bunlari|onlari|son eklediklerini|son ekledigini|son islemi|bunu|onu) )?(?:kaldir|sil|geri al)(?: lutfen)?$/.test(text)) {
       return {undoLast:true};
     }
-    if (/^(?:bugun(?:ku)?|yarin(?:ki)?) (?:.+ )?rutinimi (?:uygun saate )?ekle$/.test(text)) {
+    if (/^(?:bugunku|yarinki) .+ eklesene$/.test(text) || /^(?:bugun(?:ku)?|yarin(?:ki)?) (?:.+ )?rutinimi (?:uygun saate )?ekle$/.test(text)) {
       return {calendarPlan:{op:"routine"}};
     }
     const week = this.suggest(message);

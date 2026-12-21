@@ -190,7 +190,7 @@ impl AiClient {
             }
         }
 
-        let settings = db.get_settings(secrets, false);
+        let settings = db.get_settings(secrets);
         let items = db.list_items();
         let api_key = secrets.get_api_key();
 
@@ -239,7 +239,7 @@ impl AiClient {
     }
 
     pub async fn get_ambient(&self, force: bool, db: &Database, secrets: &SecretStore) -> Value {
-        let settings = db.get_settings(secrets, false);
+        let settings = db.get_settings(secrets);
         if !settings.ai_ambient_enabled {
             return json!({ "ok": true, "disabled": true, "mode": "off", "insights": {} });
         }
@@ -315,7 +315,7 @@ impl AiClient {
         if prompt.is_empty() {
             return json!({ "fallback": true, "summary": "Plan metni boş.", "actions": [] });
         }
-        let settings = db.get_settings(secrets, false);
+        let settings = db.get_settings(secrets);
         let api_key = secrets.get_api_key();
 
         let local_fb = || {
@@ -403,7 +403,7 @@ impl AiClient {
         let tomorrow = (Local::now().date_naive() + TimeDelta::days(1))
             .format("%Y-%m-%d")
             .to_string();
-        let settings = db.get_settings(secrets, false);
+        let settings = db.get_settings(secrets);
         let items = db.list_items();
         let api_key = secrets.get_api_key();
 
@@ -559,7 +559,7 @@ impl AiClient {
             .map(|s| s.to_string())
             .unwrap_or_else(|| Local::now().format("%Y-%m-%d").to_string());
         let hint = payload["hint"].as_str().unwrap_or("").trim();
-        let settings = db.get_settings(secrets, false);
+        let settings = db.get_settings(secrets);
 
         let sys = format!(
             "Sen Aurora Vision AI'sın. Görsellerdeki ders programı, sınav takvimi, uçak/tren bileti veya notları çıkar. \
@@ -714,7 +714,7 @@ impl AiClient {
         }
 
         let today = Local::now().format("%Y-%m-%d").to_string();
-        let settings = db.get_settings(secrets, false);
+        let settings = db.get_settings(secrets);
         let sys = format!(
             "Notu/kaydı temizle, imlayı düzelt ve yapılandır. Mod: {mode}. Bugün: {today}. \
              Tek bir geçerli JSON nesnesi döndür: {{\"title\":\"...\",\"content\":\"...\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD veya boş\",\"time\":\"HH:MM veya boş\",\"priority\":0-3,\"tags\":[\"not\"],\"shortLabel\":\"...\"}}. {}",

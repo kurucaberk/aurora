@@ -530,7 +530,7 @@ fn proposal_reply(reply: String, actions: &[Value]) -> String {
         "ekledim", "eklendi", "kaydettim", "kaydedildi", "sildim", "silindi",
         "kaldirdim", "kaldirildi", "isaretledim", "isaretlendi", "tamamlandi",
         "guncelledim", "guncellendi", "iptal ettim", "olusturdum", "olusturuldu",
-        "tasidim", "tasindi", "erteledim", "ertelendi", "planladim", "duzenledim", "islem tamam", "onayini bekliyorum",
+        "tasidim", "tasindi", "actim", "kapattim", "baslattim", "yonlendirdim", "devre disi biraktim", "etkinlestirdim", "erteledim", "ertelendi", "planladim", "duzenledim", "islem tamam", "onayini bekliyorum",
         "eklemis", "kayit tamam", "iptal edildi", "takvimine isledim", "ayarladim",
         "kaydini yaptim", "sildik", "kaldirdik", "ekledik", "tamamladim", "geri aldim",
     ].iter().any(|word| folded.contains(*word)) {
@@ -541,6 +541,9 @@ fn proposal_reply(reply: String, actions: &[Value]) -> String {
 }
 
 fn guard_chat_reply(reply: String, actions: &[Value]) -> String {
+    if actions.iter().any(|a| a["op"] == "appControl") {
+        return "Aşağıdaki işlemlerden uygulamak istediğini seç.".into();
+    }
     let reply = proposal_reply(reply, actions);
     if !actions.is_empty() { return reply; }
     let folded = tr_fold(&reply);
@@ -876,7 +879,7 @@ impl AiClient {
              4. Geçmiş bir kaydı ararken emin değilsen `search_calendar` veya `search_vault_memory` aracını kullan.\n\
              5. Kullanıcı kalıcı bir tercih, rutin, hedef veya bilgi paylaştıysa `save_user_memory` aracını sessizce çağır; hafızadan silme için kullanıcıya “Hafızamdan … sil” biçimini göster.\n\
              6. İşlemin zaten yapıldığını ASLA söyleme ('sildim/ekledim' deme; 'aşağıdan onaylayabilirsin' de). Listede eşleşen kayıt varsa gereksiz 'emin misiniz?' sorusu sorma.\n\
-             7. {}",
+             7. Uygulama içi yönlendirme, odak, ses veya ayar değişikliği için propose_app_control kullan. Araç çağrısı olmadan uygulandığını söyleme. {}",
             planning_clock(), date_reference_block(today), format_profile_for_prompt(profile), tone_directive(settings)
         );
 
@@ -1292,7 +1295,7 @@ impl AiClient {
              KESİN KURALLAR:\n\
              1. YALNIZCA tek bir geçerli JSON nesnesi döndür: {{\"reply\":\"...\",\"actions\":[...],\"memory\":[...]}}. JSON dışına metin yazma ve tekrarlama.\n\
              2. Takvimi doğrudan değiştiremezsin; arayüz `actions` içindeki her öneriyi onay butonu olarak sunar. İşlemin yapıldığını ASLA söyleme; `actions` boşsa ASLA 'önerileri hazırladım' deme.\n\
-             3. Desteklenen `actions`: delete (itemId), deleteRange (startDate,endDate), add (title,date,time,durationMin,type,priority,tags), addWeek (title,date,endDate), reschedule (itemId,date,time).\n\
+             3. Desteklenen `actions`: delete (itemId), deleteRange (startDate,endDate), add (title,date,time,durationMin,type,priority,tags), addWeek (title,date,endDate), reschedule (itemId,date,time), appControl (id: home, calendar, notes, settings, aiPrefs, notifyEnabled.off, dark, light, studio, study, rain, fire).\n\
              4. Kalıcı tercih/rutin/hedef varsa `memory` içine ekle; yoksa `memory:[]` bırak. {}",
             planning_clock(), date_reference_block(today_date), format_profile_for_prompt(profile), tone_directive(settings)
         );
@@ -1474,6 +1477,7 @@ fn aurora_few_shot_examples() -> Vec<Value> {
 
 fn aurora_tool_definitions() -> Value {
     json!([
+        crate::assistant::tool(),
         {
             "type": "function",
             "function": {
@@ -1613,6 +1617,13 @@ fn execute_local_tool(
     today: NaiveDate,
 ) -> Value {
     match name {
+        "propose_app_control" => {
+            let Some(action) = args["id"].as_str().and_then(crate::assistant::proposal) else {
+                return json!({"ok":false,"error":"Desteklenmeyen işlem."});
+            };
+            proposed.push(action);
+            json!({"ok":true,"queued":true})
+        }
         "search_calendar" => {
             let q = tr_fold(args["query"].as_str().unwrap_or(""));
             let sd = args["startDate"].as_str().and_then(parse_flexible_date);
@@ -1987,7 +1998,11 @@ fn sanitize_chat_actions(raw_acts: Vec<Value>, items: &[Item], db: &Database, re
 
     for mut a in raw_acts {
         let op = a["op"].as_str().unwrap_or("").trim().to_lowercase();
-        if matches!(op.as_str(), "reschedule" | "move" | "tasi" | "update") {
+        if op == "appcontrol" {
+            if let Some(action) = a["id"].as_str().and_then(crate::assistant::proposal) {
+                if seen.insert(format!("app:{}", action["id"])) { out.push(action); }
+            }
+        } else if matches!(op.as_str(), "reschedule" | "move" | "tasi" | "update") {
             if let Some(moved) = move_proposal(&a, items, &by_id, received) {
                 if seen.insert(format!("move:{}", moved["itemId"])) { out.push(moved); }
             }

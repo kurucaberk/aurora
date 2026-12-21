@@ -1365,6 +1365,10 @@ const AuroraAiHub = {
         const actsWrap = document.createElement("div");
         actsWrap.className = "ai-hub-actions";
         m.actions.forEach((act) => {
+          if (act?.op === "appControl") {
+            if (window.AuroraControls) actsWrap.appendChild(window.AuroraControls.button(act));
+            return;
+          }
           if (act?.op === "savedWeek" || act?.op === "savedEvent") {
             actsWrap.appendChild(WeekPlan.savedButton(act));
             return;

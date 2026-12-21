@@ -101,7 +101,13 @@
       getStatus: () => invokeSafe("ai_get_status"),
       test: (payload) => invoke("ai_test", { payload }),
       plan: (payload) => invoke("ai_plan", { payload }),
-      chat: (payload) => invoke("ai_chat", { payload }),
+      chat: async (payload) => {
+      const result = await invoke("ai_chat", {payload});
+      // This field is issued only by Rust's direct parser, never by model responses.
+      if (!Array.isArray(result?.localControls)) return result;
+      const localResults = await window.AuroraControls.runDirect(result.localControls);
+      return invoke("ai_chat", {payload:{...payload, localResults}});
+    },
       vision: (payload) => invoke("ai_vision", { payload }),
       parseQuick: (payload) => invoke("ai_parse_quick", { payload }),
       organize: () => invoke("ai_organize"),

@@ -3,6 +3,7 @@ mod cleanup;
 #[cfg(any(windows, test))]
 mod legacy_project;
 mod ai;
+mod assistant;
 mod ambient;
 mod commands;
 mod db;

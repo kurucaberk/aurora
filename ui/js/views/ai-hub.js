@@ -723,6 +723,9 @@ const WeekPlan = {
   // Only interpret direct user instructions. Never pass a model action into this path.
   command(message) {
     const text = DateTimeParser.normalize(message).trim().replace(/[.!]+$/, "").trim();
+    if (/^otomasyon(?:lar(?:im|imi|i)?)?(?:\s|$)/.test(text) && !window.__AURORA_DEMO_ADAPTER__) {
+      return {calendarPlan:{op:"automation"}};
+    }
     if (/[?;\n]/.test(message) || /\b(?:belki|eger|ornek|sadece|oner|ekleme|silme|kaldirma|istemiyorum|veya)\b/.test(text)) return {};
     if (/^(?:lutfen )?(?:(?:hepsini|tumunu|bunlari|onlari|son eklediklerini|son ekledigini|son islemi|bunu|onu) )?(?:kaldir|sil|geri al)(?: lutfen)?$/.test(text)) {
       return {undoLast:true};
@@ -782,7 +785,7 @@ const WeekPlan = {
     btn.className = "ai-hub-act-btn";
     btn.dataset.saved = "true";
     const format = value => value.split("-").reverse().join(".");
-    const week = plan.op === "savedWeek";
+    const week = plan.op === "savedWeek" || plan.op === "savedAutomation";
     if (week) btn.dataset.weekStart = plan.date;
     btn.textContent = "Takvimde aç · "+format(plan.date)+(week ? " – "+format(plan.endDate) : " "+plan.time);
     btn.onclick = () => {
@@ -1369,7 +1372,7 @@ const AuroraAiHub = {
             if (window.AuroraControls) actsWrap.appendChild(window.AuroraControls.button(act));
             return;
           }
-          if (act?.op === "savedWeek" || act?.op === "savedEvent") {
+          if (act?.op === "savedAutomation" || act?.op === "savedWeek" || act?.op === "savedEvent") {
             actsWrap.appendChild(WeekPlan.savedButton(act));
             return;
           }

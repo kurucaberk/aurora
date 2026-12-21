@@ -1,3 +1,4 @@
+mod automation;
 use crate::models::{
     normalize_date, normalize_duration, normalize_priority, normalize_time, tr_fold, utc_now_iso,
     ChatMessage, ChatSessionDetail, ChatSessionSummary, Item, UserSettings, DEFAULT_MODEL,
@@ -49,6 +50,15 @@ impl Database {
                 completed INTEGER DEFAULT 0,
                 short_label TEXT DEFAULT '',
                 duration_min INTEGER DEFAULT 60
+            );
+
+            CREATE TABLE IF NOT EXISTS routine_rules (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                pattern TEXT NOT NULL,
+                identity TEXT NOT NULL UNIQUE,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                through TEXT NOT NULL DEFAULT '',
+                report TEXT NOT NULL DEFAULT ''
             );
 
             CREATE TABLE IF NOT EXISTS chat_sessions (
@@ -797,7 +807,10 @@ impl Database {
                 }
             }
         } else { plan };
-        let reply = if let Some(plan) = plan.filter(|p| p["op"] == "addEvent") {
+        let reply = if plan.is_some_and(|p| p["op"] == "automation") {
+            automation::command(&tx, message, Local::now().naive_local(), &mut added, &mut actions)
+                .map_err(|e| e.to_string())?
+        } else if let Some(plan) = plan.filter(|p| p["op"] == "addEvent") {
             let date = plan["date"].as_str().ok_or("Tarihi belirt.")?;
             let time = plan["time"].as_str().ok_or("Saati belirt.")?;
             let title = plan["title"].as_str().unwrap_or("").trim();
@@ -836,13 +849,18 @@ impl Database {
                 [session], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
             let previous: Value = serde_json::from_str(last.as_deref().unwrap_or("[]")).unwrap_or_default();
             let receipt = &previous[0];
-            if receipt["op"] == "savedWeek" || receipt["op"] == "savedEvent" {
+            let automation = receipt["op"] == "savedAutomation";
+            if automation {
+                let id = receipt["ruleId"].as_i64().ok_or("Kural bulunamadı.")?;
+                tx.execute("UPDATE routine_rules SET enabled=0 WHERE id=?1",[id]).map_err(|e| e.to_string())?;
+            }
+            if automation || receipt["op"] == "savedWeek" || receipt["op"] == "savedEvent" {
                 if let Some(created) = receipt["created"].as_array() {
                     for snapshot in created.iter().take(7) {
                         let Some(id) = snapshot["id"].as_str() else {continue};
                         let current = tx.query_row(
                             "SELECT id,type,title,content,date,time,tags,source,updated_at,priority,completed,short_label,duration_min
-                             FROM items WHERE id=?1 AND source='ai-hub'", [id], row_to_item)
+                             FROM items WHERE id=?1 AND source=?2", params![id, if automation { "automation" } else { "ai-hub" }], row_to_item)
                             .optional().map_err(|e| e.to_string())?;
                         if current.is_some_and(|item| json!(item) == *snapshot) {
                             let n = tx.execute("DELETE FROM items WHERE id=?1", [id]).map_err(|e| e.to_string())?;
@@ -851,7 +869,9 @@ impl Database {
                     }
                 }
             }
-            if removed.is_empty() {
+            if automation {
+                format!("Otomasyonu durdurdum. Bu işlemle eklenen ve sonradan değiştirilmemiş {} kaydı kaldırdım.", removed.len())
+            } else if removed.is_empty() {
                 "Geri alabileceğim bir kayıt bulamadım. Hiçbir şeyi silmedim. Hangi kaydı kastediyorsun?".to_owned()
             } else {
                 format!("Son eklediğim {} kaydı kaldırdım. Önceden var olan ve sonradan düzenlenen kayıtları korudum.", removed.len())
@@ -1418,6 +1438,37 @@ mod tests {
         assert_eq!(moved.date,"2099-04-02");
         assert!(db.update_item("event",&patch).is_err());
         assert_eq!(db.list_items().len(),2);
+    }
+
+    #[test]
+    fn automation_preview_rollover_and_undo_preserve_user_edits() {
+        let (_dir, db) = setup();
+        let now = Local::now().naive_local();
+        let tomorrow = (now.date()+TimeDelta::days(1)).to_string();
+        db.upsert_item(&json!({"title":"Ders","date":tomorrow,"time":"18:00","type":"event"}),Some("class")).unwrap();
+        let plan = json!({"op":"automation"});
+        let turn = |text| db.calendar_turn("a",text,Some(&plan)).unwrap();
+        let create = "Otomasyon kur: Her gün 18.30 45 dk Koşu";
+        assert!(turn("Otomasyon önizle: Her gün 18.30 45 dk Koşu").1.is_empty());
+        assert!(turn("Otomasyon kur: Her gün 18.30 45 dk Koşu?").1.is_empty());
+        assert!(db.run_automations(now).unwrap().is_empty());
+        let (_,added,_) = turn(create);
+        assert!((5..=6).contains(&added.len()));
+        assert!(added.iter().all(|i| i.date != tomorrow));
+        db.update_item(&added[0].id,&json!({"title":"Korunacak"})).unwrap();
+        let removed = db.calendar_turn("a","geri al",None).unwrap().2;
+        assert_eq!(removed.len(),added.len()-1);
+        assert!(db.item_exists(&added[0].id));
+        assert!(db.run_automations(now+TimeDelta::days(1)).unwrap().is_empty());
+        assert!(turn(create).1.is_empty());
+        turn("Otomasyon 1 devam ettir");
+        let next = now+TimeDelta::days(1);
+        let rolled = db.run_automations(next).unwrap();
+        assert_eq!(rolled.len(),1);
+        db.delete_item(&rolled[0].id).unwrap();
+        assert!(db.run_automations(next).unwrap().is_empty());
+        turn("Otomasyon 1 durdur");
+        assert!(db.run_automations(next+TimeDelta::days(1)).unwrap().is_empty());
     }
 
     #[test]

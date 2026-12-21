@@ -40,14 +40,27 @@ pub(crate) fn past_day(item: &Item, today: NaiveDate) -> Option<NaiveDate> {
 
 // Each opt-in instruction occupies one full line. Free-form conversation,
 // generated memories and embedded calendar content cannot define a rule.
-fn declared(line: &str, target: NaiveDate) -> Option<(String, i32, i32)> {
+pub(crate) struct Rule {
+    pub weekday: Option<u32>,
+    pub start: i32,
+    pub duration: i32,
+    pub title: String,
+}
+
+impl Rule {
+    pub fn applies(&self, target: NaiveDate) -> bool {
+        self.weekday.map_or(true, |d| d == target.weekday().num_days_from_monday())
+    }
+}
+
+pub(crate) fn parse_rule(line: &str) -> Option<Rule> {
     let weekdays = ["pazartesi", "sali", "carsamba", "persembe", "cuma", "cumartesi", "pazar"];
     let mut words = line.trim_end().trim_end_matches('.').split_whitespace();
     if tr_fold(words.next()?) != "her" { return None; }
     let day = tr_fold(words.next()?);
-    if day != "gun" && day != weekdays[target.weekday().num_days_from_monday() as usize] {
-        return None;
-    }
+    let weekday = if day == "gun" { None } else {
+        Some(weekdays.iter().position(|&d| d == day)? as u32)
+    };
     let mut clock = words.next()?;
     if tr_fold(clock) == "saat" { clock = words.next()?; }
     let start = time_to_min(clock)?;
@@ -56,14 +69,49 @@ fn declared(line: &str, target: NaiveDate) -> Option<(String, i32, i32)> {
         || !matches!(tr_fold(words.next()?).as_str(), "dk" | "dakika") { return None; }
     let title = words.collect::<Vec<_>>().join(" ");
     if title.is_empty() || title.chars().count() > 100 || title.contains(['?', ';', '!']) { return None; }
-    Some((title, start, duration))
+    Some(Rule { weekday, start, duration, title })
+}
+
+fn declared(line: &str, target: NaiveDate) -> Option<(String, i32, i32)> {
+    let rule = parse_rule(line)?;
+    rule.applies(target).then_some((rule.title, rule.start, rule.duration))
+}
+
+#[derive(Default)]
+pub(crate) struct Day {
+    busy: Vec<(i32, i32)>,
+    booked: std::collections::HashSet<String>,
+}
+
+impl Day {
+    pub fn include(&mut self, item: &Item, target: NaiveDate) {
+        let Ok(date) = item.date.parse::<NaiveDate>() else { return };
+        if date == target && item.item_type == "event" {
+            self.booked.insert(tr_fold(item.title.trim()));
+        }
+        if let Some(start) = time_to_min(&item.time) {
+            let offset = (date - target).num_days();
+            if (-1..=0).contains(&offset) {
+                let start = start + offset as i32 * 1440;
+                self.busy.push((start, start + normalize_duration(item.duration_min as i64)));
+            }
+        } else if date == target && item.item_type == "event" && !item.completed {
+            self.busy.push((0, 1440));
+        }
+    }
+
+    pub fn booked(&self, key: &str) -> bool { self.booked.contains(key) }
+
+    pub fn available(&self, start: i32, duration: i32) -> bool {
+        start >= 0 && start + duration <= 1440
+            && self.busy.iter().all(|&(a, b)| start >= b || start + duration <= a)
+    }
 }
 
 // Count distinct weeks. Duplicates on a single day must never create a routine.
 pub(crate) fn forecast(items: &[Item], target: NaiveDate, now: NaiveDateTime, instructions: &str) -> Vec<Routine> {
     let mut groups = BTreeMap::<String, BTreeMap<NaiveDate, &Item>>::new();
-    let mut busy = Vec::new();
-    let mut booked = std::collections::HashSet::new();
+    let mut calendar = Day::default();
     for item in items {
         if let Some(day) = past_day(item, now.date()) {
             if day.weekday() == target.weekday() && (item.completed || !matches!(item.source.as_str(), "ai-hub" | "automation" | "daily-ai" | "ai_daily"))
@@ -75,19 +123,7 @@ pub(crate) fn forecast(items: &[Item], target: NaiveDate, now: NaiveDateTime, in
                 }).or_insert(item);
             }
         }
-        let Ok(date) = item.date.parse::<NaiveDate>() else { continue };
-        if date == target && item.item_type == "event" {
-            booked.insert(tr_fold(item.title.trim()));
-        }
-        if let Some(start) = time_to_min(&item.time) {
-            let offset = (date - target).num_days();
-            if (-1..=0).contains(&offset) {
-                let start = start + offset as i32 * 1440;
-                busy.push((start, start + normalize_duration(item.duration_min as i64)));
-            }
-        } else if date == target && item.item_type == "event" && !item.completed {
-            busy.push((0, 1440));
-        }
+        calendar.include(item, target);
     }
     let earliest = if target == now.date() {
         (now.hour() * 60 + now.minute()) as i32 + 15
@@ -125,11 +161,10 @@ pub(crate) fn forecast(items: &[Item], target: NaiveDate, now: NaiveDateTime, in
     }
     let mut result = Vec::new();
     for (key, (title, usual, duration, observations)) in candidates {
-        let scheduled = booked.contains(&key);
+        let scheduled = calendar.booked(&key);
         // Keep the original minute. Prefer the later option in a tie, never cross midnight.
         let slot = (0..=8).flat_map(|i| [usual + i * 15, usual - i * 15]).find(|&start| {
-            !scheduled && start >= earliest && start + duration <= 1440
-                && busy.iter().all(|&(a, b)| start >= b || start + duration <= a)
+            !scheduled && start >= earliest && calendar.available(start, duration)
         });
         result.push(Routine { title, usual, slot, observations, scheduled, duration });
     }

@@ -68,6 +68,66 @@ async function checkMacSnow(page) {
   });
 }
 
+// scrollTop assignments never exercise WebKit's wheel dispatch or hover hit testing.
+// Replay small deltas with a stationary cursor and a decaying tail in both directions.
+async function checkMacWheel(page) {
+  await page.evaluate(() => Router.navigate("settings"));
+  await page.waitForSelector("#view-settings.is-active .settings-card");
+  await page.waitForFunction(()=>!document.documentElement.classList.contains("is-switching-view"));
+  const pos = await page.evaluate(() => {
+    const scroller = document.getElementById("mainContent");
+    scroller.scrollTop = 0;
+    const target = document.querySelector("#view-settings .settings-card").getBoundingClientRect();
+    return {x:target.left+target.width*.72,y:innerHeight*.55,range:scroller.scrollHeight-scroller.clientHeight};
+  });
+  assert(pos.range>250, "Settings must overflow the actual main scroller");
+  await page.mouse.move(pos.x,pos.y);
+  await page.evaluate(async () => {
+    const field = document.getElementById("seasonalStarfield");
+    const scroller = document.getElementById("mainContent");
+    const samples = ["far","mid","near","front"].map(depth=>field.querySelector('[data-depth="'+depth+'"]'));
+    samples.push(document.querySelector("#seasonalAuroraTopGlow canvas"));
+    const motion = samples.map(el=>el.getAnimations()[0]);
+    await Promise.all(motion.map(a=>a.ready));
+    const start = motion.map(a=>a.currentTime);
+    const frames = [];
+    let prev=0, raf, peak=0, events=0, stalled=0, glints=0;
+    const watch = new MutationObserver(records=>{glints+=records.length;});
+    watch.observe(scroller,{attributes:true,subtree:true,attributeFilter:["data-glint"]});
+    const measure = time => {
+      if (prev) frames.push(time-prev);
+      prev=time;
+      raf=requestAnimationFrame(measure);
+    };
+    function onScroll() {
+      peak=Math.max(peak,scroller.scrollTop);
+      events++;
+      if (motion.some(a=>a.playState!=="running")) stalled++;
+    }
+    scroller.addEventListener("scroll",onScroll,{passive:true});
+    raf=requestAnimationFrame(measure);
+    window.finishWheelTest=()=>{
+      cancelAnimationFrame(raf);
+      scroller.removeEventListener("scroll",onScroll);
+      watch.disconnect();
+      frames.sort((a,b)=>a-b);
+      return {peak,events,glints,stalled,top:scroller.scrollTop,skyTop:field.getBoundingClientRect().top,
+        medianMs:frames[Math.floor(frames.length*.5)],p95Ms:frames[Math.floor(frames.length*.95)],
+        continuous:motion.every((a,i)=>samples[i].getAnimations()[0]===a && a.currentTime>start[i])};
+    };
+  });
+  for (const direction of [1,-1]) {
+    for (const dy of [4,8,16,24,32,42,48,54,60,60,58,54,48,42,36,30,24,20,16,12,10,8,6,4,3,2,1]) {
+      await page.mouse.wheel(0,direction*dy);
+    }
+  }
+  await page.waitForTimeout(100);
+  const result=await page.evaluate(()=>window.finishWheelTest());
+  console.log("WebKit wheel",JSON.stringify(result));
+  assert(result.events>=2 && result.peak>120 && result.top<result.peak, "Wheel did not move both ways");
+  assert(result.continuous && !result.stalled && Math.abs(result.skyTop)<=1);
+}
+
 async function checkTurkishPlans(page) {
   page.setDefaultTimeout(6500);
   await page.clock.setFixedTime(new Date("2026-12-21T15:08:00+03:00"));
@@ -193,6 +253,7 @@ async function check(browser) {
   for (const width of new Set(issues.map(i=>i[0]))) console.log(width,JSON.stringify(issues.filter(i=>i[0]===width).slice(0,2)));
   assert.equal(issues.length,0,JSON.stringify(issues.slice(0,6)));
   await checkMacSnow(page);
+  await checkMacWheel(page);
   await checkTurkishPlans(page);
 }
 

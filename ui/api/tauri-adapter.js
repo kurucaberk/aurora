@@ -149,6 +149,7 @@
 
     getDesktopStatus: () => invokeSafe("desktop_get_status"),
     setDesktopPref: (key, value) => invokeSafe("desktop_set_pref", { key, value }),
+    ambientRecording: name => invoke("ambient_recording", {name}),
     recordFocusMinutes: (minutes) => invokeSafe("desktop_record_focus_minutes", { minutes: Number(minutes) || 1 }),
 
     getScratchpad: () => invokeSafe("desktop_get_scratchpad"),

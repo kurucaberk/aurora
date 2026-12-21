@@ -3,6 +3,7 @@ mod cleanup;
 #[cfg(any(windows, test))]
 mod legacy_project;
 mod ai;
+mod ambient;
 mod commands;
 mod db;
 mod drawer;
@@ -355,6 +356,7 @@ pub fn run() {
             commands::import_json,
             commands::import_ics,
             commands::export_file,
+            ambient::ambient_recording,
             commands::ai_get_daily,
             commands::ai_get_ambient,
             commands::ai_get_status,

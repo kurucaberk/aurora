@@ -1412,25 +1412,24 @@ const AuroraAiHub = {
               }
             }
             btn.disabled = true;
-            let write;
-            const capture = request => { write = request; };
-            if (isDel) DataStore.deleteItem(act.itemId, capture);
-            else {
-              DataStore.createItem({
-                type: act.type === "note" ? "note" : "event",
-                title: act.title || act.label || "AI Plan",
-                content: act.content || "",
-                date: act.date || (act.time ? DateUtils.toLocalDateStr() : ""),
-                time: act.time || "",
-                priority: Number(act.priority) || 0,
-                tags: Array.isArray(act.tags) ? act.tags : [],
-                shortLabel: act.shortLabel || "",
-                source: "ai-hub",
-              }, capture);
+            const result = await DataStore.applyChatProposal(isDel ? act.itemId : null, {
+              type: act.type === "note" ? "note" : "event",
+              title: act.title || act.label,
+              content: act.content || "",
+              date: act.date || (act.time ? DateUtils.toLocalDateStr() : ""),
+              time: act.time || "",
+              priority: Number(act.priority) || 0,
+              tags: Array.isArray(act.tags) ? act.tags : [],
+              shortLabel: act.shortLabel || "",
+              source: "ai-hub",
+            });
+            if (result?.existing) {
+              btn.textContent = "Zaten kayıtlı";
+              return;
             }
-            const result = await write;
             if (!result || result.error || result.ok === false) {
-              btn.textContent = "Kaydı kontrol et";
+              btn.textContent = "Yeniden dene";
+              btn.disabled = false;
               Toast.show("İşlem doğrulanamadı. Kayıtlarını kontrol et.");
               return;
             }

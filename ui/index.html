@@ -500,7 +500,7 @@
               <input type="text" id="visionHintInput" class="field-input" placeholder="Opsiyonel not: (Örn: Sadece gidiş uçuşunu ekle veya sınav saatlerini ayır)" aria-label="Görsel analiz ipucu" />
             </div>
 
-            <p class="vision-paste-hint" id="visionPasteHint">💡 Ekran görüntüsü aldıktan sonra bu sayfadayken <kbd>Ctrl</kbd>+<kbd>V</kbd> ile yapıştırabilirsiniz.</p>
+            <p class="vision-paste-hint" id="visionPasteHint">Kopyaladığın ekran görüntüsünü buraya yapıştırabilirsin.</p>
           </div>
 
           <div class="vision-loading-card is-hidden" id="visionLoadingCard">
@@ -611,7 +611,7 @@
             <div class="settings-card" id="aiSettingsCard">
               <div class="settings-row-header">
                 <div class="card-title-group">
-<span class="settings-label">Aurora AI bağlantısı</span>
+                  <span class="settings-label">Aurora AI bağlantısı</span>
                 </div>
                 <span class="settings-hint">Sohbet, kişisel öneriler ve görsel analizi için NVIDIA anahtarını bağla.</span>
               </div>
@@ -648,7 +648,7 @@
                   <button type="button" class="btn-primary" id="saveAiSettingsBtn">Anahtarı kaydet</button>
                   <button type="button" class="btn-soft" id="testAiConnectionBtn">Bağlantıyı Test Et</button>
                 </div>
-                <div class="ai-test-result" id="aiTestResult" style="display:none;"></div>
+                <div class="ai-test-result" id="aiTestResult" role="status" style="display:none;"></div>
                 <span class="ai-status-note" id="aiStatusNote">Anahtar olmadan da takvimi, notları ve yerel planlamayı kullanabilirsin.</span>
               </div>
             </div>
@@ -657,7 +657,7 @@
             <div class="settings-card" id="backupSettingsCard">
               <div class="settings-row-header">
                 <div class="card-title-group">
-<span class="settings-label">Yedekleme ve aktarım</span>
+                  <span class="settings-label">Yedekleme ve aktarım</span>
                 </div>
                 <span class="settings-hint">Kayıtlarını ve ayarlarını JSON olarak yedekle. Takvimini başka bir uygulamada açmak için .ics dosyası indir.</span>
               </div>

@@ -494,10 +494,10 @@ const AiSettingsEnhancer = {
       const pill = document.createElement("div");
       pill.className = "ai-model-readonly-pill";
       pill.innerHTML = `
-        <code title="Seçerek veya kopyala butonuyla kopyalayabilirsin">${escapeHtml(FIXED_NVIDIA_MODEL)}</code>
+        <code title="Model adını seç veya Kopyala’ya bas">${escapeHtml(FIXED_NVIDIA_MODEL)}</code>
         <span class="ai-model-pill-right">
-          <button type="button" class="ai-model-copy-btn" title="Model adı'yi kopyala" aria-label="Model adı'yi kopyala">${AURORA_ICONS.copy}<span>Kopyala</span></button>
-          <span class="ai-model-lock-badge">Varsayılan model</span>
+          <button type="button" class="ai-model-copy-btn" title="Model adını kopyala" aria-label="Model adını kopyala">${AURORA_ICONS.copy}<span>Kopyala</span></button>
+          <span class="ai-model-lock-badge">Değiştirilemez</span>
         </span>
       `;
       const copyBtn = pill.querySelector(".ai-model-copy-btn");

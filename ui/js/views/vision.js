@@ -323,7 +323,7 @@ const VisionView = {
       const settings = DataStore.getUserSettings();
       const hasKey = Boolean(settings.hasApiKey || (settings.nvidiaApiKey || "").trim());
       if (!hasKey) {
-        throw new Error("Görsel AI için Ayarlar sekmesinden ücretsiz NVIDIA API anahtarını eklemen gerekir (anahtar yalnızca bilgisayarında saklanır).");
+        throw new Error("Görseli incelemek için Ayarlar’da Aurora AI bağlantısını kur.");
       }
       const todayStr = DateUtils.toLocalDateStr();
 

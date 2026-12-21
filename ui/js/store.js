@@ -382,6 +382,31 @@ class DataStoreClass {
     }
   }
 
+  // Button-approved model proposals use the same commit-before-display rule.
+  async applyChatProposal(itemId, payload) {
+    return this._enqueueWrite(async () => {
+      if (itemId) {
+        const result = await AuroraApi.items.delete(itemId);
+        if (!result?.deleted || result.id !== itemId) return null;
+        this.state.items = this.state.items.filter(it => it.id !== itemId);
+      } else {
+        const proposed = this._normalize(payload);
+        const duplicate = this.state.items.find(it => it.type === proposed.type &&
+          it.date === proposed.date && it.time === proposed.time && it.title === proposed.title &&
+          it.content === proposed.content);
+        if (duplicate) return {existing:true};
+        const result = await AuroraApi.items.create(proposed);
+        if (!result?.item?.id || result.error || result.ok === false) return null;
+        const saved = this._normalize(result.item);
+        this.state.items.unshift(saved);
+        this.syncExamPriorityFromItem(saved, {overwrite:false});
+      }
+      this._save();
+      this._notify("items");
+      return {ok:true};
+    });
+  }
+
   async calendarChat(send) {
     // Publish committed changes once, even if the user switched views while waiting.
     return this._enqueueWrite(async () => {

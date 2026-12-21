@@ -9,15 +9,17 @@ use std::time::{Duration, Instant};
 
 // Model output has no write authority. Only a committed calendar_turn may report success.
 fn proposal_reply(reply: String, actions: &[Value]) -> String {
-    if !actions.is_empty() {
-        return "Önerileri hazırladım. Uygulamak istediğin işlemi aşağıdan seç.".to_owned();
-    }
     let folded = crate::models::tr_fold(&reply);
     if ["ekledim", "eklendi", "kaydettim", "kaydedildi", "sildim", "silindi",
         "kaldirdim", "kaldirildi", "isaretledim", "isaretlendi", "tamamlandi",
         "guncelledim", "guncellendi", "iptal ettim", "olusturdum", "olusturuldu",
-        "tasidim", "planladim", "duzenledim", "islem tamam", "onayini bekliyorum"]
+        "tasidim", "planladim", "duzenledim", "islem tamam", "onayini bekliyorum",
+        "eklemis", "kayit tamam", "iptal edildi", "takvimine isledim", "ayarladim",
+        "kaydini yaptim", "sildik", "kaldirdik", "ekledik", "tamamladim", "geri aldim"]
         .iter().any(|word| folded.contains(*word)) {
+        if !actions.is_empty() {
+            return "Önerileri hazırladım. Uygulamak istediğin işlemi aşağıdan seç.".to_owned();
+        }
         return "Takvimde değişiklik yapmadım. Hangi kaydı ve tarihi kastediyorsun?".to_owned();
     }
     reply

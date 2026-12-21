@@ -22,17 +22,22 @@ async function checkMacSnow(page) {
     const extra = document.createElement("div");
     extra.style.cssText = "height:2000px;flex:none";
     scroller.append(extra);
+    await Promise.all(animations.map(a=>a.ready));
     const start = animations.map(a=>a.currentTime);
+    scroller.style.setProperty("scroll-behavior","auto","important");
+    const range = scroller.scrollHeight - scroller.clientHeight;
     let moved=false;
     for (const top of [100,220,430,240,60,0]) {
-      scroller.scrollTo({top,behavior:"instant"});
-      await new Promise(requestAnimationFrame);
+      scroller.scrollTop=top;
+      await new Promise(resolve=>setTimeout(resolve,65));
       if (scroller.scrollTop>0) moved=true;
       if (Math.abs(field.getBoundingClientRect().top)>1 || animations.some(a=>a.playState!=="running"))
         throw Error("Scrolling displaced or stopped the snow");
     }
     extra.remove();
-    if (!moved || animations.some((a,i)=>!(a.currentTime>start[i]))) throw Error("Scroll or snow did not advance");
+    if (!moved) throw Error("No scroll movement. Available range "+range);
+    const stalled = animations.filter((a,i)=>!(a.currentTime>start[i]));
+    if (stalled.length) throw Error("Stalled flakes "+stalled.length+" of "+animations.length+" "+start[0]+" -> "+animations[0].currentTime);
   });
 }
 

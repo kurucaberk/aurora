@@ -25,6 +25,16 @@ async function check(browser) {
   for (const width of [420,769,820,861,970,971,1024,1099,1100,1194,1250,1251,1280,1310,1380,1440,1530,1531,1728]) {
     await page.setViewportSize({width,height:920});
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    await page.waitForFunction(expected=>window.innerWidth===expected,width,{timeout:3000});
+    if ([1100,1280,1380,1728].includes(width)) console.log(width, await page.evaluate(()=>{
+      const root=document.documentElement;
+      const bar=document.querySelector("#auroraTitlebar");
+      const css=getComputedStyle(bar);
+      return [root.className, window.innerWidth, matchMedia("(min-width:1100px)").matches,
+        css.getPropertyValue("--mac-actions"), css.height,css.top,
+        document.querySelectorAll("#auroraTitlebar").length,
+        [...document.styleSheets].filter(s=>s.href?.includes("macos.css")).map(s=>s.cssRules.length)];
+    }));
     const boxes = await page.evaluate(() => {
       const selectors = ".tb-brand,#tbBackBtn,#tbForwardBtn,#tbUpdate,#tbPomoBtn,#tbDrawerBtn,.tb-win-controls,#sidebarBrandBtn,.sidebar .nav-item,#northAdd,#cmdPaletteBtn";
       return [...document.querySelectorAll(selectors)].map(el => {
@@ -41,7 +51,8 @@ async function check(browser) {
       }
     }
   }
-  assert.equal(issues.length,0,JSON.stringify(issues.slice(0,12)));
+  for (const width of new Set(issues.map(i=>i[0]))) console.log(width,JSON.stringify(issues.filter(i=>i[0]===width).slice(0,2)));
+  assert.equal(issues.length,0,JSON.stringify(issues.slice(-5)));
 }
 
 (async()=>{

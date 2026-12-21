@@ -22,7 +22,7 @@ async function check(browser) {
   await page.waitForSelector("#northAdd");
   await page.evaluate(() => document.fonts.ready);
   const issues = [];
-  for (const width of [420,769,820,861,970,971,1024,1099,1100,1194,1250,1251,1280,1310,1380,1440,1530,1531,1728]) {
+  for (const width of [1380,1280,420,769,820,861,970,971,1024,1099,1100,1194,1250,1251,1280,1310,1380,1440,1530,1531,1728]) {
     await page.setViewportSize({width,height:920});
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
     await page.waitForFunction(expected=>window.innerWidth===expected,width,{timeout:3000});
@@ -52,7 +52,7 @@ async function check(browser) {
     }
   }
   for (const width of new Set(issues.map(i=>i[0]))) console.log(width,JSON.stringify(issues.filter(i=>i[0]===width).slice(0,2)));
-  assert.equal(issues.length,0,JSON.stringify(issues.slice(-5)));
+  assert.equal(issues.length,0,JSON.stringify(issues.slice(0,6)));
 }
 
 (async()=>{

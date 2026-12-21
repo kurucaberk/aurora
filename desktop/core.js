@@ -8,7 +8,18 @@
   }
   const IS_MAC = /Mac|Macintosh|MacIntel|MacPPC|Mac68K/i.test(navigator.platform || navigator.userAgent || "");
   if (IS_MAC) {
-    document.documentElement.classList.add("platform-macos");
+    const root = document.documentElement;
+    root.classList.add("platform-macos");
+    // Keep both navigation layers in the same layout during live WKWebView resizing.
+    const syncMacBar = () => {
+      const width = window.innerWidth;
+      root.classList.toggle("mac-rail", width >= 1100);
+      root.classList.toggle("mac-wide", width >= 1531);
+      root.classList.toggle("mac-small-actions", (width >= 769 && width <= 970) || (width >= 1100 && width <= 1250));
+      root.classList.toggle("mac-small-brand", width >= 769 && width <= 860);
+    };
+    syncMacBar();
+    window.addEventListener("resize", syncMacBar, {passive:true});
   }
 
   // Strip one-time desktop auth token from URL now that the HttpOnly cookie is set

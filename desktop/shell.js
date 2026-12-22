@@ -1559,6 +1559,7 @@
     document.addEventListener("DOMContentLoaded", () => setTimeout(init, 0), { once: true });
   }
 
+  ctx.applyStatusToUi = applyStatusToUi;
   ctx.updateStatusBar = updateStatusBar;
   ctx.updateNextEventPill = updateNextEventPill;
   ctx.receiveCapturedScreen = receiveCapturedScreen;

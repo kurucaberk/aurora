@@ -101,7 +101,13 @@
       getStatus: () => invokeSafe("ai_get_status"),
       test: (payload) => invoke("ai_test", { payload }),
       plan: (payload) => invoke("ai_plan", { payload }),
-      chat: (payload) => invoke("ai_chat", { payload }),
+      chat: async (payload) => {
+      const result = await invoke("ai_chat", {payload});
+      // This field is issued only by Rust's direct parser, never by model responses.
+      if (!Array.isArray(result?.localControls)) return result;
+      const localResults = await window.AuroraControls.runDirect(result.localControls);
+      return invoke("ai_chat", {payload:{...payload, localResults}});
+    },
       vision: (payload) => invoke("ai_vision", { payload }),
       parseQuick: (payload) => invoke("ai_parse_quick", { payload }),
       organize: () => invoke("ai_organize"),
@@ -149,6 +155,7 @@
 
     getDesktopStatus: () => invokeSafe("desktop_get_status"),
     setDesktopPref: (key, value) => invokeSafe("desktop_set_pref", { key, value }),
+    ambientRecording: name => invoke("ambient_recording", {name}),
     recordFocusMinutes: (minutes) => invokeSafe("desktop_record_focus_minutes", { minutes: Number(minutes) || 1 }),
 
     getScratchpad: () => invokeSafe("desktop_get_scratchpad"),
@@ -197,6 +204,9 @@
       }).catch(() => {});
     };
 
+    ev.listen("aurora:scheduled", () => {
+      if (typeof DataStore !== "undefined" && DataStore.state) DataStore.syncFromServer();
+    }).catch(() => {});
     bind("aurora:update-progress", "onUpdateProgress");
     bind("aurora:quick-capture", "onGlobalQuickCapture");
     bind("aurora:open-drawer", "onGlobalOpenDrawer");

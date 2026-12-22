@@ -9,119 +9,76 @@
     showToast,
     esc,
     PluginManager,
-    icons: { SVG_CHECK, SVG_CLOSE, SVG_SPARKLE, SVG_RAIN, SVG_WIND, SVG_COFFEE, SVG_PULSE },
+    icons: { SVG_CHECK, SVG_CLOSE, SVG_SPARKLE, SVG_RAIN, SVG_WIND, SVG_COFFEE, SVG_FIRE },
   } = ctx;
 
-  /* Offline WebAudio Ambient Sound Synthesizer */
+  // The native decoder makes a continuous PCM loop. Web Audio schedules it on
+  // the audio clock, independently of scroll and timer throttling.
   const AmbientAudio = {
-    ctx: null,
-    activeType: "",
-    gainNode: null,
-    nodes: [],
-    volume: 0.35,
-
+    ctx:null, activeType:"", current:null, volume:0.35, epoch:0, pending:"",
+    _retire(track) {
+      if (!track) return;
+      const now = this.ctx.currentTime;
+      track.gain.gain.cancelScheduledValues(now);
+      track.gain.gain.setTargetAtTime(0, now, 0.095);
+      track.source.onended = () => { track.source.disconnect(); track.gain.disconnect(); };
+      track.source.stop(now + 0.75);
+    },
     stop() {
-      this.nodes.forEach((n) => {
-        try { n.stop && n.stop(); } catch (_) {}
-        try { n.disconnect && n.disconnect(); } catch (_) {}
-      });
-      this.nodes = [];
+      this.epoch++;
+      this.pending = "";
+      this._retire(this.current);
+      this.current = null;
       this.activeType = "";
       this._syncButtons();
     },
-
-    setVolume(v) {
-      this.volume = Math.max(0, Math.min(1, Number(v)));
-      if (this.gainNode && this.ctx) {
-        this.gainNode.gain.setTargetAtTime(this.volume * 0.28, this.ctx.currentTime, 0.08);
-      }
+    setVolume(value) {
+      this.volume = Math.max(0,Math.min(1,Number(value)));
+      this.current?.gain.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.06);
     },
-
     toggle(type) {
-      if (this.activeType === type) return this.stop();
-      this.play(type);
+      if (this.activeType === type || this.pending === type) return this.stop();
+      return this.play(type);
     },
-
-    play(type) {
-      this.stop();
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      if (!this.ctx) this.ctx = new AudioCtx();
-      if (this.ctx.state === "suspended") this.ctx.resume();
-
-      const ctx = this.ctx;
-      const master = ctx.createGain();
-      master.gain.value = this.volume * 0.28;
-      master.connect(ctx.destination);
-      this.gainNode = master;
-      this.nodes.push(master);
-
-      if (type === "drone") {
-        [110, 164.81, 220].forEach((freq, idx) => {
-          const osc = ctx.createOscillator();
-          const g = ctx.createGain();
-          osc.type = "sine";
-          osc.frequency.value = freq;
-          g.gain.value = idx === 0 ? 0.35 : idx === 1 ? 0.16 : 0.1;
-          osc.connect(g);
-          g.connect(master);
-          osc.start();
-          this.nodes.push(osc, g);
-        });
-      } else {
-        const bufferSize = ctx.sampleRate * 3;
-        const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-        const data = buffer.getChannelData(0);
-        if (type === "brown") {
-          let lastOut = 0;
-          for (let i = 0; i < bufferSize; i++) {
-            const white = Math.random() * 2 - 1;
-            data[i] = (lastOut + 0.02 * white) / 1.02;
-            lastOut = data[i];
-            data[i] *= 3.2;
-          }
-        } else {
-          let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
-          for (let i = 0; i < bufferSize; i++) {
-            const white = Math.random() * 2 - 1;
-            b0 = 0.99886 * b0 + white * 0.0555179;
-            b1 = 0.99332 * b1 + white * 0.0750759;
-            b2 = 0.96900 * b2 + white * 0.1538520;
-            b3 = 0.86650 * b3 + white * 0.3104856;
-            b4 = 0.55000 * b4 + white * 0.5329522;
-            b5 = -0.7616 * b5 - white * 0.0168980;
-            data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.06;
-            b6 = white * 0.115926;
-          }
-        }
-        const src = ctx.createBufferSource();
-        src.buffer = buffer;
-        src.loop = true;
-        const filter = ctx.createBiquadFilter();
-        if (type === "rain") {
-          filter.type = "bandpass";
-          filter.frequency.value = 1150;
-          filter.Q.value = 0.55;
-        } else if (type === "brown") {
-          filter.type = "lowpass";
-          filter.frequency.value = 420;
-        } else {
-          filter.type = "lowpass";
-          filter.frequency.value = 880;
-        }
-        src.connect(filter);
-        filter.connect(master);
-        src.start();
-        this.nodes.push(src, filter);
-      }
-
-      this.activeType = type;
+    async play(type) {
+      if (this.activeType === type && !this.pending) return true;
+      const epoch = ++this.epoch;
+      this.pending = type;
       this._syncButtons();
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        this.ctx ??= new AudioCtx();
+        if (this.ctx.state === "suspended") await this.ctx.resume();
+        const data = await desktopBridge().ambientRecording(type);
+        if (epoch !== this.epoch) return false;
+        const buffer = await this.ctx.decodeAudioData(data instanceof ArrayBuffer ? data : new Uint8Array(data).buffer);
+        if (epoch !== this.epoch) return false;
+        const source = this.ctx.createBufferSource();
+        const gain = this.ctx.createGain();
+        gain.gain.value = 0;
+        source.buffer = buffer;
+        source.loop = true;
+        source.connect(gain);
+        gain.connect(this.ctx.destination);
+        source.start();
+        gain.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.16);
+        this._retire(this.current);
+        this.current = {source, gain};
+        this.activeType = type;
+        return true;
+      } catch {
+        if (epoch === this.epoch) showToast("Ortam sesi başlatılamadı.");
+        return false;
+      } finally {
+        if (epoch === this.epoch) { this.pending = ""; this._syncButtons(); }
+      }
     },
-
     _syncButtons() {
       document.querySelectorAll("[data-ambient-sound]").forEach((b) => {
-        b.classList.toggle("is-active", b.getAttribute("data-ambient-sound") === this.activeType);
+        const active = b.dataset.ambientSound === this.activeType;
+        b.classList.toggle("is-active", active);
+        b.setAttribute("aria-pressed", String(active));
+        b.setAttribute("aria-busy", String(b.dataset.ambientSound === this.pending));
       });
     },
   };
@@ -192,14 +149,14 @@
         </div>
         <div class="tb-ambient-section">
           <div class="tb-ambient-head">
-            <span>Çevrimdışı Ortam Sesi</span>
+            <span title="Blanket · Yağmur © alex36917, düzenleme Porrumentzio · CC BY 4.0 · freesound.org/s/524605 · Rüzgâr felix.blume · Kafe stephan · Odun ateşi ezwa">Çevrimdışı Ortam Sesi</span>
             <button type="button" class="btn-link" id="tbAmbientStopBtn" style="font-size:11px;padding:1px 6px;">Durdur</button>
           </div>
           <div class="tb-ambient-grid">
             <button type="button" class="tb-ambient-btn" data-ambient-sound="rain">${SVG_RAIN}<span>Yağmur</span></button>
-            <button type="button" class="tb-ambient-btn" data-ambient-sound="brown">${SVG_WIND}<span>Rüzgar</span></button>
+            <button type="button" class="tb-ambient-btn" data-ambient-sound="wind">${SVG_WIND}<span>Rüzgâr</span></button>
             <button type="button" class="tb-ambient-btn" data-ambient-sound="cafe">${SVG_COFFEE}<span>Kafe</span></button>
-            <button type="button" class="tb-ambient-btn" data-ambient-sound="drone">${SVG_PULSE}<span>Nabız</span></button>
+            <button type="button" class="tb-ambient-btn" data-ambient-sound="fire">${SVG_FIRE}<span>Odun ateşi</span></button>
           </div>
           <div class="tb-volume-row">
             <span>Ses</span>
@@ -261,7 +218,7 @@
       });
       document.getElementById("tbAmbientStopBtn")?.addEventListener("click", () => AmbientAudio.stop());
       document.getElementById("tbAmbientVol")?.addEventListener("input", (e) => {
-        AmbientAudio.setVolume((Number(e.target.value) || 35) / 100);
+        AmbientAudio.setVolume(Number(e.target.value) / 100);
       });
 
       document.getElementById("zenStartBtn")?.addEventListener("click", () => (this.running ? this.stop() : this.start()));

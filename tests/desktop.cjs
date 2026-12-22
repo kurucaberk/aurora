@@ -20,6 +20,16 @@ async function checkWeekInChat(page) {
     if(!css.backgroundColor.startsWith("rgba(") || !(css.backdropFilter || css.webkitBackdropFilter || "").includes("blur(2px)")) {
       throw Error("AI glass "+css.backgroundColor+" "+(css.backdropFilter||css.webkitBackdropFilter));
     }
+    for (const text of ["yarınki koşuyu eklesene", "Yarın koşu rutinimi ekle", "Bugünkü yüzme rutinimi uygun saate ekle"]) {
+      if (WeekPlan.command(text).calendarPlan?.op!=="routine") throw Error("Missing routine intent: "+text);
+    }
+    for (const text of ["koşuyu yarına at", "Yarınki rutinlerim neler?", "Yarın koşu rutinimi ekleme", "Yarın koşu rutinimi ekle?"]) {
+      if (WeekPlan.command(text).calendarPlan) throw Error("Unwanted calendar write: "+text);
+    }
+    const controls = window.AuroraControls;
+    const dialog = {op:"appControl",id:"drawer",label:"Çekmeceyi aç",confirm:true};
+    if ((await controls.runDirect([dialog])).length !== 0) throw Error("Confirmation bypass");
+    if ((await controls.runDirect([{...dialog,confirm:false,id:"desktop_quit_app"}]))[0] !== false) throw Error("Unknown control accepted");
     const sunday=new Date(2026,11,27);
     const plan=WeekPlan.suggest("Gelecek haftayı vize haftası olarak işaretle",sunday);
     if (plan?.date!=="2026-12-28" || plan.endDate!=="2027-01-03" || WeekPlan.dates({...plan,endDate:"2027-01-04"})) throw Error("Wrong year boundary");

@@ -23,8 +23,8 @@ const MAX_VECTORS: usize = 140;
 const MODEL_COOLDOWN_SECS: u64 = 900;
 
 // Task-based NVIDIA NIM model routing (all work with the same free NIM API key;
-// every route falls back automatically to DEFAULT_MODEL on HTTP 400/403/404/422/503).
-const FAST_MODELS: &[&str] = &["meta/llama-3.1-8b-instruct", DEFAULT_MODEL];
+// every route falls back automatically to DEFAULT_MODEL on HTTP 400/403/404/410/422/503).
+const FAST_MODELS: &[&str] = &["meta/llama-3.3-70b-instruct", DEFAULT_MODEL];
 const CHAT_MODELS: &[&str] = &["meta/llama-3.3-70b-instruct", "qwen/qwen2.5-72b-instruct", DEFAULT_MODEL];
 const VISION_MODELS: &[&str] = &[DEFAULT_MODEL];
 const EMBED_MODELS: &[&str] = &["baai/bge-m3", "nvidia/nv-embedqa-e5-v5"];
@@ -807,7 +807,7 @@ impl AiClient {
                 Err((status, msg)) => {
                     last_err = msg;
                     if status == 401 || status == 429 { return Err(last_err); }
-                    if matches!(status, 400 | 403 | 404 | 422 | 500 | 502 | 503 | 504) {
+                    if matches!(status, 400 | 403 | 404 | 410 | 422 | 500 | 502 | 503 | 504) {
                         self.mark_model_failed(model);
                         continue;
                     }
@@ -979,7 +979,7 @@ impl AiClient {
                 Err((status, msg)) => {
                     last_err = msg;
                     if status == 401 || status == 429 { return Err(last_err); }
-                    if matches!(status, 400 | 403 | 404 | 422 | 500 | 502 | 503 | 504) {
+                    if matches!(status, 400 | 403 | 404 | 410 | 422 | 500 | 502 | 503 | 504) {
                         self.mark_model_failed(model);
                         continue;
                     }
@@ -1585,7 +1585,7 @@ async fn fetch_embeddings_http(
         let status = resp.status().as_u16();
         if status == 401 || status == 429 { return None; }
         if !(200..300).contains(&status) {
-            if matches!(status, 400 | 403 | 404 | 422) {
+            if matches!(status, 400 | 403 | 404 | 410 | 422) {
                 if let Some(fm) = failed_models {
                     fm.lock().unwrap().insert(model.to_string(), Instant::now());
                 }

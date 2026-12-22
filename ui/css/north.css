@@ -2808,8 +2808,37 @@ html.desktop-app:root:root:root[data-theme="dark"] body #seasonalAuroraTopGlow {
   }
 }
 
-/* Preserve desktop.cjs glass-off (L89) & high-contrast (L93) assertions across all 3 surfaces */
-html:root:root:root[data-glass="off"] body :is(#auroraTitlebar, .aurora-titlebar, .calendar-board, #dayDetailPanel, .day-detail-panel) {
+/* Preserve desktop.cjs glass-off (L89) & high-contrast (L93) assertions AND make ALL glass surfaces cleanly opaque */
+html:root:root:root[data-glass="off"] {
+  --glass-opacity: 1;
+  --glass-blur: none;
+  --glass-sheen: none;
+  --glass-fill: var(--surface);
+  --lg-surface: var(--surface);
+  --lg-surface-soft: var(--surface);
+  --lg-card-fill: var(--surface);
+  --lg-inner-card: var(--surface-2, var(--surface));
+  --lg-sheen: none;
+  --month-pane: var(--surface);
+}
+
+html:root:root:root[data-glass="off"] body :is(
+  #auroraTitlebar, .aurora-titlebar,
+  .calendar-board, .calendar-controls, #dayDetailPanel, .day-detail-panel, .day-item-card,
+  #calModeSwitcher, .cal-mode-switcher, .cal-mobile-upcoming,
+  .plan-bubble, #quickPlanForm, .ai-daily-card, .ai-plan-card,
+  .suggestion-chips .chip, .ai-hub-starter-chip, .ai-preset-chip, .aurora-chat-starter-chip, .role-badge,
+  .summary-card, .settings-card, .empty-state,
+  .ai-hub-shell, #aiHubSidebar, #aiHubPrefsBackdrop .ai-hub-prefs-drawer, .aurora-chat-input,
+  .note-card, .note-editor-card, .notes-sort-trigger, .notes-sort-dropdown, .notes-search-wrap,
+  .holiday-card, .holidays-summary-bubble, .holiday-summary-bar,
+  .aurora-ambient-bar, .aurora-workspace-drawer,
+  .dropdown-menu, .context-menu, .picker-panel, .search-box .search-input, .sort-select,
+  .filter-group, .filter-pill, .cmd-dialog, .cmd-trigger-pill,
+  .desktop-update-modal, .tb-pomo-popover, .tb-opacity-popover,
+  .vision-upload-card, .vision-confirm-card, .vision-loading-card, .vision-error-card,
+  .view-header .btn-ghost, .view-header .btn-soft
+) {
   background-color: var(--surface) !important;
   background-image: none !important;
   backdrop-filter: none !important;
@@ -2817,7 +2846,12 @@ html:root:root:root[data-glass="off"] body :is(#auroraTitlebar, .aurora-titlebar
 }
 
 @media (prefers-contrast: more) {
-  html:root:root:root body :is(#auroraTitlebar, .aurora-titlebar, .calendar-board, #dayDetailPanel, .day-detail-panel) {
+  html:root:root:root body :is(
+    #auroraTitlebar, .aurora-titlebar,
+    .calendar-board, #dayDetailPanel, .day-detail-panel,
+    .plan-bubble, .ai-daily-card, .summary-card, .settings-card,
+    .suggestion-chips .chip, .ai-hub-shell, .note-card, .note-editor-card, .holiday-card
+  ) {
     background-color: var(--surface) !important;
     background-image: none !important;
     backdrop-filter: none !important;

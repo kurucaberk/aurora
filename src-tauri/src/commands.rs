@@ -235,6 +235,13 @@ pub async fn ai_chat(payload: Value, state: State<'_, AppState>) -> Result<Value
     let week = payload.get("calendarPlan").filter(|plan| !plan.is_null());
     let undo = payload["undoLast"].as_bool() == Some(true);
     let has_images = payload["imageDataUrls"].as_array().is_some_and(|list| !list.is_empty());
+    if !has_images && week.is_none() && !undo {
+        let message = payload["message"].as_str().unwrap_or("").trim();
+        let session = payload["sessionId"].as_str().unwrap_or("");
+        if let Some(response) = crate::assistant::route(message, payload.get("localResults"), &state.db, session) {
+            return Ok(response);
+        }
+    }
     if !has_images && (week.is_some() || undo) {
         let session = payload["sessionId"].as_str().unwrap_or("");
         let message = payload["message"].as_str().unwrap_or("");

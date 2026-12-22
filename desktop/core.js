@@ -52,7 +52,7 @@
   const SVG_RAIN = `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 13v8"></path><path d="M8 13v8"></path><path d="M12 15v8"></path><path d="M20 16.58A5 5 0 0 0 18 7h-1.26A8 8 0 1 0 4 15.25"></path></svg>`;
   const SVG_WIND = `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.59 4.59A2 2 0 1 1 11 8H2"></path><path d="M12.59 19.41A2 2 0 1 0 14 16H2"></path><path d="M17.73 7.73A2.5 2.5 0 1 1 19.5 12H2"></path></svg>`;
   const SVG_COFFEE = `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8h1a4 4 0 0 1 0 8h-1"></path><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"></path><line x1="6" y1="1" x2="6" y2="4"></line><line x1="10" y1="1" x2="10" y2="4"></line><line x1="14" y1="1" x2="14" y2="4"></line></svg>`;
-  const SVG_PULSE = `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>`;
+  const SVG_FIRE = `<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a8 8 0 0 1-8-8c0-3 1.6-5.5 4-7-.2 2 .4 3.6 1.6 4.3C12 9 13 5.5 11.8 2 17 5 20 9 20 14a8 8 0 0 1-8 8Z"/><path d="M9 20c0-2 1-4 3-6 1.8 2.2 3 4 3 6"/></svg>`;
 
   let _status = {
     version: "",
@@ -261,7 +261,7 @@
     icons: {
       SVG_CHECK, SVG_CLOSE, SVG_REFRESH, SVG_DOWNLOAD, SVG_SPARKLE,
       SVG_FOLDER, SVG_FILE, SVG_IMAGE, SVG_CLIPBOARD, SVG_COPY, SVG_EDIT,
-      SVG_EXTERNAL, SVG_PIN, SVG_RAIN, SVG_WIND, SVG_COFFEE, SVG_PULSE,
+      SVG_EXTERNAL, SVG_PIN, SVG_RAIN, SVG_WIND, SVG_COFFEE, SVG_FIRE,
     },
     desktopBridge,
     showToast,

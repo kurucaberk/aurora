@@ -41,6 +41,7 @@ sha2 = "0.10"
 hex = "0.4"
 base64 = "0.22"
 regex = "1"
+lewton = "0.10.2"
 url = "2"
 raw-window-handle = "0.6"
 

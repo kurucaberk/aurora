@@ -2,7 +2,7 @@ use crate::db::{local_enrich_item, week_start, Database};
 use crate::models::{tr_fold, utc_now_iso, Item, UserSettings, DEFAULT_MODEL, MAX_VISION_IMAGES};
 use crate::schedule::{analyze_day_schedule, week_bounds};
 use crate::secrets::{key_hash, SecretStore};
-use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Timelike};
+use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -177,11 +177,11 @@ fn render_profile_markdown(profile: &UserAiProfile, settings: &UserSettings) -> 
         "---\ntur: ai_profil\nkullanici: \"{}\"\nrol: \"{}\"\nkronotip: \"{}\"\n\
          tamamlanma_orani: {}\netkilesim_sayisi: {}\nson_damitma: \"{}\"\nguncellendi: \"{}\"\n---\n\n\
          # Aurora AI — Kişisel Profilim\n\n\
-         Bu dosya tamamen **yerel** olarak `AuroraKasa` içinde tutulur; alışkanlıklarına ve sohbetlerine göre zamanla kişiselleşir.\n\n\
+         Bu dosya `AuroraKasa` içinde saklanır. Çevrimiçi yapay zekâ kullanıldığında kişisel profil ve notlar NVIDIA hizmetine gönderilebilir.\n\n\
          ## Öğrenilen Alışkanlıklar (Otomatik)\n\
-         - **Zaman ritmi:** {chrono_lbl}\n- **En verimli saatler:** {}\n\
+         - **Zaman ritmi:** {chrono_lbl}\n- **Tamamlanan planların sık başladığı saatler:** {}\n\
          - **En yoğun günler:** {}\n- **En sakin günler:** {}\n\
-         - **Öne çıkan konular:** {}\n- **Tamamlanma oranı:** %{} (aktif: {}, geciken: {})\n\
+         - **Öne çıkan konular:** {}\n- **Son 6 haftada geçmiş etkinliklerin tamamlanma oranı:** %{} (aktif: {}, geciken: {})\n\
          - **İletişim temposu:** {style_lbl}\n",
         user_name.replace('"', "'"), settings.role.replace('"', "'"), profile.habits.chronotype,
         profile.habits.completion_rate, profile.interactions, profile.last_distilled_date, profile.updated_at,
@@ -296,13 +296,20 @@ fn compute_habit_snapshot(items: &[Item], today: NaiveDate) -> HabitSnapshot {
         "saat", "icin", "ile", "veya", "olan", "blok", "blogu", "odak", "odaklanma",
     ].into_iter().collect();
 
+    let mut seen_hours = HashSet::new();
     for it in items {
-        if it.completed { completed_count += 1; } else {
-            active_count += 1;
-            if parse_flexible_date(&it.date).is_some_and(|d| d < today) { overdue_count += 1; }
+        if !it.completed && it.item_type == "event" { active_count += 1; }
+        let Some(day) = crate::routine::past_day(it, today) else { continue };
+        weekday_counts[day.weekday().num_days_from_monday() as usize] += 1;
+        if !it.completed {
+            overdue_count += 1;
+            continue;
         }
-        if let Some(d) = parse_flexible_date(&it.date) { weekday_counts[d.weekday().num_days_from_monday() as usize] += 1; }
-        if let Ok(t) = NaiveTime::parse_from_str(&it.time.trim().replace('.', ":"), "%H:%M") { hour_counts[t.hour() as usize] += 1; }
+        completed_count += 1;
+        if let Some(start) = crate::schedule::time_to_min(&it.time) {
+            let hour = start as usize / 60;
+            if seen_hours.insert((day, hour)) { hour_counts[hour] += 1; }
+        }
         for tag in &it.tags {
             let f = tr_fold(tag);
             if f.len() >= 3 && !stop.contains(f.as_str()) { *topic_counts.entry(f).or_insert(0) += 3; }
@@ -319,7 +326,7 @@ fn compute_habit_snapshot(items: &[Item], today: NaiveDate) -> HabitSnapshot {
             .iter().max_by_key(|(_, c)| *c).map(|(k, _)| *k).unwrap_or("dengeli")
     }.to_string();
 
-    let mut rh: Vec<(usize, u32)> = hour_counts.iter().enumerate().filter(|(_, &c)| c > 0).map(|(h, &c)| (h, c)).collect();
+    let mut rh: Vec<(usize, u32)> = hour_counts.iter().enumerate().filter(|(_, &c)| c >= 3).map(|(h, &c)| (h, c)).collect();
     rh.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let peak_hours = rh.into_iter().take(3).map(|(h, _)| format!("{h:02}:00")).collect();
 
@@ -336,7 +343,7 @@ fn compute_habit_snapshot(items: &[Item], today: NaiveDate) -> HabitSnapshot {
     let mut rt: Vec<(String, u32)> = topic_counts.into_iter().filter(|(_, c)| *c >= 2).collect();
     rt.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     let top_topics = rt.into_iter().take(6).map(|(t, _)| t).collect();
-    let total_tracked = items.len();
+    let total_tracked = completed_count + overdue_count;
     let completion_rate = if total_tracked == 0 { 0 } else { ((completed_count * 100) / total_tracked).min(100) as u8 };
     HabitSnapshot { chronotype, peak_hours, busiest_days, calmest_days, top_topics, completion_rate, overdue_count, active_count, total_tracked }
 }
@@ -379,7 +386,7 @@ fn forget_memories_matching(profile: &mut UserAiProfile, query: &str) -> usize {
     let q_words: Vec<String> = tr_fold(query).split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() >= 3).map(|w| w.to_string()).collect();
     if q_words.is_empty() { return 0; }
     let before = profile.memories.len();
-    profile.memories.retain(|m| { let hay = tr_fold(&m.text); !q_words.iter().any(|w| keyword_matches_haystack(w, &hay)) });
+    profile.memories.retain(|m| { let hay = tr_fold(&m.text); !q_words.iter().all(|w| hay.split(|c: char| !c.is_alphanumeric()).any(|part| part == w.as_str())) });
     before - profile.memories.len()
 }
 
@@ -397,10 +404,17 @@ fn strip_folded_prefix<'a>(original: &'a str, folded_prefix: &str) -> Option<&'a
 fn extract_explicit_memories(message: &str, profile: &mut UserAiProfile) -> bool {
     let trimmed = message.trim();
     if trimmed.len() < 8 || trimmed.len() > 260 { return false; }
-    for seg in trimmed.split(&['.', '\n'][..]).map(|s| s.trim()).filter(|s| s.len() >= 8) {
+    // Keep 18.30 intact without folding the next sentence into a preference.
+    let mut parts = String::with_capacity(trimmed.len());
+    for (pos, ch) in trimmed.char_indices() {
+        let clock = ch == '.' && pos > 0 && trimmed.as_bytes()[pos-1].is_ascii_digit()
+            && trimmed.as_bytes().get(pos+1).is_some_and(u8::is_ascii_digit);
+        parts.push(if ch == '.' && !clock { '\n' } else { ch });
+    }
+    for seg in parts.lines().map(str::trim).filter(|s| s.len() >= 8) {
         for trigger in ["unutma ", "unutma:", "unutma,", "hatirla ", "hatirla:", "aklinda tut ", "aklinda tut:"] {
             if let Some(tail) = strip_folded_prefix(seg, trigger) {
-                if tail.len() >= 4 { return upsert_memory(profile, "preference", tail, "explicit"); }
+                if tail.len() >= 4 { return upsert_memory(profile, "preference", tail.trim_end_matches('.'), "explicit"); }
             }
         }
     }
@@ -438,7 +452,7 @@ fn needs_weekly_distillation(profile: &UserAiProfile, today: NaiveDate) -> bool 
 fn format_profile_for_prompt(profile: &UserAiProfile) -> String {
     let h = &profile.habits;
     let mut lines = vec![format!(
-        "- Ritim: {} | Verimli saatler: {} | Tamamlanma: %{} (aktif: {}, geciken: {})",
+        "- Ritim: {} | Tekrarlanan plan başlangıçları (verimlilik ölçümü değil): {} | Geçmiş 6 haftada tamamlanma: %{} (aktif: {}, geciken: {})",
         h.chronotype,
         if h.peak_hours.is_empty() { "belirsiz".to_string() } else { h.peak_hours.join(", ") },
         h.completion_rate, h.active_count, h.overdue_count
@@ -463,16 +477,19 @@ fn format_profile_for_prompt(profile: &UserAiProfile) -> String {
 
 fn try_profile_command(message: &str, profile: &mut UserAiProfile, settings: &UserSettings) -> Option<(String, bool)> {
     let folded = tr_fold(message);
-    if (folded.contains("hafizayi sifirla") || folded.contains("hafizami sifirla") || folded.contains("profilimi sifirla") || folded.contains("profili temizle"))
-        && folded.split_whitespace().count() <= 6 {
+    let request = folded.trim().trim_end_matches(['.', '!']);
+    let request = request.strip_prefix("lutfen ").unwrap_or(request);
+    let request = request.strip_suffix(" lutfen").unwrap_or(request);
+    if matches!(request, "hafizayi sifirla" | "hafizami sifirla" | "profilimi sifirla" | "profili temizle") {
         profile.memories.clear();
         profile.coaching_brief.clear();
         profile.last_distilled_date.clear();
         return Some(("Öğrenilen kişisel hafızanı ve haftalık özetini sıfırladım; AuroraKasa/AI-Profilim.md güncellendi. ('Kendi Notlarım' bölümün korundu.)".to_string(), true));
     }
-    if (folded.contains("hafiza") || folded.contains("profil")) && (folded.contains("unut") || folded.contains("sil") || folded.contains("kaldir")) {
+    if (request.contains("hafiza") || request.contains("profil"))
+        && matches!(request.split_whitespace().last(), Some("unut" | "sil" | "kaldir")) {
         let stop: HashSet<&str> = ["hafizamdan", "hafizadan", "hafizani", "profilimden", "profilden", "unut", "sil", "kaldir", "bilgisini", "bilgiyi", "kaydini", "lutfen"].into_iter().collect();
-        let target: String = folded.split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() >= 3 && !stop.contains(*w)).collect::<Vec<_>>().join(" ");
+        let target: String = request.split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() >= 3 && !stop.contains(*w)).collect::<Vec<_>>().join(" ");
         if !target.is_empty() {
             let removed = forget_memories_matching(profile, &target);
             return Some(if removed > 0 {
@@ -493,8 +510,8 @@ fn try_profile_command(message: &str, profile: &mut UserAiProfile, settings: &Us
             else { format!("\n• Haftalık değerlendirme:\n{}\n", profile.coaching_brief.trim()) };
         let name = if settings.name.trim().is_empty() { "Kullanıcı" } else { settings.name.trim() };
         return Some((format!(
-            "{name} için yerel AuroraKasa profilin:\n• Zaman ritmi: {} (verimli saatler: {peak})\n\
-             • Tamamlanma oranı: %{} | Odak alanları: {topics}{brief}\n• Kayıtlı hafıza ({} madde):\n{mem_lines}\n\n\
+            "{name} için yerel AuroraKasa profilin:\n• Zaman ritmi: {} (sık tekrarlanan başlangıç saatleri: {peak})\n\
+             • Son 6 haftada geçmiş etkinliklerin tamamlanma oranı: %{} | Odak alanları: {topics}{brief}\n• Kayıtlı hafıza ({} madde):\n{mem_lines}\n\n\
              Not: AuroraKasa/AI-Profilim.md dosyasından elle düzenleme yapabilir veya 'haftalık analiz yap' diyerek koçluk özetini yenileyebilirsin.",
             h.chronotype, h.completion_rate, profile.memories.len()
         ), false));
@@ -513,7 +530,7 @@ fn proposal_reply(reply: String, actions: &[Value]) -> String {
         "ekledim", "eklendi", "kaydettim", "kaydedildi", "sildim", "silindi",
         "kaldirdim", "kaldirildi", "isaretledim", "isaretlendi", "tamamlandi",
         "guncelledim", "guncellendi", "iptal ettim", "olusturdum", "olusturuldu",
-        "tasidim", "planladim", "duzenledim", "islem tamam", "onayini bekliyorum",
+        "tasidim", "tasindi", "actim", "kapattim", "baslattim", "yonlendirdim", "devre disi biraktim", "etkinlestirdim", "erteledim", "ertelendi", "planladim", "duzenledim", "islem tamam", "onayini bekliyorum",
         "eklemis", "kayit tamam", "iptal edildi", "takvimine isledim", "ayarladim",
         "kaydini yaptim", "sildik", "kaldirdik", "ekledik", "tamamladim", "geri aldim",
     ].iter().any(|word| folded.contains(*word)) {
@@ -524,6 +541,9 @@ fn proposal_reply(reply: String, actions: &[Value]) -> String {
 }
 
 fn guard_chat_reply(reply: String, actions: &[Value]) -> String {
+    if actions.iter().any(|a| a["op"] == "appControl") {
+        return "Aşağıdaki işlemlerden uygulamak istediğini seç.".into();
+    }
     let reply = proposal_reply(reply, actions);
     if !actions.is_empty() { return reply; }
     let folded = tr_fold(&reply);
@@ -746,8 +766,12 @@ impl AiClient {
             let txt = format!("[{}] {}", m.kind, m.text);
             docs.push((format!("mem:{i}"), "memory".into(), format!("mem_{i}"), txt));
         }
-        let valid_keys: HashSet<String> = docs.iter().map(|(k, _, _, _)| k.clone()).collect();
-        store.entries.retain(|k, _| valid_keys.contains(k));
+        // A memory can change at the same index. Prune stale text before any
+        // network call, even when embedding fails or the batch limit is reached.
+        let current: HashMap<_, _> = docs.iter().map(|(k, _, _, t)| (k.as_str(), t.as_str())).collect();
+        let previous_len = store.entries.len();
+        store.entries.retain(|k, entry| current.get(k.as_str()).is_some_and(|text| *text == entry.text.as_str()));
+        if store.entries.len() != previous_len { save_vector_store(db, &store); }
 
         // Identify up to 16 new/changed texts to embed incrementally
         let pending: Vec<(String, String, String, String, String)> = docs.into_iter()
@@ -839,7 +863,8 @@ impl AiClient {
         today: NaiveDate,
         rag_hits: &[String],
     ) -> Result<(String, Vec<Value>), String> {
-        let ctx = build_context_summary(today, all_items, settings, &format!("{message} {}", collect_history_hint(history)));
+        let mut ctx = build_context_summary(today, all_items, settings, &format!("{message} {}", collect_history_hint(history)));
+        append_predictions(&mut ctx, all_items, Local::now().naive_local(), settings);
         let rag_block = if rag_hits.is_empty() { String::new() }
             else { format!("\nANLAMSAL HAFIZA EŞLEŞMELERİ (Cloud RAG):\n{}\n", rag_hits.join("\n")) };
 
@@ -852,9 +877,9 @@ impl AiClient {
              2. Takvimde ekleme, silme, taşıma veya haftalık işaretleme istendiğinde mutlaka ilgili `propose_*` aracını çağır. Araçlar doğrudan yazmaz, kullanıcıya tıklanabilir onay butonu oluşturur.\n\
              3. Yeni bir etkinlik saati önermeden önce o günün boş saatlerini ve çakışmalarını `check_day_schedule` ile kontrol et.\n\
              4. Geçmiş bir kaydı ararken emin değilsen `search_calendar` veya `search_vault_memory` aracını kullan.\n\
-             5. Kullanıcı kalıcı bir tercih, rutin, hedef veya bilgi paylaştıysa `save_user_memory` aracını sessizce çağır; eski bilgi değiştiyse `forget_user_memory` çağır.\n\
+             5. Kullanıcı kalıcı bir tercih, rutin, hedef veya bilgi paylaştıysa `save_user_memory` aracını sessizce çağır; hafızadan silme için kullanıcıya “Hafızamdan … sil” biçimini göster.\n\
              6. İşlemin zaten yapıldığını ASLA söyleme ('sildim/ekledim' deme; 'aşağıdan onaylayabilirsin' de). Listede eşleşen kayıt varsa gereksiz 'emin misiniz?' sorusu sorma.\n\
-             7. {}",
+             7. Uygulama içi yönlendirme, odak, ses veya ayar değişikliği için propose_app_control kullan. Araç çağrısı olmadan uygulandığını söyleme. {}",
             planning_clock(), date_reference_block(today), format_profile_for_prompt(profile), tone_directive(settings)
         );
 
@@ -1012,17 +1037,15 @@ impl AiClient {
                 return json!({ "cached": true, "fallback": false, "data": cached });
             }
         }
-        let daily_fallback = || {
-            let (start, end) = week_bounds(&today);
-            build_local_daily(&today, &db.calendar_items(&start, &end, None), &settings, &profile)
-        };
+        let daily_fallback = || build_local_daily(&today, &all_items, &settings, &profile);
         if api_key.is_empty() { return json!({ "cached": false, "fallback": true, "data": daily_fallback() }); }
 
-        let summary = build_context_summary(today_date, &db.active_context(), &settings, "");
+        let mut summary = build_context_summary(today_date, &db.active_context(), &settings, "");
+        append_predictions(&mut summary, &all_items, Local::now().naive_local(), &settings);
         let sys = format!(
             "Sen Aurora kişisel planlama asistanısın. {} Tek bir geçerli JSON nesnesi döndür; tekrar etme.\n\
              Şema: {{\"headline\":\"kısa başlık\",\"suggestion\":\"en fazla 2 cümle doğal Türkçe tavsiye\",\"quickActions\":[{{\"label\":\"kısa buton\",\"title\":\"etkinlik başlığı\",\"shortLabel\":\"tek kelime\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"priority\":2,\"tags\":[\"plan\"]}}]}}.\n\
-             {}\nKİŞİSEL PROFİL:\n{}\nSaatleri kullanıcının verimli saatlerine ve tercihlerine uydur. {}",
+             {}\nKİŞİSEL PROFİL:\n{}\nAçık kullanıcı tercihleri tahminlerden önceliklidir. Gelecekteki kayıtları öğrenilmiş rutin sayma. {}",
             planning_clock(), date_reference_block(today_date), format_profile_for_prompt(&profile), tone_directive(&settings)
         );
         let msgs = vec![
@@ -1117,7 +1140,7 @@ impl AiClient {
         let sys = format!(
             "Sen Aurora planlayıcısısın. Kullanıcının isteğini yapılandırılmış adımlara böl. Tek bir geçerli JSON nesnesi döndür: \
              {{\"summary\":\"kısa özet\",\"actions\":[{{\"title\":\"...\",\"shortLabel\":\"...\",\"content\":\"...\",\"type\":\"event|note\",\"date\":\"YYYY-MM-DD\",\"time\":\"HH:MM\",\"priority\":0-3,\"tags\":[\"plan\"]}}]}}.\n\
-             {}\nKİŞİSEL PROFİL (sakin günlere ve verimli saatlere öncelik ver):\n{}\n{} {}",
+             {}\nKİŞİSEL PROFİL (açık tercihler öncelikli, örüntüler tahmindir):\n{}\n{} {}",
             date_reference_block(today_date), format_profile_for_prompt(&profile), planning_clock(), tone_directive(&settings)
         );
         let msgs = vec![json!({ "role": "system", "content": sys }), json!({ "role": "user", "content": prompt })];
@@ -1150,6 +1173,16 @@ impl AiClient {
         let all_items = db.list_items();
         let history = payload["history"].as_array().map(|v| v.as_slice()).unwrap_or(&[]);
 
+        if images.is_empty() {
+            if let Some((reply, actions)) = tomorrow_move(message, &all_items, Local::now().naive_local()) {
+                let session = db.append_chat_turn(session_id, message, &reply, &actions, 0);
+                return json!({"reply":reply,"actions":actions,"session":session,"fallback":false});
+            }
+            if let Some(reply) = crate::routine::overview(message, &all_items, Local::now().naive_local(), &settings.ai_personal_instructions) {
+                let session = db.append_chat_turn(session_id, message, &reply, &[], 0);
+                return json!({"reply":reply,"actions":[],"session":session,"fallback":false});
+            }
+        }
         let mut profile = load_profile(db);
         profile.habits = compute_habit_snapshot(&all_items, today_date);
         update_interaction_style(&mut profile, message);
@@ -1173,10 +1206,25 @@ impl AiClient {
 
             // Local profile inspect / forget / reset commands (work offline too)
             if let Some((cmd_reply, dirty)) = try_profile_command(message, &mut profile, &settings) {
+                if dirty {
+                    let mut store = load_vector_store(db);
+                    store.entries.retain(|key, _| !key.starts_with("mem:"));
+                    save_vector_store(db, &store);
+                    profile.coaching_brief.clear();
+                    profile.last_distilled_date.clear();
+                }
                 if dirty || profile.interactions <= 2 { save_profile(db, &mut profile, &settings); }
                 let sess_meta = db.append_chat_turn(session_id, message, &cmd_reply, &[], 0);
                 return json!({ "fallback": false, "reply": cmd_reply, "actions": [], "session": sess_meta });
             }
+            // Local deletion proposals require explicit UI confirmation, even without a model key.
+            if let Some((det_reply, det_actions)) = try_deterministic_delete(message, history, &all_items, today_date) {
+                save_profile(db, &mut profile, &settings);
+                let reply = guard_chat_reply(det_reply, &det_actions);
+                let sess_meta = db.append_chat_turn(session_id, message, &reply, &det_actions, 0);
+                return json!({ "fallback": false, "reply": reply, "actions": det_actions, "session": sess_meta });
+            }
+
             let _ = extract_explicit_memories(message, &mut profile);
         }
 
@@ -1189,14 +1237,6 @@ impl AiClient {
                 Vec::new(), true,
             )
         } else if images.is_empty() {
-            // Fast deterministic delete path for clear Turkish remove requests
-            if let Some((det_reply, det_actions)) = try_deterministic_delete(message, history, &all_items, today_date) {
-                save_profile(db, &mut profile, &settings);
-                let reply = guard_chat_reply(det_reply, &det_actions);
-                let sess_meta = db.append_chat_turn(session_id, message, &reply, &det_actions, 0);
-                return json!({ "fallback": false, "reply": reply, "actions": det_actions, "session": sess_meta });
-            }
-
             // Cloud Embedding RAG (zero local model load)
             let rag_hits = self.semantic_rag_search(&api_key, message, &all_items, &profile, db, 5).await;
 
@@ -1213,7 +1253,7 @@ impl AiClient {
                         (tool_err, Vec::new(), true)
                     } else {
                         // Graceful fallback to hardened JSON-mode chat
-                        let res = self.chat_json_fallback(&api_key, message, &images, history, &all_items, db, &settings, &mut profile, today_date, &rag_hits).await;
+                        let res = self.chat_json_fallback(&api_key, secrets, message, &images, history, &all_items, db, &settings, &mut profile, today_date, &rag_hits).await;
                         save_profile(db, &mut profile, &settings);
                         res
                     }
@@ -1221,7 +1261,7 @@ impl AiClient {
             }
         } else {
             // Multimodal chat with images -> Vision route (DEFAULT_MODEL)
-            let res = self.chat_json_fallback(&api_key, message, &images, history, &all_items, db, &settings, &mut profile, today_date, &[]).await;
+            let res = self.chat_json_fallback(&api_key, secrets, message, &images, history, &all_items, db, &settings, &mut profile, today_date, &[]).await;
             save_profile(db, &mut profile, &settings);
             res
         };
@@ -1234,6 +1274,7 @@ impl AiClient {
     async fn chat_json_fallback(
         &self,
         api_key: &str,
+        secrets: &SecretStore,
         message: &str,
         images: &[String],
         history: &[Value],
@@ -1245,15 +1286,16 @@ impl AiClient {
         rag_hits: &[String],
     ) -> (String, Vec<Value>, bool) {
         let search_query = format!("{message} {}", collect_history_hint(history));
-        let ctx = build_context_summary(today_date, all_items, settings, &search_query);
+        let mut ctx = build_context_summary(today_date, all_items, settings, &search_query);
+        append_predictions(&mut ctx, all_items, Local::now().naive_local(), settings);
         let rag_block = if rag_hits.is_empty() { String::new() } else { format!("\nANLAMSAL HAFIZA (RAG):\n{}\n", rag_hits.join("\n")) };
         let sys = format!(
             "Sen Aurora kişisel planlama asistanısın. Yanıtını kısa, doğal ve sade Türkçeyle yaz. İlk cümlede sonucu söyle. {}\n\
              {}\n\nKİŞİSEL PROFİL:\n{}{rag_block}\nKULLANICI KAYITLARI:\n{ctx}\n\n\
              KESİN KURALLAR:\n\
-             1. YALNIZCA tek bir geçerli JSON nesnesi döndür: {{\"reply\":\"...\",\"actions\":[...],\"memory\":[...],\"forget\":[...]}}. JSON dışına metin yazma ve tekrarlama.\n\
+             1. YALNIZCA tek bir geçerli JSON nesnesi döndür: {{\"reply\":\"...\",\"actions\":[...],\"memory\":[...]}}. JSON dışına metin yazma ve tekrarlama.\n\
              2. Takvimi doğrudan değiştiremezsin; arayüz `actions` içindeki her öneriyi onay butonu olarak sunar. İşlemin yapıldığını ASLA söyleme; `actions` boşsa ASLA 'önerileri hazırladım' deme.\n\
-             3. Desteklenen `actions`: delete (itemId), deleteRange (startDate,endDate), add (title,date,time,type,priority,tags), addWeek (title,date,endDate), reschedule (itemId,date,time).\n\
+             3. Desteklenen `actions`: delete (itemId), deleteRange (startDate,endDate), add (title,date,time,durationMin,type,priority,tags), addWeek (title,date,endDate), reschedule (itemId,date,time), appControl (id: home, calendar, notes, settings, aiPrefs, notifyEnabled.off, dark, light, studio, study, rain, fire).\n\
              4. Kalıcı tercih/rutin/hedef varsa `memory` içine ekle; yoksa `memory:[]` bırak. {}",
             planning_clock(), date_reference_block(today_date), format_profile_for_prompt(profile), tone_directive(settings)
         );
@@ -1435,6 +1477,7 @@ fn aurora_few_shot_examples() -> Vec<Value> {
 
 fn aurora_tool_definitions() -> Value {
     json!([
+        crate::assistant::tool(),
         {
             "type": "function",
             "function": {
@@ -1487,6 +1530,7 @@ fn aurora_tool_definitions() -> Value {
                         "date": { "type": "string", "description": "YYYY-MM-DD" },
                         "time": { "type": "string", "description": "HH:MM veya boş" },
                         "type": { "type": "string", "enum": ["event", "note"] },
+                        "durationMin": { "type": "integer", "minimum": 15, "maximum": 960 },
                         "priority": { "type": "integer", "minimum": 0, "maximum": 3 },
                         "content": { "type": "string" },
                         "shortLabel": { "type": "string" },
@@ -1532,7 +1576,7 @@ fn aurora_tool_definitions() -> Value {
             "type": "function",
             "function": {
                 "name": "propose_reschedule",
-                "description": "Mevcut bir kaydı yeni tarih/saate taşımak için onaylı sil + ekle önerisi hazırlar.",
+                "description": "Tek bir etkinliği kimliğini ve içeriğini koruyarak taşımayı önerir. Önce kimliğini ve hedef saatin boş olduğunu kontrol et.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -1541,7 +1585,7 @@ fn aurora_tool_definitions() -> Value {
                         "newDate": { "type": "string", "description": "YYYY-MM-DD" },
                         "newTime": { "type": "string", "description": "HH:MM veya boş" }
                     },
-                    "required": ["newDate"]
+                    "required": ["itemId", "newDate"]
                 }
             }
         },
@@ -1559,18 +1603,6 @@ fn aurora_tool_definitions() -> Value {
                     "required": ["kind", "text"]
                 }
             }
-        },
-        {
-            "type": "function",
-            "function": {
-                "name": "forget_user_memory",
-                "description": "Artık geçerli olmayan bir kişisel hafıza kaydını yerel AuroraKasa profilinden siler.",
-                "parameters": {
-                    "type": "object",
-                    "properties": { "query": { "type": "string" } },
-                    "required": ["query"]
-                }
-            }
         }
     ])
 }
@@ -1585,6 +1617,13 @@ fn execute_local_tool(
     today: NaiveDate,
 ) -> Value {
     match name {
+        "propose_app_control" => {
+            let Some(action) = args["id"].as_str().and_then(crate::assistant::proposal) else {
+                return json!({"ok":false,"error":"Desteklenmeyen işlem."});
+            };
+            proposed.push(action);
+            json!({"ok":true,"queued":true})
+        }
         "search_calendar" => {
             let q = tr_fold(args["query"].as_str().unwrap_or(""));
             let sd = args["startDate"].as_str().and_then(parse_flexible_date);
@@ -1632,6 +1671,7 @@ fn execute_local_tool(
                 "type": if args["type"].as_str() == Some("note") { "note" } else { "event" },
                 "date": args["date"].as_str().unwrap_or(""),
                 "time": args["time"].as_str().unwrap_or(""),
+                "durationMin": crate::models::normalize_duration(args["durationMin"].as_i64().unwrap_or(60)),
                 "priority": args["priority"].as_i64().unwrap_or(1).clamp(0, 3),
                 "tags": args["tags"].as_array().cloned().unwrap_or_else(|| vec![json!("plan")])
             });
@@ -1686,10 +1726,6 @@ fn execute_local_tool(
         "save_user_memory" => {
             let saved = upsert_memory(profile, args["kind"].as_str().unwrap_or("fact"), args["text"].as_str().unwrap_or(""), "tool");
             json!({ "ok": saved })
-        }
-        "forget_user_memory" => {
-            let removed = forget_memories_matching(profile, args["query"].as_str().unwrap_or(""));
-            json!({ "ok": true, "removed": removed })
         }
         _ => json!({ "ok": false, "error": "Bilinmeyen araç" }),
     }
@@ -1811,19 +1847,57 @@ fn has_add_keyword(folded: &str) -> bool {
     words.iter().any(|w| ["ekle", "olustur", "planla", "kaydet", "isaretle"].iter().any(|k| *w == *k || w.starts_with(k)))
 }
 
-fn extract_filter_keywords(text: &str) -> Vec<String> {
-    let stop: HashSet<&str> = [
-        "sil", "silin", "siler", "misin", "kaldir", "temizle", "iptal", "et", "bosalt", "cikar",
-        "etkinlik", "etkinligi", "etkinlikleri", "etkinlikler", "kayit", "kaydi", "kayitlari",
-        "kayitlar", "not", "notu", "notlari", "plan", "plani", "planlari", "gorev", "gorevleri",
-        "tum", "tumu", "tumunu", "hepsi", "hepsini", "butun", "tamamini", "haftaya", "gelecek",
-        "onumuzdeki", "sonraki", "gecen", "hafta", "haftaki", "bugun", "bugunku", "yarin", "yarinki",
-        "gun", "gunu", "gunku", "pazartesi", "sali", "carsamba", "persembe", "cuma", "cumartesi", "pazar",
-        "bu", "ay", "ayki", "olan", "olanlari", "hayir", "tam", "tersini", "yap", "lutfen", "yok",
-        "yoklar", "buton", "oneri", "ve", "ile", "icin", "bir", "su", "ocak", "subat", "mart",
-        "nisan", "mayis", "haziran", "temmuz", "agustos", "eylul", "ekim", "kasim", "aralik",
-    ].into_iter().collect();
-    tr_fold(text).split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() >= 3 && !w.chars().all(|c| c.is_ascii_digit()) && !stop.contains(*w)).map(|w| w.to_string()).collect()
+fn has_delete_verb(folded: &str) -> bool {
+    folded.split(|c: char| !c.is_alphanumeric()).any(|word| matches!(word,
+        "sil" | "silin" | "siler" | "kaldir" | "temizle" | "iptal" | "bosalt" | "cikar"))
+}
+
+// Turkish case and possessive endings describe the target, not its title.
+// Keep this a finite vocabulary: e.g. "planlama" may be a real title.
+#[derive(Default)]
+struct DeleteFilter {
+    events: bool,
+    notes: bool,
+    keywords: Vec<String>,
+}
+
+impl DeleteFilter {
+    fn parse(folded: &str) -> Self {
+        let mut filter = Self::default();
+        for word in folded.split(|c: char| !c.is_alphanumeric()) {
+            match word {
+                "etkinlik" | "etkinligi" | "etkinligim" | "etkinligimi" | "etkinlikler"
+                | "etkinlikleri" | "etkinliklerim" | "etkinliklerimi" | "etkinliklerimin"
+                | "etkinliklerin" | "etkinliklerinin"
+                | "plan" | "plani" | "planimi" | "planlar" | "planlari" | "planlarim" | "planlarimi" | "planlarimin" => filter.events = true,
+                "not" | "notu" | "notum" | "notumu" | "notlar" | "notlari"
+                | "notlarim" | "notlarimi" | "notlarimin" | "notlarin" => filter.notes = true,
+                "tum" | "tumu" | "tumunu" | "hepsi" | "hepsini" | "butun" | "tamamini" => {}
+                "kayit" | "kaydi" | "kaydimi" | "kayitlar" | "kayitlari" | "kayitlarim" | "kayitlarimi" | "kayitlarimin"
+                | "gorev" | "gorevleri" | "gorevlerimi"
+                | "sil" | "silin" | "siler" | "misin" | "kaldir" | "temizle" | "iptal" | "et" | "bosalt" | "cikar"
+                | "haftaya" | "gelecek" | "onumuzdeki" | "sonraki" | "gecen" | "hafta" | "haftaki"
+                | "haftadaki" | "haftanin" | "bugun" | "bugunku" | "yarin" | "yarinki"
+                | "gun" | "gunu" | "gunku" | "pazartesi" | "sali" | "carsamba" | "persembe" | "cuma" | "cumartesi" | "pazar"
+                | "bu" | "ay" | "ayki" | "olan" | "olanlari" | "hayir" | "tam" | "tersini" | "yap" | "lutfen" | "yok"
+                | "yoklar" | "buton" | "oneri" | "ve" | "ile" | "icin" | "bir" | "su" | "ocak" | "subat" | "mart"
+                | "nisan" | "mayis" | "haziran" | "temmuz" | "agustos" | "eylul" | "ekim" | "kasim" | "aralik" => {}
+                w if w.len() >= 3 && !w.chars().all(|c| c.is_ascii_digit()) => filter.keywords.push(w.to_owned()),
+                _ => {}
+            }
+        }
+        filter
+    }
+
+    fn matches(&self, item: &Item) -> bool {
+        if (self.events || self.notes)
+            && !(self.events && item.item_type == "event" || self.notes && item.item_type == "note") {
+            return false;
+        }
+        if self.keywords.is_empty() { return true; }
+        let hay = tr_fold(&format!("{} {}", item.title, item.tags.join(" ")));
+        self.keywords.iter().all(|kw| keyword_matches_haystack(kw, &hay))
+    }
 }
 
 fn keyword_matches_haystack(kw: &str, hay: &str) -> bool {
@@ -1841,26 +1915,33 @@ fn make_delete_action(real: &Item) -> Value {
 }
 
 fn try_deterministic_delete(message: &str, history: &[Value], items: &[Item], today: NaiveDate) -> Option<(String, Vec<Value>)> {
-    let folded_msg = tr_fold(message);
-    if has_add_keyword(&folded_msg) && !has_delete_keyword(&folded_msg) { return None; }
-    let recent_user_msgs: Vec<&str> = history.iter().rev().filter(|m| m["role"].as_str() == Some("user")).filter_map(|m| m["content"].as_str()).take(3).collect();
-    let direct_delete = has_delete_keyword(&folded_msg);
-    let inherited_delete = !direct_delete && folded_msg.split_whitespace().count() <= 6 && recent_user_msgs.iter().any(|prev| has_delete_keyword(&tr_fold(prev)));
-    if !direct_delete && !inherited_delete { return None; }
-
-    let scope = resolve_date_scope(message, today).or_else(|| recent_user_msgs.iter().find_map(|prev| resolve_date_scope(prev, today)));
-    let msg_keywords = extract_filter_keywords(message);
-    let wants_all = ["tum", "tumu", "hepsi", "hepsini", "butun", "tamamini"].iter().any(|k| folded_msg.split(|c: char| !c.is_alphanumeric()).any(|w| w == *k));
-    let keywords: Vec<String> = if !msg_keywords.is_empty() { msg_keywords } else if wants_all { Vec::new() }
-        else { recent_user_msgs.first().map(|p| extract_filter_keywords(p)).unwrap_or_default() };
-    if scope.is_none() && keywords.is_empty() { return None; }
+    let folded = tr_fold(message);
+    let previous = history.iter().rev().find(|m| m["role"] == "user")
+        .and_then(|m| m["content"].as_str()).unwrap_or_default();
+    let words: Vec<_> = folded.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    if words.iter().any(|w| matches!(*w, "silme" | "silmeyin" | "silmesin" | "kaldirma" | "temizleme" | "bosaltma" | "cikarma")) {
+        return Some(("Takvimde değişiklik yapmadım.".into(), vec![]));
+    }
+    let direct = has_delete_verb(&folded);
+    if !direct && (words.len() > 6 || !has_delete_verb(&tr_fold(previous))) { return None; }
+    let scope = resolve_date_scope(message, today);
+    let mut filter = DeleteFilter::parse(&folded);
+    if !direct {
+        // Only a date clarification can continue the preceding delete request.
+        if scope.is_none() || filter.events || filter.notes || !filter.keywords.is_empty() { return None; }
+        filter = DeleteFilter::parse(&tr_fold(previous));
+    }
+    if words.iter().any(|w| matches!(*w, "etme" | "istemiyorum" | "haric" | "disinda")) {
+        return Some(("Takvimde değişiklik yapmadım. Silmek istediğin kayıtları ve tarihi belirtir misin?".into(), vec![]));
+    }
+    let scope = scope.or_else(|| resolve_date_scope(previous, today));
+    if scope.is_none() && filter.keywords.is_empty() {
+        return Some(("Hangi gün veya haftadaki kayıtları silmek istiyorsun?".into(), vec![]));
+    }
 
     let mut matched: Vec<&Item> = items.iter().filter(|it| {
         let date_ok = match &scope { Some(sc) => parse_flexible_date(&it.date).is_some_and(|d| d >= sc.start && d <= sc.end), None => true };
-        if !date_ok { return false; }
-        if keywords.is_empty() { return true; }
-        let hay = tr_fold(&format!("{} {}", it.title, it.tags.join(" ")));
-        keywords.iter().all(|kw| keyword_matches_haystack(kw, &hay)) || keywords.iter().any(|kw| kw.len() >= 4 && keyword_matches_haystack(kw, &hay))
+        date_ok && filter.matches(it)
     }).collect();
     matched.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.time.cmp(&b.time)));
 
@@ -1882,9 +1963,6 @@ fn collect_history_hint(history: &[Value]) -> String {
 
 fn parse_chat_response(raw: &str, items: &[Item], db: &Database, received: NaiveDateTime, profile: &mut UserAiProfile) -> (String, Vec<Value>) {
     if let Some(obj) = extract_json_object(raw) {
-        if let Some(forgets) = obj["forget"].as_array() {
-            for f in forgets.iter().filter_map(|v| v.as_str()) { let _ = forget_memories_matching(profile, f); }
-        }
         if let Some(mems) = obj["memory"].as_array() {
             for m in mems.iter().take(4) {
                 if let Some(txt) = m["text"].as_str() { let _ = upsert_memory(profile, m["kind"].as_str().unwrap_or("fact"), txt, "chat"); }
@@ -1908,24 +1986,54 @@ fn parse_chat_response(raw: &str, items: &[Item], db: &Database, received: Naive
     (trimmed.to_string(), Vec::new())
 }
 
-fn expand_reschedule_action(a: &Value, items: &[Item], by_id: &HashMap<&str, &Item>, received: NaiveDateTime) -> Vec<Value> {
-    let explicit_id = a["itemId"].as_str().or_else(|| a["id"].as_str()).unwrap_or("").trim();
-    let target = by_id.get(explicit_id).copied().or_else(|| {
-        let want = tr_fold(a["title"].as_str().or_else(|| a["label"].as_str()).unwrap_or(""));
-        if want.len() < 3 { return None; }
-        items.iter().find(|it| tr_fold(&it.title).contains(&want))
+fn tomorrow_move(message: &str, items: &[Item], now: NaiveDateTime) -> Option<(String, Vec<Value>)> {
+    let raw = tr_fold(message.trim().trim_end_matches(['.', '!']));
+    let title = [" yarina at", " yarina tasi", " yarina ertele", " yarina al"]
+        .iter().find_map(|ending| raw.strip_suffix(*ending))?.trim();
+    if title.is_empty() || title.contains(['?', ';', '\n']) { return None; }
+    let tomorrow = now.date() + TimeDelta::days(1);
+    let mut candidates = items.iter().filter(|it| {
+        !it.completed && it.item_type == "event" && !it.time.is_empty()
+            && parse_flexible_date(&it.date).is_some_and(|d| d >= now.date())
+            && crate::routine::title_matches(title, &it.title)
     });
-    let Some(real) = target else { return Vec::new(); };
-    let mut add_act = json!({
-        "op": "add", "title": a["newTitle"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or(&real.title),
-        "label": real.title, "shortLabel": real.short_label, "content": "", "type": "event",
-        "date": a["date"].as_str().or_else(|| a["newDate"].as_str()).unwrap_or(&real.date),
-        "time": a["time"].as_str().or_else(|| a["newTime"].as_str()).unwrap_or(&real.time),
-        "priority": real.priority, "tags": real.tags
-    });
-    normalize_action_dates(&mut add_act);
-    if !eligible_proposal(&add_act, received) { return Vec::new(); }
-    vec![make_delete_action(real), add_act]
+    let Some(found) = candidates.next() else {
+        return Some(("Taşıyabileceğim saatli bir etkinlik bulamadım. Mevcut kaydın tam başlığı ne?".into(), vec![]));
+    };
+    if candidates.next().is_some() {
+        return Some(("Aynı adla birden fazla plan var. Hangisini taşımak istiyorsun?".into(), vec![]));
+    }
+    if found.date == tomorrow.to_string() {
+        return Some((format!("“{}” zaten yarın saat {} için planlanmış.", found.title, found.time), vec![]));
+    }
+    let ids = HashMap::from([(found.id.as_str(), found)]);
+    let action = move_proposal(&json!({"itemId":found.id,"date":tomorrow.to_string()}), items, &ids, now)?;
+    Some((format!("“{}” için saati {} olarak korudum. Yarın için taşıma önerisini onaylayabilirsin.", found.title, found.time), vec![action]))
+}
+
+// A move is a single update of the real item. Ambiguous titles and stale IDs
+// cannot become a pair of independent delete/create buttons.
+fn move_proposal(a: &Value, items: &[Item], by_id: &HashMap<&str, &Item>, received: NaiveDateTime) -> Option<Value> {
+    let id = a["itemId"].as_str().or_else(|| a["id"].as_str()).unwrap_or("").trim();
+    let real = if !id.is_empty() {
+        *by_id.get(id)?
+    } else {
+        let title = tr_fold(a["title"].as_str()?.trim());
+        if title.is_empty() { return None; }
+        let mut hits = items.iter().filter(|it| tr_fold(it.title.trim()) == title);
+        let first = hits.next()?;
+        if hits.next().is_some() { return None; }
+        first
+    };
+    if real.completed || real.item_type != "event" { return None; }
+    let date = parse_flexible_date(a["newDate"].as_str().or_else(|| a["date"].as_str()).unwrap_or(&real.date))?;
+    let raw = a["newTime"].as_str().or_else(|| a["time"].as_str()).unwrap_or("").trim();
+    let time = if raw.is_empty() { real.time.clone() } else { crate::models::normalize_time(raw) };
+    if time.is_empty() || (date.to_string() == real.date && time == real.time) { return None; }
+    let action = json!({"op":"reschedule", "itemId":real.id,"title":real.title,
+        "date":date.to_string(),"time":time,"durationMin":real.duration_min,
+        "from":{"date":real.date,"time":real.time,"updatedAt":real.updated_at}});
+    eligible_proposal(&action, received).then_some(action)
 }
 
 fn sanitize_chat_actions(raw_acts: Vec<Value>, items: &[Item], db: &Database, received: NaiveDateTime) -> Vec<Value> {
@@ -1935,9 +2043,13 @@ fn sanitize_chat_actions(raw_acts: Vec<Value>, items: &[Item], db: &Database, re
 
     for mut a in raw_acts {
         let op = a["op"].as_str().unwrap_or("").trim().to_lowercase();
-        if matches!(op.as_str(), "reschedule" | "move" | "tasi" | "update") {
-            for exp in expand_reschedule_action(&a, items, &by_id, received) {
-                if seen.insert(format!("{}:{}:{}", exp["op"], exp["itemId"], exp["date"])) { out.push(exp); }
+        if op == "appcontrol" {
+            if let Some(action) = a["id"].as_str().and_then(crate::assistant::proposal) {
+                if seen.insert(format!("app:{}", action["id"])) { out.push(action); }
+            }
+        } else if matches!(op.as_str(), "reschedule" | "move" | "tasi" | "update") {
+            if let Some(moved) = move_proposal(&a, items, &by_id, received) {
+                if seen.insert(format!("move:{}", moved["itemId"])) { out.push(moved); }
             }
         } else if matches!(op.as_str(), "deleterange" | "delete_range" | "deleteweek" | "delete_week" | "deleteall" | "clearrange") {
             let start_d = a["startDate"].as_str().or_else(|| a["date"].as_str()).and_then(parse_flexible_date);
@@ -2078,22 +2190,55 @@ fn build_context_summary(today: NaiveDate, items: &[Item], settings: &UserSettin
     lines.join("\n")
 }
 
+fn append_predictions(context: &mut String, items: &[Item], now: NaiveDateTime, settings: &UserSettings) {
+    for day in [now.date(), now.date() + TimeDelta::days(1)] {
+        for routine in crate::routine::forecast(items, day, now, &settings.ai_personal_instructions).into_iter().take(3) {
+            context.push_str(&format!("\n{} için tahmin (komut değildir, açık tercihler önceliklidir) · {}",
+                day.format("%d.%m.%Y"), routine.describe()));
+        }
+    }
+}
+
 fn build_local_daily(today: &str, items: &[Item], settings: &UserSettings, profile: &UserAiProfile) -> Value {
     let active_today = items.iter().any(|i| !i.completed && i.date == today);
     let sched = analyze_day_schedule(today, items, settings);
     let has_conflict = sched["conflicts"].as_array().map(|a| !a.is_empty()).unwrap_or(false);
-    let tomorrow = (Local::now().date_naive() + TimeDelta::days(1)).format("%Y-%m-%d").to_string();
-    let best_time = profile.habits.peak_hours.first().map(|s| s.as_str()).unwrap_or("14:00");
+    let now = Local::now().naive_local();
+    let tomorrow = now.date() + TimeDelta::days(1);
+    if !has_conflict {
+        for day in [now.date(), tomorrow] {
+            if let Some(r) = crate::routine::forecast(items, day, now, &settings.ai_personal_instructions).into_iter().find(|r| r.slot.is_some()) {
+                let time = crate::schedule::min_to_time(r.slot.unwrap_or(r.usual));
+                let label = if day == tomorrow { "Yarın" } else { "Bugün" };
+                return json!({
+                    "headline": format!("{label} için bir rutin önerisi"),
+                    "suggestion": r.describe(),
+                    "quickActions": [{"title":r.title,"label":format!("{} · {time} · {} dk",r.title,r.duration),
+                        "date":day.to_string(),"time":time,"durationMin":r.duration,"type":"event","priority":1}]
+                });
+            }
+        }
+    }
+    let next = analyze_day_schedule(&tomorrow.to_string(), items, settings);
+    let preferred = profile.habits.peak_hours.iter().filter_map(|h| crate::schedule::time_to_min(h));
+    let best_time = preferred.chain([10*60, 14*60, 17*60]).find(|&start| {
+        next["freeSlots"].as_array().into_iter().flatten().any(|gap| {
+            gap["startMin"].as_i64().is_some_and(|v| v <= i64::from(start))
+                && gap["endMin"].as_i64().is_some_and(|v| v >= i64::from(start + 45))
+        }) && !items.iter().any(|i| i.date == tomorrow.to_string() && i.item_type == "event" && i.time.is_empty() && !i.completed)
+    });
     let (headline, suggestion) = if has_conflict {
         ("Saat Çakışması Tespit Edildi", "Bugün üst üste binen etkinliklerin var. Takvim → Günlük Akış görünümünden tek tıkla çakışmaları çözebilirsin.")
     } else if active_today {
         ("Günün Planı Hazır", "Bugünkü öncelikli görevine odaklanıp aralarda kısa molalar vererek sakin bir tempo yakalayabilirsin.")
     } else {
-        ("Sakin Bir Gün", "Bugün için bekleyen kayıt görünmüyor; dinlenebilir veya en verimli saatine kısa bir odak bloğu ekleyebilirsin.")
+        ("Sakin Bir Gün", "Bugün için bekleyen kayıt görünmüyor; dinlenebilir veya uygun bir saate kısa bir odak bloğu ekleyebilirsin.")
     };
     json!({
         "headline": headline, "suggestion": suggestion,
-        "quickActions": [{ "label": "45 Dk Odaklanma Bloğu", "title": "Odaklanma Bloğu", "shortLabel": "Odak", "date": tomorrow, "time": best_time, "priority": 2, "tags": ["plan"] }]
+        "quickActions": best_time.map(|start| vec![json!({ "label":"Yarın 45 dk odaklanma",
+            "title":"Odaklanma Bloğu","shortLabel":"Odak","date":tomorrow.to_string(),
+            "time":crate::schedule::min_to_time(start),"durationMin":45,"priority":2,"tags":["plan"] })]).unwrap_or_default()
     })
 }
 
@@ -2241,6 +2386,116 @@ mod nvidia_tests {
         assert_eq!(next_w.end, NaiveDate::from_ymd_opt(2027, 1, 3).unwrap());
         let next_tue = resolve_date_scope("haftaya salı toplantıyı sil", tue).unwrap();
         assert_eq!(next_tue.start, NaiveDate::from_ymd_opt(2026, 12, 29).unwrap());
+    }
+
+    #[test]
+    fn next_week_delete_understands_turkish_possessives_and_year_boundary() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 23).unwrap();
+        let monday = NaiveDate::from_ymd_opt(2026, 12, 28).unwrap();
+        let item = |id: &str, kind: &str, title: &str, offset: i64, time: &str| {
+            crate::db::sanitize_item(&json!({
+                "type":kind, "title":title, "time":time,
+                "date":(monday + TimeDelta::days(offset)).to_string()
+            }), Some(id))
+        };
+        let mut items: Vec<_> = (0..7).map(|i|
+            item(&format!("day{i}"), "event", "Final haftası", i, "")
+        ).collect();
+        items.extend([
+            item("exam", "event", "Final", 0, "09:00"),
+            item("note", "note", "Final haftası", 2, ""),
+            item("before", "event", "Final haftası", -1, ""),
+            item("after", "event", "Final haftası", 7, ""),
+        ]);
+        let history = [json!({"role":"user","content":"Spor programını göster"})];
+        for request in [
+            "haftaya tüm etkinliklerimi sil",
+            "Gelecek haftaki bütün etkinliklerimi kaldır",
+            "Haftaya etkinliklerimin hepsini sil",
+            "Önümüzdeki haftadaki etkinlikleri siler misin?",
+            "haftaya tüm planlarımı sil",
+        ] {
+            let (reply, actions) = try_deterministic_delete(request, &history, &items, today).unwrap();
+            assert!(reply.contains("28.12.2026 – 03.01.2027") && reply.contains("8 kayıt"), "{request}: {reply}");
+            assert!(actions.iter().all(|a| a["op"] == "delete"));
+            let ids: Vec<_> = actions.iter().map(|a| a["itemId"].as_str().unwrap()).collect();
+            assert_eq!(ids, ["day0","exam","day1","day2","day3","day4","day5","day6"]);
+        }
+        let find = |request| try_deterministic_delete(request, &[], &items, today).unwrap().1;
+        assert_eq!(find("haftaya tüm kayıtlarımı sil").len(), 9);
+        assert_eq!(find("haftaya notlarımı sil")[0]["itemId"], "note");
+        assert_eq!(find("haftaya salı etkinliklerimi sil")[0]["itemId"], "day1");
+        assert_eq!(find("haftaya final haftası etkinliklerimi sil").len(), 7);
+        for text in ["haftaya tenis etkinliklerimi sil", "haftaya tüm etkinliklerimi silme",
+                     "haftaya final hariç tüm etkinliklerimi sil", "tüm etkinliklerimi sil"] {
+            assert!(find(text).is_empty(), "{text}");
+        }
+        let prev = [json!({"role":"user","content":"tüm etkinliklerimi sil"})];
+        assert_eq!(try_deterministic_delete("haftaya", &prev, &items, today).unwrap().1.len(), 8);
+        assert!(try_deterministic_delete("haftaya etkinliklerimi göster", &prev, &items, today).is_none());
+    }
+
+    #[test]
+    fn casual_move_is_not_a_new_event() {
+        let now = NaiveDate::from_ymd_opt(2026,12,31).unwrap().and_hms_opt(9,0,0).unwrap();
+        let item = crate::db::sanitize_item(&json!({"type":"event","title":"Koşu",
+            "date":"2026-12-31","time":"17:00","durationMin":45}), Some("only"));
+        let data = [item.clone()];
+        let (_, actions) = tomorrow_move("koşuyu yarına at", &data, now).unwrap();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0]["op"], "reschedule");
+        assert_eq!(actions[0]["itemId"], "only");
+        assert_eq!(actions[0]["date"], "2027-01-01");
+        assert_eq!(actions[0]["time"], "17:00");
+        assert!(tomorrow_move("koşuyu yarına at", &[item.clone(),item], now).unwrap().1.is_empty());
+        assert!(tomorrow_move("koşuyu yarına atma", &data, now).is_none());
+    }
+
+    #[test]
+    fn rescheduling_requires_a_unique_event_and_preserves_duration() {
+        let now = NaiveDate::from_ymd_opt(2026,12,21).unwrap().and_hms_opt(10,0,0).unwrap();
+        let sample = json!({"title":"Ders","type":"event","date":"2026-12-22","time":"11:00","durationMin":90});
+        let items = [crate::db::sanitize_item(&sample,Some("a")), crate::db::sanitize_item(&sample,Some("b"))];
+        let ids = items.iter().map(|it| (it.id.as_str(),it)).collect();
+        for proposal in [json!({"title":"Ders","date":"2026-12-24"}),
+            json!({"itemId":"bad","title":"Ders","date":"2026-12-24"}),
+            json!({"itemId":"a","date":"2026-12-20"})] {
+            assert!(move_proposal(&proposal,&items,&ids,now).is_none());
+        }
+        let act = move_proposal(&json!({"itemId":"a","newDate":"24.12.2026"}),&items,&ids,now).unwrap();
+        assert_eq!(act["op"],"reschedule");
+        assert_eq!(act["durationMin"],90);
+        assert_eq!(act["time"],"11:00");
+    }
+
+    #[test]
+    fn habits_distinguish_planned_from_completed_and_ignore_notes() {
+        let today = NaiveDate::from_ymd_opt(2026,12,21).unwrap();
+        let mut items = Vec::new();
+        for offset in [-60, -3, -2, -1, 0, 1, 2, 3] {
+            let date = today + TimeDelta::days(offset);
+            for (ty, time, done) in [("event","09:30",true),("event","14:30",false),("note","15:30",true)] {
+                items.push(crate::db::sanitize_item(&json!({"type":ty,"date":date.to_string(),
+                    "title":"Ders","time":time,"completed":done}),None));
+            }
+        }
+        let h = compute_habit_snapshot(&items, today);
+        assert_eq!(h.total_tracked,6);
+        assert_eq!(h.completion_rate,50);
+        assert_eq!(h.peak_hours,vec!["09:00"]);
+    }
+
+    #[test]
+    fn specific_forget_keeps_other_routines_and_time_minutes() {
+        let mut profile = UserAiProfile::default();
+        let settings = UserSettings::default();
+        assert!(extract_explicit_memories("Unutma: Salı koşu saat 18.30.", &mut profile));
+        assert!(profile.memories[0].text.ends_with("18.30"));
+        upsert_memory(&mut profile,"routine","Salı ders","explicit");
+        assert!(try_profile_command("Profilimi sıfırlama",&mut profile,&settings).is_none());
+        assert!(try_profile_command("Hafızayı sıfırla mı?",&mut profile,&settings).is_none());
+        assert_eq!(forget_memories_matching(&mut profile,"Salı koşu"),1);
+        assert_eq!(profile.memories[0].text,"Salı ders");
     }
 
     #[test]

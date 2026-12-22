@@ -3,12 +3,15 @@ mod cleanup;
 #[cfg(any(windows, test))]
 mod legacy_project;
 mod ai;
+mod assistant;
+mod ambient;
 mod commands;
 mod db;
 mod drawer;
 mod models;
 mod paths;
 mod platform;
+mod routine;
 mod schedule;
 mod secrets;
 mod updater;
@@ -170,8 +173,20 @@ fn spawn_background_services(
     std::thread::spawn(move || {
         let mut notified: HashSet<(String, String)> = HashSet::new();
         let mut notified_date = String::new();
+        let mut checked_day = None;
         loop {
             std::thread::sleep(std::time::Duration::from_secs(30));
+            let clock = Local::now().naive_local();
+            if checked_day != Some(clock.date()) {
+                if let Ok(added) = db_rem.run_automations(clock) {
+                    checked_day = Some(clock.date());
+                    if !added.is_empty() {
+                        let state = app_rem.state::<AppState>();
+                        for item in &added { let _ = vault::sync_item_to_vault(&state.paths, item); }
+                        let _ = app_rem.emit("aurora:scheduled", added.len());
+                    }
+                }
+            }
             if !cfg_rem.lock().unwrap().notify_enabled {
                 continue;
             }
@@ -224,6 +239,9 @@ pub fn run() {
     let config = Arc::new(Mutex::new(paths.load_desktop_config()));
 
     let _ = vault::sync_vault_with_db(&paths, &db);
+    if let Ok(added) = db.run_automations(Local::now().naive_local()) {
+        for item in added { let _ = vault::sync_item_to_vault(&paths, &item); }
+    }
 
     let drawer_proto = drawer.clone();
     let db_bg = db.clone();
@@ -354,6 +372,7 @@ pub fn run() {
             commands::import_json,
             commands::import_ics,
             commands::export_file,
+            ambient::ambient_recording,
             commands::ai_get_daily,
             commands::ai_get_ambient,
             commands::ai_get_status,

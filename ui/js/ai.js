@@ -350,6 +350,7 @@ const AIEngine = {
           tags,
           priority,
           shortLabel: action.shortLabel || "",
+          durationMin: Number(action.durationMin) || 60,
           source: "ai_daily",
         });
         Toast.show(`"${action.label}" Takvim'e eklendi`);

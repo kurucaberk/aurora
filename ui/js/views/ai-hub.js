@@ -65,7 +65,7 @@ const AiProfileManager = {
             <div class="settings-card">
               <div class="settings-row-header">
                 <span class="settings-label">Kişisel Talimatlar</span>
-                <span class="settings-hint">Yanıtların nasıl olmasını istediğini yaz. Örneğin, “Önce en önemli iki işi göster.”</span>
+                <span class="settings-hint">Yanıt tercihlerini yaz. Bir rutin tanımlamak için ayrı bir satıra “Her salı 18.30 45 dk Koşu” yazabilirsin.</span>
               </div>
               <textarea
                 id="aiPersonalInstrInput" aria-label="Kişisel talimatlar"
@@ -723,9 +723,15 @@ const WeekPlan = {
   // Only interpret direct user instructions. Never pass a model action into this path.
   command(message) {
     const text = DateTimeParser.normalize(message).trim().replace(/[.!]+$/, "").trim();
+    if (/^otomasyon(?:lar(?:im|imi|i)?)?(?:\s|$)/.test(text) && !window.__AURORA_DEMO_ADAPTER__) {
+      return {calendarPlan:{op:"automation"}};
+    }
     if (/[?;\n]/.test(message) || /\b(?:belki|eger|ornek|sadece|oner|ekleme|silme|kaldirma|istemiyorum|veya)\b/.test(text)) return {};
     if (/^(?:lutfen )?(?:(?:hepsini|tumunu|bunlari|onlari|son eklediklerini|son ekledigini|son islemi|bunu|onu) )?(?:kaldir|sil|geri al)(?: lutfen)?$/.test(text)) {
       return {undoLast:true};
+    }
+    if (/^(?:bugunku|yarinki) .+ eklesene$/.test(text) || /^(?:bugun(?:ku)?|yarin(?:ki)?) (?:.+ )?rutinimi (?:uygun saate )?ekle$/.test(text)) {
+      return {calendarPlan:{op:"routine"}};
     }
     const week = this.suggest(message);
     if (week) return {calendarPlan:week};
@@ -779,7 +785,7 @@ const WeekPlan = {
     btn.className = "ai-hub-act-btn";
     btn.dataset.saved = "true";
     const format = value => value.split("-").reverse().join(".");
-    const week = plan.op === "savedWeek";
+    const week = plan.op === "savedWeek" || plan.op === "savedAutomation";
     if (week) btn.dataset.weekStart = plan.date;
     btn.textContent = "Takvimde aç · "+format(plan.date)+(week ? " – "+format(plan.endDate) : " "+plan.time);
     btn.onclick = () => {
@@ -918,6 +924,7 @@ const AuroraAiHub = {
                   <button type="button" class="ai-hub-starter-chip" data-starter="Bugünkü ve bu haftaki planlarımı kısaca özetle, öncelik sırası öner.">Bugünkü planımı özetle</button>
                   <button type="button" class="ai-hub-starter-chip" data-starter="Yarın takvimimde boş bir saat bul ve çalışma süresi öner.">Boş saat bul</button>
                   <button type="button" class="ai-hub-starter-chip" data-starter="Bugün çakışan işlerimi bul. Her biri için boş bir saat öner ve değiştirmeden önce onayımı bekle.">Çakışmaları çöz</button>
+                  ${window.__AURORA_DEMO_ADAPTER__ ? "" : '<button type="button" class="ai-hub-starter-chip" data-starter="Yarınki rutinlerim neler?">Yarınki rutinlerim</button>'}
                   <button type="button" class="ai-hub-starter-chip" data-starter-img="1">${AURORA_ICONS.image}<span>Bilet tara</span></button>
                 </div>
               </div>
@@ -1361,7 +1368,11 @@ const AuroraAiHub = {
         const actsWrap = document.createElement("div");
         actsWrap.className = "ai-hub-actions";
         m.actions.forEach((act) => {
-          if (act?.op === "savedWeek" || act?.op === "savedEvent") {
+          if (act?.op === "appControl") {
+            if (window.AuroraControls) actsWrap.appendChild(window.AuroraControls.button(act));
+            return;
+          }
+          if (act?.op === "savedAutomation" || act?.op === "savedWeek" || act?.op === "savedEvent") {
             actsWrap.appendChild(WeekPlan.savedButton(act));
             return;
           }
@@ -1374,20 +1385,23 @@ const AuroraAiHub = {
           btn.type = "button";
           if (!DateUtils.canSuggest(act)) return;
           const isDel = act.op === "delete";
-          const isUpdate = act.op === "update" && Boolean(act.itemId);
+          const isMove = act.op === "reschedule";
+          if (isMove && (!act.itemId || !act.from || !act.date || !act.time)) return;
           if (isDel && !act.itemId || act.mode === "open" && !act.existingItemId) return;
-          if (!isDel && !isUpdate && act.mode !== "open" && !(act.title || act.label)) return;
+          if (!isDel && act.mode !== "open" && !(act.title || act.label)) return;
           if (act.date && !/^\d{4}-\d\d-\d\d$/.test(act.date)) return;
           const isOpen = act.mode === "open" && act.existingItemId;
           btn.className = `ai-hub-act-btn${isDel ? " is-danger" : ""}`;
           const when = [act.date ? DateUtils.formatAiDates(act.date) : "", act.time || ""].filter(Boolean).join(" ");
           btn.innerHTML = isDel
             ? `${AURORA_ICONS.trash}<span>Sil: ${escapeHtml(act.label || act.title)}</span>`
-            : isUpdate
-              ? `${AURORA_ICONS.calendar || AURORA_ICONS.plus}<span>Güncelle: ${escapeHtml(act.label || act.title)}${when ? " (" + escapeHtml(when) + ")" : ""}</span>`
-              : isOpen
-                ? `${AURORA_ICONS.external}<span>Takvimde Aç: ${escapeHtml(act.title)}</span>`
-                : `${AURORA_ICONS.plus}<span>${escapeHtml(act.title)}${when ? " (" + escapeHtml(when) + ")" : ""}</span>`;
+            : isOpen
+              ? `${AURORA_ICONS.external}<span>Takvimde Aç: ${escapeHtml(act.title)}</span>`
+              : `${AURORA_ICONS.plus}<span>${escapeHtml(act.title)}${when ? " (" + escapeHtml(when) + ")" : ""}</span>`;
+          if (isMove) {
+            const original = [act.from.date && DateUtils.formatAiDates(act.from.date), act.from.time].filter(Boolean).join(" ");
+            btn.textContent = "Taşı · " + act.title + " · " + original + " → " + when;
+          }
           btn.addEventListener("click", async () => {
             if (btn.disabled) return;
             if (!DateUtils.canSuggest(act)) {
@@ -1395,38 +1409,21 @@ const AuroraAiHub = {
               Toast.show("Bu önerinin saati geçti.");
               return;
             }
+            if (isMove) {
+              btn.disabled = true;
+              const result = await DataStore.moveChatEvent(act);
+              if (result?.ok) {
+                btn.textContent = "Taşındı · " + when;
+                Toast.show("Etkinlik taşındı.");
+              } else {
+                btn.disabled = false;
+                Toast.show("Taşınamadı. Kaydı ve hedef saati kontrol et.");
+              }
+              return;
+            }
             if (isOpen) {
               if (act.existingDate) CalendarView.focusDate(act.existingDate);
               Router.navigate("calendar");
-              return;
-            }
-            if (isUpdate) {
-              const existing = DataStore.getItemById(act.itemId);
-              if (!existing) return Toast.show("Kayıt bulunamadı.");
-              btn.disabled = true;
-              const patch = {};
-              if (act.title) patch.title = act.title;
-              if (typeof act.content === "string" && act.content) patch.content = act.content;
-              if (act.date) patch.date = act.date;
-              if (typeof act.time === "string") patch.time = act.time;
-              if (act.priority !== undefined && act.priority !== null) patch.priority = Number(act.priority) || 0;
-              if (Array.isArray(act.tags) && act.tags.length) patch.tags = act.tags;
-              if (act.shortLabel) patch.shortLabel = act.shortLabel;
-              let writePromise = null;
-              const updated = DataStore.updateItem(act.itemId, patch, (w) => { writePromise = w; });
-              if (!updated) {
-                btn.disabled = false;
-                return Toast.show("Kayıt güncellenemedi.");
-              }
-              try {
-                if (writePromise) await writePromise;
-                btn.dataset.saved = "true";
-                btn.innerHTML = `${AURORA_ICONS.check}<span>Güncellendi: ${escapeHtml(updated.title)}</span>`;
-                Toast.show("Kayıt güncellendi.");
-              } catch {
-                btn.disabled = false;
-                Toast.show("Güncelleme kaydedilemedi.");
-              }
               return;
             }
             if (isDel) {
@@ -1451,6 +1448,7 @@ const AuroraAiHub = {
               date: act.date || (act.time ? DateUtils.toLocalDateStr() : ""),
               time: act.time || "",
               priority: Number(act.priority) || 0,
+              durationMin: Number(act.durationMin) || 60,
               tags: Array.isArray(act.tags) ? act.tags : [],
               shortLabel: act.shortLabel || "",
               source: "ai-hub",

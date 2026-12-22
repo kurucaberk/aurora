@@ -1217,6 +1217,14 @@ impl AiClient {
                 let sess_meta = db.append_chat_turn(session_id, message, &cmd_reply, &[], 0);
                 return json!({ "fallback": false, "reply": cmd_reply, "actions": [], "session": sess_meta });
             }
+            // Local deletion proposals require explicit UI confirmation, even without a model key.
+            if let Some((det_reply, det_actions)) = try_deterministic_delete(message, history, &all_items, today_date) {
+                save_profile(db, &mut profile, &settings);
+                let reply = guard_chat_reply(det_reply, &det_actions);
+                let sess_meta = db.append_chat_turn(session_id, message, &reply, &det_actions, 0);
+                return json!({ "fallback": false, "reply": reply, "actions": det_actions, "session": sess_meta });
+            }
+
             let _ = extract_explicit_memories(message, &mut profile);
         }
 
@@ -1229,14 +1237,6 @@ impl AiClient {
                 Vec::new(), true,
             )
         } else if images.is_empty() {
-            // Fast deterministic delete path for clear Turkish remove requests
-            if let Some((det_reply, det_actions)) = try_deterministic_delete(message, history, &all_items, today_date) {
-                save_profile(db, &mut profile, &settings);
-                let reply = guard_chat_reply(det_reply, &det_actions);
-                let sess_meta = db.append_chat_turn(session_id, message, &reply, &det_actions, 0);
-                return json!({ "fallback": false, "reply": reply, "actions": det_actions, "session": sess_meta });
-            }
-
             // Cloud Embedding RAG (zero local model load)
             let rag_hits = self.semantic_rag_search(&api_key, message, &all_items, &profile, db, 5).await;
 
@@ -1847,19 +1847,57 @@ fn has_add_keyword(folded: &str) -> bool {
     words.iter().any(|w| ["ekle", "olustur", "planla", "kaydet", "isaretle"].iter().any(|k| *w == *k || w.starts_with(k)))
 }
 
-fn extract_filter_keywords(text: &str) -> Vec<String> {
-    let stop: HashSet<&str> = [
-        "sil", "silin", "siler", "misin", "kaldir", "temizle", "iptal", "et", "bosalt", "cikar",
-        "etkinlik", "etkinligi", "etkinlikleri", "etkinlikler", "kayit", "kaydi", "kayitlari",
-        "kayitlar", "not", "notu", "notlari", "plan", "plani", "planlari", "gorev", "gorevleri",
-        "tum", "tumu", "tumunu", "hepsi", "hepsini", "butun", "tamamini", "haftaya", "gelecek",
-        "onumuzdeki", "sonraki", "gecen", "hafta", "haftaki", "bugun", "bugunku", "yarin", "yarinki",
-        "gun", "gunu", "gunku", "pazartesi", "sali", "carsamba", "persembe", "cuma", "cumartesi", "pazar",
-        "bu", "ay", "ayki", "olan", "olanlari", "hayir", "tam", "tersini", "yap", "lutfen", "yok",
-        "yoklar", "buton", "oneri", "ve", "ile", "icin", "bir", "su", "ocak", "subat", "mart",
-        "nisan", "mayis", "haziran", "temmuz", "agustos", "eylul", "ekim", "kasim", "aralik",
-    ].into_iter().collect();
-    tr_fold(text).split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() >= 3 && !w.chars().all(|c| c.is_ascii_digit()) && !stop.contains(*w)).map(|w| w.to_string()).collect()
+fn has_delete_verb(folded: &str) -> bool {
+    folded.split(|c: char| !c.is_alphanumeric()).any(|word| matches!(word,
+        "sil" | "silin" | "siler" | "kaldir" | "temizle" | "iptal" | "bosalt" | "cikar"))
+}
+
+// Turkish case and possessive endings describe the target, not its title.
+// Keep this a finite vocabulary: e.g. "planlama" may be a real title.
+#[derive(Default)]
+struct DeleteFilter {
+    events: bool,
+    notes: bool,
+    keywords: Vec<String>,
+}
+
+impl DeleteFilter {
+    fn parse(folded: &str) -> Self {
+        let mut filter = Self::default();
+        for word in folded.split(|c: char| !c.is_alphanumeric()) {
+            match word {
+                "etkinlik" | "etkinligi" | "etkinligim" | "etkinligimi" | "etkinlikler"
+                | "etkinlikleri" | "etkinliklerim" | "etkinliklerimi" | "etkinliklerimin"
+                | "etkinliklerin" | "etkinliklerinin"
+                | "plan" | "plani" | "planimi" | "planlar" | "planlari" | "planlarim" | "planlarimi" | "planlarimin" => filter.events = true,
+                "not" | "notu" | "notum" | "notumu" | "notlar" | "notlari"
+                | "notlarim" | "notlarimi" | "notlarimin" | "notlarin" => filter.notes = true,
+                "tum" | "tumu" | "tumunu" | "hepsi" | "hepsini" | "butun" | "tamamini" => {}
+                "kayit" | "kaydi" | "kaydimi" | "kayitlar" | "kayitlari" | "kayitlarim" | "kayitlarimi" | "kayitlarimin"
+                | "gorev" | "gorevleri" | "gorevlerimi"
+                | "sil" | "silin" | "siler" | "misin" | "kaldir" | "temizle" | "iptal" | "et" | "bosalt" | "cikar"
+                | "haftaya" | "gelecek" | "onumuzdeki" | "sonraki" | "gecen" | "hafta" | "haftaki"
+                | "haftadaki" | "haftanin" | "bugun" | "bugunku" | "yarin" | "yarinki"
+                | "gun" | "gunu" | "gunku" | "pazartesi" | "sali" | "carsamba" | "persembe" | "cuma" | "cumartesi" | "pazar"
+                | "bu" | "ay" | "ayki" | "olan" | "olanlari" | "hayir" | "tam" | "tersini" | "yap" | "lutfen" | "yok"
+                | "yoklar" | "buton" | "oneri" | "ve" | "ile" | "icin" | "bir" | "su" | "ocak" | "subat" | "mart"
+                | "nisan" | "mayis" | "haziran" | "temmuz" | "agustos" | "eylul" | "ekim" | "kasim" | "aralik" => {}
+                w if w.len() >= 3 && !w.chars().all(|c| c.is_ascii_digit()) => filter.keywords.push(w.to_owned()),
+                _ => {}
+            }
+        }
+        filter
+    }
+
+    fn matches(&self, item: &Item) -> bool {
+        if (self.events || self.notes)
+            && !(self.events && item.item_type == "event" || self.notes && item.item_type == "note") {
+            return false;
+        }
+        if self.keywords.is_empty() { return true; }
+        let hay = tr_fold(&format!("{} {}", item.title, item.tags.join(" ")));
+        self.keywords.iter().all(|kw| keyword_matches_haystack(kw, &hay))
+    }
 }
 
 fn keyword_matches_haystack(kw: &str, hay: &str) -> bool {
@@ -1877,26 +1915,33 @@ fn make_delete_action(real: &Item) -> Value {
 }
 
 fn try_deterministic_delete(message: &str, history: &[Value], items: &[Item], today: NaiveDate) -> Option<(String, Vec<Value>)> {
-    let folded_msg = tr_fold(message);
-    if has_add_keyword(&folded_msg) && !has_delete_keyword(&folded_msg) { return None; }
-    let recent_user_msgs: Vec<&str> = history.iter().rev().filter(|m| m["role"].as_str() == Some("user")).filter_map(|m| m["content"].as_str()).take(3).collect();
-    let direct_delete = has_delete_keyword(&folded_msg);
-    let inherited_delete = !direct_delete && folded_msg.split_whitespace().count() <= 6 && recent_user_msgs.iter().any(|prev| has_delete_keyword(&tr_fold(prev)));
-    if !direct_delete && !inherited_delete { return None; }
-
-    let scope = resolve_date_scope(message, today).or_else(|| recent_user_msgs.iter().find_map(|prev| resolve_date_scope(prev, today)));
-    let msg_keywords = extract_filter_keywords(message);
-    let wants_all = ["tum", "tumu", "hepsi", "hepsini", "butun", "tamamini"].iter().any(|k| folded_msg.split(|c: char| !c.is_alphanumeric()).any(|w| w == *k));
-    let keywords: Vec<String> = if !msg_keywords.is_empty() { msg_keywords } else if wants_all { Vec::new() }
-        else { recent_user_msgs.first().map(|p| extract_filter_keywords(p)).unwrap_or_default() };
-    if scope.is_none() && keywords.is_empty() { return None; }
+    let folded = tr_fold(message);
+    let previous = history.iter().rev().find(|m| m["role"] == "user")
+        .and_then(|m| m["content"].as_str()).unwrap_or_default();
+    let words: Vec<_> = folded.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    if words.iter().any(|w| matches!(*w, "silme" | "silmeyin" | "silmesin" | "kaldirma" | "temizleme" | "bosaltma" | "cikarma")) {
+        return Some(("Takvimde değişiklik yapmadım.".into(), vec![]));
+    }
+    let direct = has_delete_verb(&folded);
+    if !direct && (words.len() > 6 || !has_delete_verb(&tr_fold(previous))) { return None; }
+    let scope = resolve_date_scope(message, today);
+    let mut filter = DeleteFilter::parse(&folded);
+    if !direct {
+        // Only a date clarification can continue the preceding delete request.
+        if scope.is_none() || filter.events || filter.notes || !filter.keywords.is_empty() { return None; }
+        filter = DeleteFilter::parse(&tr_fold(previous));
+    }
+    if words.iter().any(|w| matches!(*w, "etme" | "istemiyorum" | "haric" | "disinda")) {
+        return Some(("Takvimde değişiklik yapmadım. Silmek istediğin kayıtları ve tarihi belirtir misin?".into(), vec![]));
+    }
+    let scope = scope.or_else(|| resolve_date_scope(previous, today));
+    if scope.is_none() && filter.keywords.is_empty() {
+        return Some(("Hangi gün veya haftadaki kayıtları silmek istiyorsun?".into(), vec![]));
+    }
 
     let mut matched: Vec<&Item> = items.iter().filter(|it| {
         let date_ok = match &scope { Some(sc) => parse_flexible_date(&it.date).is_some_and(|d| d >= sc.start && d <= sc.end), None => true };
-        if !date_ok { return false; }
-        if keywords.is_empty() { return true; }
-        let hay = tr_fold(&format!("{} {}", it.title, it.tags.join(" ")));
-        keywords.iter().all(|kw| keyword_matches_haystack(kw, &hay)) || keywords.iter().any(|kw| kw.len() >= 4 && keyword_matches_haystack(kw, &hay))
+        date_ok && filter.matches(it)
     }).collect();
     matched.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.time.cmp(&b.time)));
 
@@ -2341,6 +2386,53 @@ mod nvidia_tests {
         assert_eq!(next_w.end, NaiveDate::from_ymd_opt(2027, 1, 3).unwrap());
         let next_tue = resolve_date_scope("haftaya salı toplantıyı sil", tue).unwrap();
         assert_eq!(next_tue.start, NaiveDate::from_ymd_opt(2026, 12, 29).unwrap());
+    }
+
+    #[test]
+    fn next_week_delete_understands_turkish_possessives_and_year_boundary() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 23).unwrap();
+        let monday = NaiveDate::from_ymd_opt(2026, 12, 28).unwrap();
+        let item = |id: &str, kind: &str, title: &str, offset: i64, time: &str| {
+            crate::db::sanitize_item(&json!({
+                "type":kind, "title":title, "time":time,
+                "date":(monday + TimeDelta::days(offset)).to_string()
+            }), Some(id))
+        };
+        let mut items: Vec<_> = (0..7).map(|i|
+            item(&format!("day{i}"), "event", "Final haftası", i, "")
+        ).collect();
+        items.extend([
+            item("exam", "event", "Final", 0, "09:00"),
+            item("note", "note", "Final haftası", 2, ""),
+            item("before", "event", "Final haftası", -1, ""),
+            item("after", "event", "Final haftası", 7, ""),
+        ]);
+        let history = [json!({"role":"user","content":"Spor programını göster"})];
+        for request in [
+            "haftaya tüm etkinliklerimi sil",
+            "Gelecek haftaki bütün etkinliklerimi kaldır",
+            "Haftaya etkinliklerimin hepsini sil",
+            "Önümüzdeki haftadaki etkinlikleri siler misin?",
+            "haftaya tüm planlarımı sil",
+        ] {
+            let (reply, actions) = try_deterministic_delete(request, &history, &items, today).unwrap();
+            assert!(reply.contains("28.12.2026 – 03.01.2027") && reply.contains("8 kayıt"), "{request}: {reply}");
+            assert!(actions.iter().all(|a| a["op"] == "delete"));
+            let ids: Vec<_> = actions.iter().map(|a| a["itemId"].as_str().unwrap()).collect();
+            assert_eq!(ids, ["day0","exam","day1","day2","day3","day4","day5","day6"]);
+        }
+        let find = |request| try_deterministic_delete(request, &[], &items, today).unwrap().1;
+        assert_eq!(find("haftaya tüm kayıtlarımı sil").len(), 9);
+        assert_eq!(find("haftaya notlarımı sil")[0]["itemId"], "note");
+        assert_eq!(find("haftaya salı etkinliklerimi sil")[0]["itemId"], "day1");
+        assert_eq!(find("haftaya final haftası etkinliklerimi sil").len(), 7);
+        for text in ["haftaya tenis etkinliklerimi sil", "haftaya tüm etkinliklerimi silme",
+                     "haftaya final hariç tüm etkinliklerimi sil", "tüm etkinliklerimi sil"] {
+            assert!(find(text).is_empty(), "{text}");
+        }
+        let prev = [json!({"role":"user","content":"tüm etkinliklerimi sil"})];
+        assert_eq!(try_deterministic_delete("haftaya", &prev, &items, today).unwrap().1.len(), 8);
+        assert!(try_deterministic_delete("haftaya etkinliklerimi göster", &prev, &items, today).is_none());
     }
 
     #[test]

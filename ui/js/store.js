@@ -382,59 +382,6 @@ class DataStoreClass {
     }
   }
 
-  // Button-approved model proposals use the same commit-before-display rule.
-  async applyChatProposal(itemId, payload) {
-    return this._enqueueWrite(async () => {
-      if (itemId) {
-        const result = await AuroraApi.items.delete(itemId);
-        if (!result?.deleted || result.id !== itemId) return null;
-        this.state.items = this.state.items.filter(it => it.id !== itemId);
-      } else {
-        const proposed = this._normalize(payload);
-        const duplicate = this.state.items.find(it => it.type === proposed.type &&
-          it.date === proposed.date && it.time === proposed.time && it.title === proposed.title &&
-          it.content === proposed.content);
-        if (duplicate) return {existing:true};
-        const result = await AuroraApi.items.create(proposed);
-        if (!result?.item?.id || result.error || result.ok === false) return null;
-        const saved = this._normalize(result.item);
-        this.state.items.unshift(saved);
-        this.syncExamPriorityFromItem(saved, {overwrite:false});
-      }
-      this._save();
-      this._notify("items");
-      return {ok:true};
-    });
-  }
-
-  async calendarChat(send) {
-    // Publish committed changes once, even if the user switched views while waiting.
-    return this._enqueueWrite(async () => {
-      const result = await send();
-      if (!Array.isArray(result?.added) || !Array.isArray(result?.removed)) return null;
-      if (result.added.length || result.removed.length) {
-        const ids = new Set([...result.removed, ...result.added.map(it => it.id)]);
-        this.state.items = [...result.added.map(it => this._normalize(it)), ...this.state.items.filter(it => !ids.has(it.id))];
-        this._save();
-        this._notify("items");
-      }
-      return result;
-    });
-  }
-
-  async createWeek(plan) {
-    // Publish one state change only after the complete batch has been accepted.
-    const result = await this._enqueueWrite(() => AuroraApi.items.createWeek(plan));
-    if (!Array.isArray(result?.items) || result.error || result.ok === false) return null;
-    const added = result.items.map(item => this._normalize(item)).filter(Boolean);
-    if (added.length) {
-      this.state.items.unshift(...added);
-      this._save();
-      this._notify("items");
-    }
-    return added;
-  }
-
   createItem(payload, onWrite) {
     const item = this._normalize({ ...payload, updatedAt: new Date().toISOString() });
     this.state.items.unshift(item);
@@ -446,7 +393,7 @@ class DataStoreClass {
     return item;
   }
 
-  updateItem(id, partial) {
+  updateItem(id, partial, onWrite) {
     const idx = this.state.items.findIndex((i) => i.id === id);
     if (idx === -1) return null;
     const updated = this._normalize({
@@ -457,7 +404,8 @@ class DataStoreClass {
     });
     this.state.items[idx] = updated;
     this._save();
-    this._enqueueWrite(() => AuroraApi.items.update(id, updated));
+    const write = this._enqueueWrite(() => AuroraApi.items.update(id, updated));
+    onWrite?.(write);
     this._notify("items");
     this.syncExamPriorityFromItem(updated, { overwrite: Object.prototype.hasOwnProperty.call(partial || {}, "priority") });
     return updated;

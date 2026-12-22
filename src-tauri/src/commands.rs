@@ -22,7 +22,7 @@ use tauri_plugin_opener::OpenerExt;
 pub fn get_state(state: State<'_, AppState>) -> FullState {
     let today = Local::now().format("%Y-%m-%d").to_string();
     FullState {
-        user_settings: state.db.get_settings(&state.secrets),
+        user_settings: state.db.get_settings(&state.secrets, true),
         items: state.db.list_items(),
         habit_profile: state.db.get_habit_profile(),
         daily_ai_cache: state.db.get_ai_cache(&today),
@@ -41,15 +41,6 @@ pub fn create_item(item: Value, state: State<'_, AppState>) -> Result<Value, Str
     let saved = state.db.upsert_item(&item, None)?;
     let _ = vault::sync_item_to_vault(&state.paths, &saved);
     Ok(json!({ "item": saved }))
-}
-
-#[tauri::command]
-pub fn create_week(week: Value, state: State<'_, AppState>) -> Result<Value, String> {
-    let items = state.db.create_week(&week)?;
-    for item in &items {
-        let _ = vault::sync_item_to_vault(&state.paths, item);
-    }
-    Ok(json!({ "items": items }))
 }
 
 #[tauri::command]
@@ -205,7 +196,7 @@ pub async fn ai_get_ambient(force: bool, state: State<'_, AppState>) -> Result<V
 
 #[tauri::command]
 pub fn ai_get_status(state: State<'_, AppState>) -> Value {
-    let s = state.db.get_settings(&state.secrets);
+    let s = state.db.get_settings(&state.secrets, false);
     json!({
         "ok": true,
         "hasKey": s.has_api_key,
@@ -231,26 +222,8 @@ pub async fn ai_plan(payload: Value, state: State<'_, AppState>) -> Result<Value
 }
 
 #[tauri::command]
-pub async fn ai_chat(payload: Value, state: State<'_, AppState>) -> Result<Value, String> {
-    let week = payload.get("calendarPlan").filter(|plan| !plan.is_null());
-    let undo = payload["undoLast"].as_bool() == Some(true);
-    let has_images = payload["imageDataUrls"].as_array().is_some_and(|list| !list.is_empty());
-    if !has_images && (week.is_some() || undo) {
-        let session = payload["sessionId"].as_str().unwrap_or("");
-        let message = payload["message"].as_str().unwrap_or("");
-        if message.trim().is_empty() || (week.is_some() && undo) {
-            return Err("Tek bir takvim işlemi seç.".into());
-        }
-        let (response, added, removed) = state.db.calendar_turn(session, message, week)?;
-        for item in added {
-            let _ = vault::sync_item_to_vault(&state.paths, &item);
-        }
-        for id in removed {
-            vault::remove_item_from_vault(&state.paths, &id);
-        }
-        return Ok(response);
-    }
-    Ok(state.ai.chat_reply(&payload, &state.db, &state.secrets).await)
+pub async fn ai_chat(payload: Value, app: AppHandle, state: State<'_, AppState>) -> Result<Value, String> {
+    Ok(state.ai.chat_reply(&payload, &state.db, &state.secrets, Some(&app)).await)
 }
 
 #[tauri::command]
@@ -480,11 +453,7 @@ pub fn desktop_notify_app_ready(app: AppHandle, state: State<'_, AppState>) -> b
         if op < 100 {
             platform::set_window_opacity(&w, op);
         }
-        if w.show().is_ok() {
-            #[cfg(target_os = "macos")]
-            crate::macos_update::window_ready();
-            crate::cleanup::after_ready(state.paths.clone(), app.clone());
-        }
+        if w.show().is_ok() { crate::cleanup::after_ready(state.paths.clone(), app.clone()); }
         let _ = w.set_focus();
     }
     true
@@ -824,20 +793,16 @@ pub async fn desktop_prepare_update(
     asset_name: String,
     automatic: bool,
     relaunch: Option<bool>,
-    app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Value, String> {
     let want_relaunch = relaunch.unwrap_or(false);
-    let progress = |percent: u8, received: u64| {
-        let _ = app.emit("aurora:update-progress", json!({ "percent": percent, "received": received }));
-    };
     #[cfg(windows)]
     {
         if download_url.is_empty() && crate::installed_update::set_relaunch(want_relaunch) {
             return Ok(json!({"ok":true, "pending":true, "relaunch":want_relaunch}));
         }
         let sums = state.last_checksum_url.lock().unwrap().clone();
-        crate::installed_update::prepare(&download_url, &asset_name, &sums, automatic, want_relaunch, &state, &progress).await?;
+        crate::installed_update::prepare(&download_url, &asset_name, &sums, automatic, want_relaunch, &state).await?;
         Ok(json!({"ok":true, "pending":true, "relaunch":want_relaunch}))
     }
     #[cfg(target_os = "macos")]
@@ -846,7 +811,7 @@ pub async fn desktop_prepare_update(
             return Ok(json!({"ok":true, "pending":true, "relaunch":want_relaunch}));
         }
         let sums = state.last_checksum_url.lock().unwrap().clone();
-        crate::macos_update::prepare(&download_url, &asset_name, &sums, automatic, want_relaunch, &state, &progress).await?;
+        crate::macos_update::prepare(&download_url, &asset_name, &sums, automatic, want_relaunch, &state).await?;
         Ok(json!({"ok":true, "pending":true, "relaunch":want_relaunch}))
     }
     #[cfg(not(any(windows, target_os = "macos")))]

@@ -3,8 +3,8 @@ use crate::models::{
     ChatMessage, ChatSessionDetail, ChatSessionSummary, Item, UserSettings, DEFAULT_MODEL,
 };
 use crate::paths::AppPaths;
-use crate::secrets::{is_masked_key, SecretStore};
-use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, TimeDelta};
+use crate::secrets::{is_masked_key, mask_api_key, SecretStore};
+use chrono::{Local, NaiveDate, NaiveDateTime, TimeDelta};
 use regex::Regex;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
@@ -19,6 +19,10 @@ pub struct Database {
 }
 
 impl Database {
+    pub fn vault_dir(&self) -> &std::path::Path {
+        &self.paths.vault_dir
+    }
+
     pub fn open(paths: AppPaths, secrets: &SecretStore) -> Result<Self, String> {
         paths.ensure_structure().map_err(|e| e.to_string())?;
         let conn = Connection::open(&paths.db_path).map_err(|e| format!("SQLite açılamadı: {e}"))?;
@@ -172,12 +176,12 @@ impl Database {
         s
     }
 
-    pub fn get_settings(&self, secrets: &SecretStore) -> UserSettings {
+    pub fn get_settings(&self, secrets: &SecretStore, mask_secret: bool) -> UserSettings {
         let mut s = self.preferences();
-        let (mask, verified) = secrets.masked_status();
-        s.has_api_key = !mask.is_empty();
-        s.ai_key_verified = verified;
-        s.nvidia_api_key = mask;
+        let api_key = secrets.get_api_key();
+        s.has_api_key = !api_key.is_empty();
+        s.ai_key_verified = secrets.is_key_verified(&api_key);
+        s.nvidia_api_key = if mask_secret { mask_api_key(&api_key) } else { api_key };
         s
     }
 
@@ -245,12 +249,8 @@ impl Database {
         let mut key_changed = false;
         if let Some(nk) = new_api_key {
             if !is_masked_key(&nk) {
-                let changed = if nk.is_empty() {
-                    !secrets.masked_status().0.is_empty()
-                } else {
-                    nk != secrets.passive_key()
-                };
-                if changed {
+                let prev = secrets.get_api_key();
+                if nk != prev {
                     secrets.set_api_key(&nk)?;
                     secrets.set_verified_hash("");
                     key_changed = !nk.is_empty();
@@ -279,7 +279,7 @@ impl Database {
             }
         }
 
-        Ok((self.get_settings(secrets), key_changed))
+        Ok((self.get_settings(secrets, true), key_changed))
     }
 
     fn query_items(&self, clause: &'static str, args: impl rusqlite::Params) -> Vec<Item> {
@@ -347,47 +347,8 @@ impl Database {
 
     pub fn upsert_item(&self, raw: &Value, explicit_id: Option<&str>) -> Result<Item, String> {
         let item = local_enrich_item(sanitize_item(raw, explicit_id));
-        let conn = self.conn.lock().unwrap();
-        Self::write_item(&conn, &item)?;
-        Ok(item)
-    }
-
-    pub fn create_week(&self, week: &Value) -> Result<Vec<Item>, String> {
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction().map_err(|e| e.to_string())?;
-        let added = Self::insert_week(&tx, week)?;
-        tx.commit().map_err(|e| e.to_string())?;
-        Ok(added)
-    }
-
-    fn insert_week(tx: &Connection, week: &Value) -> Result<Vec<Item>, String> {
-        let start = week_start(week).ok_or("Geçersiz hafta aralığı.")?;
-        let title = week["title"].as_str().unwrap_or_default().trim();
-        let folded = tr_fold(title);
-        let mut added = Vec::new();
-        {
-            let mut query = tx.prepare(
-                "SELECT title FROM items WHERE date=?1 AND type='event' AND COALESCE(time,'')=''"
-            ).map_err(|e| e.to_string())?;
-            for offset in 0..7 {
-                let date = (start + TimeDelta::days(offset)).to_string();
-                let existing = query.query_map([&date], |row| row.get::<_,String>(0))
-                    .map_err(|e| e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e| e.to_string())?;
-                if existing.iter().any(|name| tr_fold(name.trim()) == folded) { continue; }
-                let id: String = tx.query_row("SELECT 'item_' || lower(hex(randomblob(16)))", [], |r| r.get(0))
-                    .map_err(|e| e.to_string())?;
-                let item = sanitize_item(&json!({
-                    "type":"event", "source":"ai-hub", "title":title, "shortLabel":title, "date":date
-                }), Some(&id));
-                Self::write_item(tx, &item)?;
-                added.push(item);
-            }
-        }
-        Ok(added)
-    }
-
-    fn write_item(conn: &Connection, item: &Item) -> Result<(), String> {
         let tags_json = serde_json::to_string(&item.tags).unwrap_or_else(|_| "[]".to_string());
+        let conn = self.conn.lock().unwrap();
         conn.execute(
             "INSERT OR REPLACE INTO items
              (id, type, title, content, date, time, tags, source, updated_at, priority, completed, short_label, duration_min)
@@ -411,7 +372,7 @@ impl Database {
         .map_err(|e| e.to_string())?;
         let today = Local::now().format("%Y-%m-%d").to_string();
         let _ = conn.execute("DELETE FROM ai_cache WHERE cache_date = ?1", params![today]);
-        Ok(())
+        Ok(item)
     }
 
     pub fn update_item(&self, id: &str, partial: &Value) -> Result<Item, String> {
@@ -658,16 +619,9 @@ impl Database {
             return None;
         }
         // A turn is one transaction. rowid is the tie-breaker for equal timestamps.
+        let acts_json = serde_json::to_string(actions).ok()?;
         let mut conn = self.conn.lock().ok()?;
         let tx = conn.transaction().ok()?;
-        let meta = Self::write_turn(&tx, session_id, user_text, assistant_reply, actions, images_count)?;
-        tx.commit().ok()?;
-        Some(meta)
-    }
-
-    fn write_turn(tx: &Connection, session_id: &str, user_text: &str, assistant_reply: &str,
-                  actions: &[Value], images_count: usize) -> Option<Value> {
-        let acts_json = serde_json::to_string(actions).ok()?;
         let now = utc_now_iso();
         let token: String = tx.query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0)).ok()?;
         let existing_title: Option<String> = tx
@@ -703,88 +657,8 @@ impl Database {
             params![format!("msg_{token}u"), session_id, user_text, images_count as i64, now,
                     format!("msg_{token}a"), assistant_reply, acts_json],
         ).ok()?;
+        tx.commit().ok()?;
         Some(json!({ "id": session_id, "title": title_out, "updatedAt": now }))
-    }
-
-    // Persist the result and both chat messages in the same transaction as the items.
-    // Only locally recognized commands reach this method. Model proposals cannot issue receipts.
-    pub fn calendar_turn(&self, session: &str, message: &str, plan: Option<&Value>)
-        -> Result<(Value, Vec<Item>, Vec<String>), String>
-    {
-        if session.trim().is_empty() { return Err("Sohbet bulunamadı.".into()); }
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction().map_err(|e| e.to_string())?;
-        let mut added = Vec::new();
-        let mut removed = Vec::new();
-        let mut actions = Vec::new();
-        let reply = if let Some(plan) = plan.filter(|p| p["op"] == "addEvent") {
-            let date = plan["date"].as_str().ok_or("Tarihi belirt.")?;
-            let time = plan["time"].as_str().ok_or("Saati belirt.")?;
-            let title = plan["title"].as_str().unwrap_or("").trim();
-            let start = NaiveDateTime::parse_from_str(&format!("{date} {time}"), "%Y-%m-%d %H:%M")
-                .map_err(|_| "Tarih veya saat geçersiz.")?;
-            if title.is_empty() || title.chars().count() > 160 || start <= Local::now().naive_local() {
-                return Err("Etkinliğin adını ve saatini kontrol et.".into());
-            }
-            let exists: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM items WHERE type='event' AND date=?1 AND time=?2 AND title=?3)",
-                params![date,time,title], |r| r.get(0)).map_err(|e| e.to_string())?;
-            if !exists {
-                let id: String = tx.query_row("SELECT 'item_' || lower(hex(randomblob(16)))", [], |r| r.get(0))
-                    .map_err(|e| e.to_string())?;
-                let item = sanitize_item(&json!({"type":"event","date":date,"time":time,"title":title,"source":"ai-hub"}), Some(&id));
-                Self::write_item(&tx, &item)?;
-                added.push(item);
-            }
-            actions.push(json!({"op":"savedEvent","title":title,"date":date,"time":time,"created":added}));
-            if exists { format!("“{title}” bu saatte zaten takviminde.") }
-            else { format!("“{title}” etkinliğini {} saat {time} için ekledim.", start.format("%d.%m.%Y")) }
-        } else if let Some(week) = plan {
-            added = Self::insert_week(&tx, week)?;
-            // Whitelist fields. Never copy arbitrary model-supplied fields into a receipt.
-            actions.push(json!({"op":"savedWeek", "date":week["date"], "endDate":week["endDate"],
-                "title":week["title"], "created":added}));
-            if added.is_empty() {
-                "Bu hafta zaten işaretli. Yeni kayıt eklemedim.".to_owned()
-            } else {
-                format!("{} için takvime {} gün ekledim.", week["title"].as_str().unwrap_or_default(), added.len())
-            }
-        } else {
-            let last: Option<String> = tx.query_row(
-                "SELECT COALESCE(actions_json,'[]') FROM chat_messages
-                 WHERE session_id=?1 AND role='assistant' ORDER BY rowid DESC LIMIT 1",
-                [session], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
-            let previous: Value = serde_json::from_str(last.as_deref().unwrap_or("[]")).unwrap_or_default();
-            let receipt = &previous[0];
-            if receipt["op"] == "savedWeek" || receipt["op"] == "savedEvent" {
-                if let Some(created) = receipt["created"].as_array() {
-                    for snapshot in created.iter().take(7) {
-                        let Some(id) = snapshot["id"].as_str() else {continue};
-                        let current = tx.query_row(
-                            "SELECT id,type,title,content,date,time,tags,source,updated_at,priority,completed,short_label,duration_min
-                             FROM items WHERE id=?1 AND source='ai-hub'", [id], row_to_item)
-                            .optional().map_err(|e| e.to_string())?;
-                        if current.is_some_and(|item| json!(item) == *snapshot) {
-                            let n = tx.execute("DELETE FROM items WHERE id=?1", [id]).map_err(|e| e.to_string())?;
-                            if n == 1 { removed.push(id.to_owned()); }
-                        }
-                    }
-                }
-            }
-            if removed.is_empty() {
-                "Geri alabileceğim bir kayıt bulamadım. Hiçbir şeyi silmedim. Hangi kaydı kastediyorsun?".to_owned()
-            } else {
-                format!("Son eklediğim {} kaydı kaldırdım. Önceden var olan ve sonradan düzenlenen kayıtları korudum.", removed.len())
-            }
-        };
-        if !added.is_empty() || !removed.is_empty() {
-            tx.execute("DELETE FROM ai_cache WHERE cache_date IN (?1,'ambient_v4')",
-                [Local::now().format("%Y-%m-%d").to_string()]).map_err(|e| e.to_string())?;
-        }
-        let meta = Self::write_turn(&tx, session, message, &reply, &actions, 0)
-            .ok_or("Sohbet kaydedilemedi.")?;
-        tx.commit().map_err(|e| e.to_string())?;
-        Ok((json!({"session":meta, "reply":reply, "actions":actions, "added":added, "removed":removed}), added, removed))
     }
 
     pub fn create_backup(&self, max_keep: usize) -> Result<PathBuf, String> {
@@ -842,7 +716,7 @@ impl Database {
     }
 
     pub fn export_json_string(&self, secrets: &SecretStore) -> String {
-        let mut settings = self.get_settings(secrets);
+        let mut settings = self.get_settings(secrets, false);
         settings.nvidia_api_key.clear();
         let items = self.list_items();
         let payload = json!({
@@ -950,17 +824,6 @@ fn row_to_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
         short_label: row.get::<_, Option<String>>(11)?.unwrap_or_default().trim().to_string(),
         duration_min: normalize_duration(row.get::<_, Option<i64>>(12)?.unwrap_or(60)),
     })
-}
-
-// Never expand untrusted chat actions into an arbitrary range.
-pub fn week_start(week: &Value) -> Option<NaiveDate> {
-    if week["op"] != "addWeek" || !week["time"].as_str().unwrap_or("").is_empty() { return None; }
-    let title = week["title"].as_str()?.trim();
-    if title.is_empty() || title.chars().count() > 100 { return None; }
-    let start = NaiveDate::parse_from_str(week["date"].as_str()?, "%Y-%m-%d").ok()?;
-    let end = start.checked_add_signed(TimeDelta::days(6))?;
-    (start.weekday() == chrono::Weekday::Mon && start.to_string() == week["date"].as_str()?
-        && end.to_string() == week["endDate"].as_str()?).then_some(start)
 }
 
 pub fn sanitize_item(raw: &Value, explicit_id: Option<&str>) -> Item {
@@ -1293,59 +1156,6 @@ mod tests {
         let secrets = SecretStore::new(paths.clone());
         let db = Database::open(paths, &secrets).unwrap();
         (dir, db)
-    }
-
-    #[test]
-    fn week_is_atomic_and_preserves_individual_plans() {
-        let (_dir,db) = setup();
-        let week = json!({"op":"addWeek","date":"2026-12-28","endDate":"2027-01-03","title":"Final haftası"});
-        let mut bad = week.clone();
-        bad["endDate"] = json!("2027-01-04");
-        assert!(db.create_week(&bad).is_err());
-        db.upsert_item(&json!({"type":"event","title":"Final haftası","date":"2026-12-28"}),Some("first")).unwrap();
-        db.upsert_item(&json!({"type":"event","title":"Final haftası","date":"2026-12-30","time":"10:00"}),Some("exam")).unwrap();
-        db.conn.lock().unwrap().execute_batch(
-            "CREATE TRIGGER fail_midweek BEFORE INSERT ON items WHEN NEW.date='2026-12-31'
-             BEGIN SELECT RAISE(ABORT,'write failed'); END;"
-        ).unwrap();
-        assert!(db.create_week(&week).is_err());
-        assert_eq!(db.list_items().len(),2);
-        db.conn.lock().unwrap().execute_batch("DROP TRIGGER fail_midweek").unwrap();
-        let added = db.create_week(&week).unwrap();
-        assert_eq!(added.len(),6);
-        assert_eq!(added.last().unwrap().date, "2027-01-03");
-        assert!(db.create_week(&week).unwrap().is_empty());
-        assert_eq!(db.list_items().len(),8);
-        assert!(db.item_exists("first") && db.item_exists("exam"));
-    }
-
-    #[test]
-    fn explicit_event_is_reversible() {
-        let (_dir,db) = setup();
-        let plan = json!({"op":"addEvent","date":"2099-02-20","time":"14:30","title":"Toplantı"});
-        assert_eq!(db.calendar_turn("s","ekle",Some(&plan)).unwrap().1.len(),1);
-        assert_eq!(db.calendar_turn("s","sil",None).unwrap().2.len(),1);
-        assert!(db.list_items().is_empty());
-    }
-
-    #[test]
-    fn chat_week_commit_and_scoped_undo() {
-        let (_dir, db) = setup();
-        let week = json!({"op":"addWeek","date":"2026-12-28","endDate":"2027-01-03","title":"Final haftası"});
-        db.upsert_item(&json!({"type":"event","title":"Final haftası","date":"2026-12-28"}),Some("manual")).unwrap();
-        db.conn.lock().unwrap().execute_batch("CREATE TRIGGER bad_chat BEFORE INSERT ON chat_messages
-            BEGIN SELECT RAISE(ABORT,'failed'); END;").unwrap();
-        assert!(db.calendar_turn("a","ekle",Some(&week)).is_err());
-        assert_eq!(db.list_items().len(),1);
-        db.conn.lock().unwrap().execute_batch("DROP TRIGGER bad_chat").unwrap();
-        let (_, added, _) = db.calendar_turn("a","ekle",Some(&week)).unwrap();
-        assert_eq!(added.len(),6);
-        assert!(db.calendar_turn("b","sil",None).unwrap().2.is_empty());
-        db.update_item(&added[0].id,&json!({"title":"Değişti"})).unwrap();
-        assert_eq!(db.calendar_turn("a","hepsini kaldır",None).unwrap().2.len(),5);
-        assert!(db.item_exists("manual") && db.item_exists(&added[0].id));
-        assert!(db.calendar_turn("a","hepsini kaldır",None).unwrap().2.is_empty());
-        assert_eq!(db.list_items().len(),2);
     }
 
     #[test]

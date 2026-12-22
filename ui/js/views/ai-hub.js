@@ -57,7 +57,7 @@ const AiProfileManager = {
           <header class="view-header">
             <div>
               <h1 class="view-title">AI Kişiselleştirme</h1>
-              <p class="view-subtitle">Yanıtların dilini ve otomatik önerileri ayarla.</p>
+              <p class="view-subtitle">Aurora yapay zekâsının seninle nasıl konuşacağını ve planlarını nasıl düzenleyeceğini dilediğin gibi ayarla.</p>
             </div>
           </header>
 
@@ -99,7 +99,7 @@ const AiProfileManager = {
             <div class="settings-card">
               <div class="settings-row-header">
                 <span class="settings-label">İletişim Tarzı</span>
-                <span class="settings-hint">Aurora AI sana nasıl yanıt versin?</span>
+                <span class="settings-hint">Tüm sekmelerdeki AI yorum ve yanıtlarının genel üslubunu seç.</span>
               </div>
               <div class="ai-tone-grid" id="aiToneSelector" role="radiogroup" aria-label="İletişim Tarzı">
                 <button type="button" class="ai-tone-card is-selected" data-ai-tone="balanced" role="radio" aria-checked="true">
@@ -134,14 +134,14 @@ const AiProfileManager = {
             </div>
 
             <div class="ai-save-bar">
-              <span class="ai-save-bar-hint">Seçimin tüm sohbetlerde ve önerilerde geçerli olur.</span>
+              <span class="ai-save-bar-hint">Talimat ve iletişim tarzını kaydettiğinde tüm sekmelere ve sohbete anında uygulanır.</span>
               <button type="button" class="btn-primary" id="aiProfileSaveBtn" style="padding:9px 22px;white-space:nowrap;">Kaydet</button>
             </div>
 
             <div class="settings-card">
               <div class="settings-row-header">
                 <span class="settings-label">Otomatik AI Özellikleri</span>
-                <span class="settings-hint">Değişikliklerin otomatik kaydedilir.</span>
+                <span class="settings-hint">Bu anahtarlar açılıp kapatıldığında kendiliğinden kaydedilir.</span>
               </div>
               <div class="desktop-toggle-list">
                 <label class="desktop-toggle-row">
@@ -158,7 +158,7 @@ const AiProfileManager = {
                 <div class="desktop-toggle-row">
                   <span class="desktop-toggle-info">
                     <strong>Otomatik Takvim & Not Etiketleyici</strong>
-                    <small>Yeni planlara kısa başlık, etiket ve öncelik önerir.</small>
+                    <small>Yeni kayıtlarda eksik kısa takvim başlığını, etiketi ve önceliği sessizce tamamlar.</small>
                   </span>
                   <div class="ai-row-controls">
                     <button type="button" class="ai-inline-action-btn" id="aiOrganizeNowBtn" title="Mevcut kayıtların eksik etiket ve kısa başlıklarını şimdi tamamla">Eksikleri Tara</button>
@@ -392,7 +392,7 @@ const AiProfileManager = {
   selectTone(tone) {
     const examples = {
       balanced: "Sunum için 20 dakikan var. Önce ana fikri yaz, sonra slaytları sırala.",
-      concise: "20 dakika · Ana fikri yaz, slaytları sırala.",
+      concise: "20 dakika • Ana fikri yaz, slaytları sırala.",
       motivating: "İlk adımı birlikte atalım! Ana fikrini tek cümleyle yazmaya ne dersin?",
       formal: "Sunum için 20 dakika ayırmanızı ve ana fikirle başlamanızı öneririm."
     };
@@ -717,112 +717,6 @@ const AmbientAiManager = {
 // Unified Aurora AI Hub (Chat, Sessions, Vision & Personalization Drawer)
 // ==========================================================================
 
-// A week is a calendar interval in local time, not "today + seven days".
-// Resolve explicit marking requests before a model can collapse them to one date.
-const WeekPlan = {
-  // Only interpret direct user instructions. Never pass a model action into this path.
-  command(message) {
-    const text = DateTimeParser.normalize(message).trim().replace(/[.!]+$/, "").trim();
-    if (/[?;\n]/.test(message) || /\b(?:belki|eger|ornek|sadece|oner|ekleme|silme|kaldirma|istemiyorum|veya)\b/.test(text)) return {};
-    if (/^(?:lutfen )?(?:(?:hepsini|tumunu|bunlari|onlari|son eklediklerini|son ekledigini|son islemi|bunu|onu) )?(?:kaldir|sil|geri al)(?: lutfen)?$/.test(text)) {
-      return {undoLast:true};
-    }
-    const week = this.suggest(message);
-    if (week) return {calendarPlan:week};
-    if (!/\b(?:ekle|kaydet|olustur)$/.test(text) || /\b(?:ve|sil|kaldir|iptal|not|haric|disinda|tekrarla|her|haftalik|suresince|kadar)\b/.test(text)) return {};
-    const source = message.trim().replace(/\s+(?:ekle|kaydet|oluştur|olustur)[.!]*$/iu, "")
-      .replace(/\b(?:takvime|takvimime)\s+/giu, "");
-    const d = DateTimeParser.extract(source);
-    const title = d.cleanText?.trim();
-    if (!title || title.length>160 || !d.date || !d.time || d.dateSpans?.length>1 || d.timeSpans?.length>1 ||
-        +new Date(d.date+"T"+d.time) <= Date.now()) return {};
-    return {calendarPlan:{op:"addEvent",title,date:d.date,time:d.time}};
-  },
-
-  suggest(message, today = new Date()) {
-    if (message.includes("?")) return null;
-    const text = DateTimeParser.normalize(message).replace(/[^\w]+/g, " ").trim();
-    if (!/\b(?:isaret(?:le|ler|leyebilir)?|ekle|ekler|kaydet|koy|belirt|boya|ata|ayir|olustur|tanimla)\b/.test(text)) return null;
-    if (/\b(?:sil|kaldir|iptal|haric|disinda|yalnizca|sadece|saat|bugun|yarin|hafta (?:sonu|ici)|isaretleme|ekleme)\b|\d/.test(text)) return null;
-    if (/\b(?:pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar)\w*\b/.test(text)) return null;
-    const ref = text.match(/\b(gelecek|onumuzdeki|bir sonraki|sonraki|obur|diger|bu) hafta(?:m|mi|ma|yi|ya|nin|ki)?\b/);
-    const later = /\b(?:haftaya degil (?:de )?(?:obur|diger) hafta|iki hafta sonra(?:ki)?)\b/.test(text);
-    if (!ref && !later && !/\bhaftaya\b/.test(text)) return null;
-    const themes = [
-      [/\bfinal(?:ler)?\b/,"Final"], [/\bvize(?:ler)?\b/,"Vize"],
-      [/\bbutunleme\b/,"Bütünleme"], [/\bsinav(?:lar)?\b/,"Sınav"],
-      [/\btatil\b/,"Tatil"], [/\bizin\b/,"İzin"], [/\bstaj\b/,"Staj"],
-      [/\bproje\b/,"Proje"], [/\bcalisma\b/,"Çalışma"]
-    ];
-    const matches = themes.filter(([pattern]) => pattern.test(text));
-    if (!matches.length || !/\bhaftasi\w*\b|\b(?:tum|butun|o|tam) haftayi\b|\bhafta boyunca\b/.test(text)) return null;
-    const weeks = later ? 2 : ref?.[1]==="bu" ? 0 : 1;
-    const monday = DateUtils.addDays(today, weeks*7 - (today.getDay()+6)%7);
-    return {
-      op:"addWeek", title:matches[0][1]+" haftası",
-      date:DateUtils.toLocalDateStr(monday), endDate:DateUtils.toLocalDateStr(DateUtils.addDays(monday,6))
-    };
-  },
-
-  dates(plan) {
-    if (plan?.op!=="addWeek" || typeof plan.title!=="string" || !plan.title.trim() ||
-        plan.title.length>100 || plan.time || typeof plan.date!=="string") return null;
-    const start = DateUtils.parseLocalDate(plan.date);
-    if (start?.getDay()!==1) return null;
-    const days = Array.from({length:7},(_,i)=>DateUtils.toLocalDateStr(DateUtils.addDays(start,i)));
-    return days[6]===plan.endDate ? days : null;
-  },
-
-  savedButton(plan) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "ai-hub-act-btn";
-    btn.dataset.saved = "true";
-    const format = value => value.split("-").reverse().join(".");
-    const week = plan.op === "savedWeek";
-    if (week) btn.dataset.weekStart = plan.date;
-    btn.textContent = "Takvimde aç · "+format(plan.date)+(week ? " – "+format(plan.endDate) : " "+plan.time);
-    btn.onclick = () => {
-      CalendarView.focusDate(plan.date);
-      Router.navigate("calendar");
-    };
-    return btn;
-  },
-
-  button(plan) {
-    if (!this.dates(plan)) return null;
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "ai-hub-act-btn";
-    btn.dataset.weekStart = plan.date;
-    const range = DateUtils.formatAiDates(plan.date)+" – "+DateUtils.formatAiDates(plan.endDate);
-    const label = plan.title+" · "+range+" · 7 günü işaretle";
-    btn.textContent = label;
-    btn.addEventListener("click", async () => {
-      if (btn.disabled) return;
-      if (btn.dataset.saved) {
-        CalendarView.focusDate(plan.date);
-        Router.navigate("calendar");
-        return;
-      }
-      btn.disabled = true;
-      try {
-        const saved = await DataStore.createWeek(plan);
-        if (!saved) {
-          Toast.show("Hafta kaydedilemedi. Tekrar dene.");
-          return;
-        }
-        btn.dataset.saved = "true";
-        btn.textContent = "Takvimde aç · "+range;
-        Toast.show(saved.length ? plan.title+" için 7 gün işaretlendi." : "Bu hafta zaten işaretli.");
-      } finally {
-        btn.disabled = false;
-      }
-    });
-    return btn;
-  },
-};
-
 const AuroraAiHub = {
   sessions: [],
   activeSessionId: "",
@@ -913,7 +807,7 @@ const AuroraAiHub = {
               <div class="ai-hub-welcome" id="aiHubWelcome">
 
                 <h2>Bugün neyi kolaylaştıralım?</h2>
-                <p>“Haftaya final haftası olarak işaretle” yaz. Son eklenen kayıtları kaldırmak için “geri al” diyebilirsin.</p>
+                <p>Planını yaz veya bir bilet fotoğrafı ekle. Önerileri takvime eklemeden önce gözden geçir.</p>
                 <div class="ai-hub-starters">
                   <button type="button" class="ai-hub-starter-chip" data-starter="Bugünkü ve bu haftaki planlarımı kısaca özetle, öncelik sırası öner.">Bugünkü planımı özetle</button>
                   <button type="button" class="ai-hub-starter-chip" data-starter="Yarın takvimimde boş bir saat bul ve çalışma süresi öner.">Boş saat bul</button>
@@ -936,7 +830,7 @@ const AuroraAiHub = {
             </div>
           </div>
 
-          <div class="ai-hub-prefs-backdrop" id="aiHubPrefsBackdrop" inert>
+          <div class="ai-hub-prefs-backdrop is-hidden" id="aiHubPrefsBackdrop">
             <div class="ai-hub-prefs-drawer" id="aiHubPrefsDrawer" role="dialog" aria-modal="true" aria-label="AI Kişiselleştirme">
               <div class="ai-hub-prefs-head">
                 <div>
@@ -971,14 +865,14 @@ const AuroraAiHub = {
     if (typeof AiProfileManager !== "undefined") AiProfileManager.renderForm();
     this.settingsOpen = true;
     document.documentElement.classList.add("prefs-open");
-    $("aiHubPrefsBackdrop").inert = false;
+    $("aiHubPrefsBackdrop")?.classList.remove("is-hidden");
     $("aiHubClosePrefsBtn")?.focus({preventScroll:true});
   },
 
   closeSettingsDrawer() {
     this.settingsOpen = false;
     document.documentElement.classList.remove("prefs-open");
-    $("aiHubPrefsBackdrop").inert = true;
+    $("aiHubPrefsBackdrop")?.classList.add("is-hidden");
     $("aiHubOpenPrefsBtn")?.focus({preventScroll:true});
   },
 
@@ -1191,13 +1085,6 @@ const AuroraAiHub = {
   },
 
   onEnterView() {
-    if (this.followOnReturn) requestAnimationFrame(() => {
-      const stage = $("aiHubStage");
-      if (stage?.clientHeight) {
-        stage.scrollTop = stage.scrollHeight;
-        this.followOnReturn = false;
-      }
-    });
     if (this.compact.matches) this.setHistory(false);
     this.mountPersonalizeIntoDrawer();
     this.loadSessions();
@@ -1262,10 +1149,6 @@ const AuroraAiHub = {
   },
 
   async openSession(sessionId) {
-    if (sessionId === this.activeSessionId) {
-      if (this.compact.matches) this.setHistory(false, true);
-      return;
-    }
     const epoch = ++this.sessionEpoch;
     try {
       const d = await AuroraApi.ai.sessions.get(sessionId);
@@ -1301,7 +1184,7 @@ const AuroraAiHub = {
       return;
     }
     let list = null;
-    for (const raw of DateUtils.formatAiDates(content).split(/\r?\n/)) {
+    for (const raw of content.split(/\r?\n/)) {
       const line = raw.trim();
       if (!line) { list = null; continue; }
       const bullet = line.match(/^([-*•]|\d+[.)])\s+/);
@@ -1361,37 +1244,26 @@ const AuroraAiHub = {
         const actsWrap = document.createElement("div");
         actsWrap.className = "ai-hub-actions";
         m.actions.forEach((act) => {
-          if (act?.op === "savedWeek" || act?.op === "savedEvent") {
-            actsWrap.appendChild(WeekPlan.savedButton(act));
-            return;
-          }
-          if (act?.op === "addWeek") {
-            const week = WeekPlan.button(act);
-            if (week) actsWrap.appendChild(week);
-            return;
-          }
           const btn = document.createElement("button");
           btn.type = "button";
-          if (!DateUtils.canSuggest(act)) return;
+          if (!act || typeof act !== "object") return;
           const isDel = act.op === "delete";
-          if (isDel && !act.itemId || act.mode === "open" && !act.existingItemId) return;
-          if (!isDel && act.mode !== "open" && !(act.title || act.label)) return;
+          const isUpd = act.op === "update";
+          if ((isDel || isUpd) && !act.itemId || act.mode === "open" && !act.existingItemId) return;
+          if (!isDel && !isUpd && act.mode !== "open" && !(act.title || act.label)) return;
           if (act.date && !/^\d{4}-\d\d-\d\d$/.test(act.date)) return;
           const isOpen = act.mode === "open" && act.existingItemId;
           btn.className = `ai-hub-act-btn${isDel ? " is-danger" : ""}`;
-          const when = [act.date ? DateUtils.formatAiDates(act.date) : "", act.time || ""].filter(Boolean).join(" ");
+          const when = [act.date ? DateUtils.formatFriendlyTurkish(act.date) : "", act.time || ""].filter(Boolean).join(" ");
           btn.innerHTML = isDel
             ? `${AURORA_ICONS.trash}<span>Sil: ${escapeHtml(act.label || act.title)}</span>`
-            : isOpen
-              ? `${AURORA_ICONS.external}<span>Takvimde Aç: ${escapeHtml(act.title)}</span>`
-              : `${AURORA_ICONS.plus}<span>${escapeHtml(act.title)}${when ? " (" + escapeHtml(when) + ")" : ""}</span>`;
+            : isUpd
+              ? `${AURORA_ICONS.calendar || AURORA_ICONS.plus}<span>Taşı: ${escapeHtml(act.title || act.label)}${when ? " → " + escapeHtml(when) : ""}</span>`
+              : isOpen
+                ? `${AURORA_ICONS.external}<span>Takvimde Aç: ${escapeHtml(act.title)}</span>`
+                : `${AURORA_ICONS.plus}<span>${escapeHtml(act.title)}${when ? " (" + escapeHtml(when) + ")" : ""}</span>`;
           btn.addEventListener("click", async () => {
             if (btn.disabled) return;
-            if (!DateUtils.canSuggest(act)) {
-              btn.remove();
-              Toast.show("Bu önerinin saati geçti.");
-              return;
-            }
             if (isOpen) {
               if (act.existingDate) CalendarView.focusDate(act.existingDate);
               Router.navigate("calendar");
@@ -1412,33 +1284,45 @@ const AuroraAiHub = {
               }
             }
             btn.disabled = true;
-            const result = await DataStore.applyChatProposal(isDel ? act.itemId : null, {
-              type: act.type === "note" ? "note" : "event",
-              title: act.title || act.label,
-              content: act.content || "",
-              date: act.date || (act.time ? DateUtils.toLocalDateStr() : ""),
-              time: act.time || "",
-              priority: Number(act.priority) || 0,
-              tags: Array.isArray(act.tags) ? act.tags : [],
-              shortLabel: act.shortLabel || "",
-              source: "ai-hub",
-            });
-            if (result?.existing) {
-              btn.textContent = "Zaten kayıtlı";
-              return;
+            let write;
+            const capture = request => { write = request; };
+            if (isDel) DataStore.deleteItem(act.itemId, capture);
+            else if (isUpd) {
+              const existing = DataStore.getItemById(act.itemId);
+              if (!existing) {
+                btn.disabled = false;
+                return Toast.show("Güncellenecek kayıt bulunamadı.");
+              }
+              const patch = {};
+              if (act.date) patch.date = act.date;
+              if (typeof act.time === "string") patch.time = act.time;
+              if (act.title) patch.title = act.title;
+              DataStore.updateItem(act.itemId, patch, capture);
+            } else {
+              DataStore.createItem({
+                type: act.type === "note" ? "note" : "event",
+                title: act.title || act.label || "AI Plan",
+                content: act.content || "",
+                date: act.date || "",
+                time: act.time || "",
+                priority: Number(act.priority) || 0,
+                tags: Array.isArray(act.tags) ? act.tags : [],
+                shortLabel: act.shortLabel || "",
+                source: "ai-hub",
+              }, capture);
             }
+            const result = await write;
             if (!result || result.error || result.ok === false) {
-              btn.textContent = "Yeniden dene";
-              btn.disabled = false;
+              btn.textContent = "Kaydı kontrol et";
               Toast.show("İşlem doğrulanamadı. Kayıtlarını kontrol et.");
               return;
             }
-            btn.textContent = isDel ? "Silindi" : "Eklendi";
-            Toast.show(isDel ? "Kayıt silindi" : act.type === "note" ? "Not eklendi" : "Takvime eklendi");
+            btn.textContent = isDel ? "Silindi" : isUpd ? "Güncellendi" : "Eklendi";
+            Toast.show(isDel ? "Kayıt silindi" : isUpd ? "Kayıt taşındı (içerik korundu)" : act.type === "note" ? "Not eklendi" : "Takvime eklendi");
           });
           actsWrap.appendChild(btn);
         });
-        if (actsWrap.childElementCount) item.querySelector(".ai-hub-bubble")?.appendChild(actsWrap);
+        item.querySelector(".ai-hub-bubble")?.appendChild(actsWrap);
       }
 
       if (previous[index]) previous[index].replaceWith(item);
@@ -1447,13 +1331,7 @@ const AuroraAiHub = {
     while (box.childElementCount > this.messages.length) box.lastElementChild.remove();
 
     if (stage) {
-      const follow = () => {
-        if (stage.clientHeight) {
-          stage.scrollTop = stage.scrollHeight;
-          this.followOnReturn = false;
-        } else this.followOnReturn = true;
-      };
-      requestAnimationFrame(follow);
+      requestAnimationFrame(() => { stage.scrollTop = stage.scrollHeight; });
     }
   },
 
@@ -1504,24 +1382,48 @@ const AuroraAiHub = {
     this.messages.push({ role: "assistant", content: "Düşünüyor...", actions: [], _pending: true });
     this.renderMessages();
 
+    let unlistenChunk = null;
+    let streamedText = "";
+    let streamRaf = 0;
+    const tauriListen = window.__TAURI__?.event?.listen;
+    if (typeof tauriListen === "function") {
+      try {
+        unlistenChunk = await tauriListen("aurora:ai-chunk", (ev) => {
+          const p = ev?.payload;
+          if (!p || (p.sessionId && p.sessionId !== targetSessionId) || !p.delta) return;
+          if (this.activeSessionId !== targetSessionId) return;
+          streamedText += p.delta;
+          if (!streamRaf) {
+            streamRaf = requestAnimationFrame(() => {
+              streamRaf = 0;
+              const pending = this.messages.find((m) => m._pending);
+              if (pending) {
+                pending.content = streamedText;
+                const box = $("aiHubMessages");
+                const lastBubble = box?.lastElementChild?.querySelector(".ai-hub-bubble");
+                if (lastBubble) lastBubble.textContent = streamedText;
+                const stage = $("aiHubStage");
+                if (stage) stage.scrollTop = stage.scrollHeight;
+              }
+            });
+          }
+        });
+      } catch (_) {}
+    }
+
     try {
-      const intent = imgs.length ? {} : WeekPlan.command(text);
-      const send = () => AuroraApi.ai.chat({
+      const d = await AuroraApi.ai.chat({
         message: text,
-        ...intent,
         sessionId: targetSessionId,
         history: histSnapshot,
         imageDataUrls: imgs,
       });
-      const d = intent.calendarPlan || intent.undoLast ? await DataStore.calendarChat(send) : await send();
       if (this.activeSessionId === targetSessionId) {
         this.messages = this.messages.filter((m) => !m._pending);
         this.messages.push({
           role: "assistant",
           _failed: !d?.reply,
-          content: d?.reply || (intent.calendarPlan || intent.undoLast
-            ? "Takvim değişikliğini doğrulayamadım. Tekrar denemeden önce takvimini kontrol et."
-            : "Yanıt alamadım. Tekrar dener misin?"),
+          content: (d && d.reply) || "Yanıt alınamadı, tekrar dener misin?",
           actions: Array.isArray(d?.actions) ? d.actions : [],
         });
         if (d?.session?.title && $("aiHubChatTitle")) {
@@ -1537,9 +1439,11 @@ const AuroraAiHub = {
         this.renderMessages();
       }
     } finally {
+      if (streamRaf) cancelAnimationFrame(streamRaf);
+      if (typeof unlistenChunk === "function") { try { unlistenChunk(); } catch (_) {} }
       this.sending = false;
       if (sendBtn) sendBtn.disabled = false;
-      if (epoch === this.sessionEpoch && Router.currentView === "aurora-ai" && !this.settingsOpen && document.activeElement === document.body) inp?.focus({preventScroll:true});
+      if (epoch === this.sessionEpoch && !this.settingsOpen && document.activeElement === document.body) inp?.focus({preventScroll:true});
     }
   },
 };

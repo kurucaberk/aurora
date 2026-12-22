@@ -2509,7 +2509,7 @@ mod nvidia_tests {
     #[test]
     fn model_router_skips_cooled_down_models_to_default() {
         let client = AiClient::new();
-        client.mark_model_failed("meta/llama-3.1-8b-instruct");
+        client.mark_model_failed(FAST_MODELS[0]);
         let fast = client.active_candidates(ModelRole::Fast);
         assert_eq!(fast, vec![DEFAULT_MODEL]);
     }

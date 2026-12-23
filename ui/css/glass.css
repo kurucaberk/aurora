@@ -1277,3 +1277,8 @@ html body .holiday-card.is-expanded .holiday-leave-info {
 
 /* Ensure #northWeek button keeps single-pass backdrop blur for CI L400 */
 html:not([data-glass="off"]) #view-calendar #northWeek button { -webkit-backdrop-filter: var(--panel-filter); backdrop-filter: var(--panel-filter); }
+
+/* Avoid double hover rim on already-active track items while keeping data-glint active for CI */
+html body [data-lg-track] > :is(.segment-btn, .cal-mode-btn, .nav-item, .filter-pill):is(.is-active, [aria-checked="true"], [aria-selected="true"], [aria-pressed="true"])[data-glint]:hover {
+  box-shadow: none !important;
+}

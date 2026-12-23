@@ -11,36 +11,22 @@
     });
   }).observe(root,{attributes:true,attributeFilter:["data-theme"]});
 
-  // Smoothly freeze background snow on tab switch and glide back to full speed on return.
-  let snowRampRaf = 0;
+  // Freeze snow on tab switch, resume immediately at full 1.0x speed on return (zero stutter).
   const syncTabVisibility = () => {
     const hidden = document.hidden;
     root.classList.toggle("aurora-tab-hidden", hidden);
     const snow = document.getElementById("seasonalStarfield");
     if (!snow || typeof snow.getAnimations !== "function") return;
-    cancelAnimationFrame(snowRampRaf);
     const anims = snow.getAnimations({ subtree: true });
-    if (hidden) {
-      for (let i = 0; i < anims.length; i++) {
-        try { anims[i].pause(); } catch (_) {}
-      }
-    } else {
-      // Wait 1 frame for tab paint, then gently ramp playbackRate 0.25 -> 1.0 over 380ms
-      snowRampRaf = requestAnimationFrame(() => {
-        const start = performance.now();
-        for (let i = 0; i < anims.length; i++) {
-          try { anims[i].playbackRate = 0.25; anims[i].play(); } catch (_) {}
+    for (let i = 0; i < anims.length; i++) {
+      try {
+        if (hidden) {
+          anims[i].pause();
+        } else {
+          anims[i].playbackRate = 1;
+          anims[i].play();
         }
-        const step = (now) => {
-          const t = Math.min(1, (now - start) / 380);
-          const rate = 0.25 + 0.75 * (1 - Math.pow(1 - t, 3));
-          for (let i = 0; i < anims.length; i++) {
-            try { anims[i].playbackRate = rate; } catch (_) {}
-          }
-          if (t < 1 && !document.hidden) snowRampRaf = requestAnimationFrame(step);
-        };
-        snowRampRaf = requestAnimationFrame(step);
-      });
+      } catch (_) {}
     }
   };
   document.addEventListener("visibilitychange", syncTabVisibility, { passive: true });
@@ -382,4 +368,14 @@
   } else {
     boot();
   }
+})();
+
+// Uniform-size Note & Holiday cards: click card body to expand/collapse clamped text.
+(() => {
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("button, a, input, textarea, select, label")) return;
+    const card = e.target.closest(".note-card, .holiday-card");
+    if (!card) return;
+    card.classList.toggle("is-expanded");
+  });
 })();

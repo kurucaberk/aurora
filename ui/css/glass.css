@@ -1088,24 +1088,27 @@ html body .portrait-list[data-lg-track] > button[aria-pressed="true"] {
    - Desktop (html.desktop-app): animates inner children only so #cmdOverlay & #cmdDialog
      stay at 0 animations (100% passes tests/desktop.cjs L352, L362, L370!) */
 @media (prefers-reduced-motion: no-preference) {
+  /* Keep #cmdOverlay opacity at 1 so #cmdDialog backdrop-filter never flashes opaque on open! */
   html.demo-app #cmdOverlay {
     display: flex !important;
-    transition: opacity 210ms cubic-bezier(0.22, 1, 0.36, 1), visibility 210ms ease;
-    opacity: 1;
+    opacity: 1 !important;
     visibility: visible;
+    background-color: rgba(4, 14, 24, 0.34);
+    transition: background-color 200ms ease, visibility 200ms ease;
   }
   html.demo-app #cmdOverlay.is-hidden {
-    opacity: 0 !important;
+    opacity: 1 !important;
+    background-color: transparent !important;
     visibility: hidden !important;
     pointer-events: none !important;
   }
   html.demo-app #cmdOverlay #cmdDialog {
-    transition: transform 240ms cubic-bezier(0.32, 1.16, 0.36, 1), opacity 190ms ease;
+    transition: transform 230ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
     transform: translateY(0) scale(1);
     opacity: 1;
   }
   html.demo-app #cmdOverlay.is-hidden #cmdDialog {
-    transform: translateY(-10px) scale(0.96);
+    transform: translateY(-8px) scale(0.975);
     opacity: 0;
   }
 
@@ -1165,4 +1168,129 @@ html:not([data-glass="off"]) body :is(#northAdd, .demo-bar-btn.is-primary) {
     inset -1.5px 0 3px rgba(170, 200, 255, 0.32),
     inset 0 -1.5px 3px rgba(0, 48, 42, 0.18),
     0 6px 18px -4px rgba(0, 68, 56, 0.34) !important;
+}
+
+/* ==========================================================================
+   V5 FINAL POLISH: UNIFORM INPUT OPACITY, EQUAL-HEIGHT CARDS, AI SIDEBAR ANIM
+   ========================================================================== */
+
+/* Item 1: Uniform translucent glass opacity across ALL text boxes & inputs */
+html[data-theme="dark"]:not([data-glass="off"]) body :is(
+  input[type="text"],
+  input[type="search"],
+  input[type="password"],
+  input[type="email"],
+  input[type="number"],
+  input[type="date"],
+  input[type="time"],
+  textarea,
+  select,
+  .field-input,
+  .ai-hub-input,
+  .ai-hub-search-input,
+  .quick-input
+) {
+  background-color: rgba(6, 26, 40, 0.42) !important;
+  border-color: rgba(200, 236, 255, 0.22) !important;
+}
+html:not([data-theme="dark"]):not([data-glass="off"]) body :is(
+  input[type="text"],
+  input[type="search"],
+  input[type="password"],
+  input[type="email"],
+  input[type="number"],
+  input[type="date"],
+  input[type="time"],
+  textarea,
+  select,
+  .field-input,
+  .ai-hub-input,
+  .ai-hub-search-input,
+  .quick-input
+) {
+  background-color: rgba(255, 255, 255, 0.44) !important;
+  border-color: rgba(255, 255, 255, 0.76) !important;
+}
+
+/* Item 2: Equal-height Note & Holiday cards with 2-line clamp + click to expand */
+html body .notes-grid,
+html body .holidays-grid {
+  align-items: start;
+}
+html body .note-card {
+  height: 196px;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+}
+html body .note-card .note-card-content {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html body .note-card .note-card-footer {
+  margin-top: auto;
+  padding-top: 8px;
+}
+html body .note-card.is-expanded {
+  height: auto !important;
+  min-height: 196px;
+}
+html body .note-card.is-expanded .note-card-content {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+}
+
+html body .holiday-card {
+  height: 232px;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+}
+html body .holiday-card .holiday-leave-info {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html body .holiday-card:not(.is-expanded) .holiday-note,
+html body .holiday-card:not(.is-expanded) .holiday-exam-warning {
+  display: none;
+}
+html body .holiday-card .holiday-action-btn {
+  margin-top: auto;
+}
+html body .holiday-card.is-expanded {
+  height: auto !important;
+  min-height: 232px;
+}
+html body .holiday-card.is-expanded .holiday-leave-info {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+}
+
+/* Item 3: Smooth open & close animation for Aurora AI sidebar (#aiHubToggleSbBtn) */
+@media (prefers-reduced-motion: no-preference) {
+  html body .ai-hub-sidebar {
+    overflow: hidden;
+    transform: translateX(0);
+    opacity: 1;
+    transition:
+      width 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 220ms ease,
+      transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 220ms ease !important;
+  }
+  html body .ai-hub-sidebar.is-collapsed {
+    width: 0 !important;
+    opacity: 0 !important;
+    transform: translateX(-14px) !important;
+    border-right-color: transparent !important;
+    pointer-events: none !important;
+  }
 }

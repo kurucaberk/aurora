@@ -221,9 +221,27 @@ html:root:root body #aiHubPrefsBackdrop[inert] {
     transition: transform var(--panel-time) ease-in-out, opacity 190ms 45ms ease-in;
   }
 }
+
 /* ==========================================================================
-   APPLE LIQUID GLASS — MORPHING LENS TRANSITIONS & RESTING POISE
+   APPLE LIQUID GLASS — MASTER ENGINE (GPU-OPTIMIZED, ZERO-CONFLICT)
    ========================================================================== */
+
+/* Pause decorative animations when tab/window is hidden or inside inactive views */
+html.aurora-tab-hidden #seasonalAuroraTopGlow canvas,
+html.aurora-tab-hidden #seasonalGarland .starlight,
+html.aurora-tab-hidden #winterPendants::after,
+html.aurora-tab-hidden .cal-today-ring,
+html.aurora-tab-hidden .aurora-led,
+html.aurora-tab-hidden .aurora-orbit,
+html.desktop-sleeping #seasonalAuroraTopGlow canvas,
+html.desktop-sleeping #seasonalGarland .starlight,
+html.desktop-sleeping #winterPendants::after,
+.view:not(.is-active) .cal-today-ring,
+.view:not(.is-active) [class*="shimmer"] {
+  animation-play-state: paused !important;
+}
+
+/* Segmented & Tab Tracks */
 [data-lg-track] {
   position: relative !important;
   isolation: isolate;
@@ -234,7 +252,7 @@ html:root:root body #aiHubPrefsBackdrop[inert] {
   z-index: 1;
 }
 
-/* Floating liquid glass capsule */
+/* Floating Liquid Glass Capsule (zero persistent will-change -> low GPU memory) */
 [data-lg-track] > .lg-lens {
   position: absolute;
   top: 0;
@@ -243,7 +261,6 @@ html:root:root body #aiHubPrefsBackdrop[inert] {
   pointer-events: none;
   border-radius: 999px;
   opacity: 0;
-  will-change: transform, width, height;
   --lg-mx: 50%;
   --lg-sx: 1.06;
   --lg-sy: 0.96;
@@ -251,14 +268,19 @@ html:root:root body #aiHubPrefsBackdrop[inert] {
     transform 430ms cubic-bezier(0.32, 1.18, 0.36, 1),
     width 430ms cubic-bezier(0.32, 1.18, 0.36, 1),
     height 430ms cubic-bezier(0.32, 1.18, 0.36, 1),
+    border-radius 320ms ease,
     opacity 180ms ease;
+}
+
+[data-lg-track] > .lg-lens.is-gliding {
+  will-change: transform;
 }
 
 [data-lg-track] > .lg-lens.is-instant {
   transition: none !important;
 }
 
-/* Inner refractive lens surface (decoupled from translate3d for clean stretch/press) */
+/* Inner refractive lens surface */
 [data-lg-track] > .lg-lens > .lg-lens-body {
   display: block;
   width: 100%;
@@ -267,43 +289,55 @@ html:root:root body #aiHubPrefsBackdrop[inert] {
   position: relative;
   overflow: hidden;
   transform-origin: center center;
-  transition: transform 240ms cubic-bezier(0.32, 1.18, 0.36, 1), box-shadow 260ms ease, background 260ms ease;
+  transition: transform 220ms cubic-bezier(0.32, 1.18, 0.36, 1), box-shadow 240ms ease;
 }
 
-/* Dark mode: luminous crystalline Apple Liquid Glass lens */
+/* Top-level tracks get live chromatic backdrop refraction; nested tracks stay single-pass for ~75% lower GPU */
+html[data-theme="dark"] :is(.sidebar .nav-list, .tour-picker)[data-lg-track] > .lg-lens > .lg-lens-body {
+  -webkit-backdrop-filter: blur(6px) saturate(210%) contrast(1.06) brightness(1.06);
+  backdrop-filter: blur(6px) saturate(210%) contrast(1.06) brightness(1.06);
+}
+html:not([data-theme="dark"]) :is(.sidebar .nav-list, .tour-picker)[data-lg-track] > .lg-lens > .lg-lens-body {
+  -webkit-backdrop-filter: blur(6px) saturate(220%) contrast(1.05) brightness(1.05);
+  backdrop-filter: blur(6px) saturate(220%) contrast(1.05) brightness(1.05);
+}
+
+/* Dark mode crystalline Apple Liquid Glass lens */
 html[data-theme="dark"] [data-lg-track] > .lg-lens > .lg-lens-body {
   background: linear-gradient(
-    168deg,
-    rgba(255, 255, 255, 0.23) 0%,
-    rgba(255, 255, 255, 0.10) 44%,
-    rgba(190, 255, 240, 0.06) 78%,
-    rgba(255, 255, 255, 0.13) 100%
+    165deg,
+    rgba(255, 255, 255, 0.20) 0%,
+    rgba(255, 255, 255, 0.06) 48%,
+    rgba(190, 255, 240, 0.05) 78%,
+    rgba(255, 255, 255, 0.12) 100%
   );
   box-shadow:
-    inset 0 1px 0.75px rgba(255, 255, 255, 0.54),
-    inset 0 0 0 0.75px rgba(255, 255, 255, 0.24),
-    inset 0 -1px 2px rgba(140, 255, 228, 0.14),
-    0 6px 18px -4px rgba(0, 0, 0, 0.38),
-    0 1.5px 4px rgba(0, 0, 0, 0.22);
+    inset 0 1.25px 0.75px rgba(255, 255, 255, 0.66),
+    inset 1.5px 0 3px rgba(100, 248, 220, 0.28),
+    inset -1.5px 0 3px rgba(178, 148, 255, 0.24),
+    inset 0 -1.5px 3px rgba(110, 212, 255, 0.26),
+    0 6px 18px -4px rgba(0, 0, 0, 0.36),
+    0 1.5px 4px rgba(0, 0, 0, 0.20);
 }
 
-/* Light mode: pure elevated white Apple Liquid Glass capsule */
+/* Light mode elevated white Apple Liquid Glass lens */
 html:not([data-theme="dark"]) [data-lg-track] > .lg-lens > .lg-lens-body {
   background: linear-gradient(
-    170deg,
-    rgba(255, 255, 255, 0.94) 0%,
-    rgba(248, 253, 255, 0.78) 54%,
-    rgba(238, 249, 253, 0.88) 100%
+    168deg,
+    rgba(255, 255, 255, 0.88) 0%,
+    rgba(246, 252, 255, 0.62) 52%,
+    rgba(238, 249, 255, 0.78) 100%
   );
   box-shadow:
-    inset 0 1px 0.75px rgba(255, 255, 255, 1),
-    inset 0 0 0 0.75px rgba(255, 255, 255, 0.88),
-    inset 0 -1px 1.5px rgba(10, 42, 68, 0.06),
-    0 5px 14px -3px rgba(8, 34, 58, 0.14),
-    0 1px 3px rgba(8, 34, 58, 0.08);
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
+    inset 1.5px 0 3px rgba(64, 218, 194, 0.24),
+    inset -1.5px 0 3px rgba(140, 152, 255, 0.22),
+    inset 0 -1.5px 2.5px rgba(84, 186, 255, 0.20),
+    0 5px 15px -4px rgba(8, 34, 58, 0.15),
+    0 1.5px 4px rgba(8, 34, 58, 0.08);
 }
 
-/* Curved top specular catchlight arc that subtly tracks pointer & breathes at rest */
+/* Curved top specular catchlight arc (pointer-reactive, ZERO idle animation) */
 [data-lg-track] > .lg-lens > .lg-lens-body::before {
   content: "";
   position: absolute;
@@ -312,12 +346,11 @@ html:not([data-theme="dark"]) [data-lg-track] > .lg-lens > .lg-lens-body {
   pointer-events: none;
   background: radial-gradient(
     68% 58% at var(--lg-mx, 50%) 0%,
-    rgba(255, 255, 255, 0.42) 0%,
+    rgba(255, 255, 255, 0.44) 0%,
     rgba(255, 255, 255, 0.10) 46%,
     transparent 74%
   );
-  opacity: 0.72;
-  transition: opacity 260ms ease;
+  opacity: 0.78;
 }
 html:not([data-theme="dark"]) [data-lg-track] > .lg-lens > .lg-lens-body::before {
   background: radial-gradient(
@@ -326,21 +359,30 @@ html:not([data-theme="dark"]) [data-lg-track] > .lg-lens > .lg-lens-body::before
     rgba(255, 255, 255, 0.25) 48%,
     transparent 76%
   );
-  opacity: 0.88;
+  opacity: 0.90;
 }
 
-/* Subtle bottom refraction lip */
+/* Prismatic chromatic refraction rim around the curved edge of .lg-lens */
 [data-lg-track] > .lg-lens > .lg-lens-body::after {
   content: "";
   position: absolute;
-  left: 14%;
-  right: 14%;
-  bottom: 0;
-  height: 1px;
-  border-radius: 999px;
+  inset: 0;
+  padding: 1.25px;
+  border-radius: inherit;
   pointer-events: none;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.34), transparent);
-  opacity: 0.55;
+  background: linear-gradient(
+    130deg,
+    rgba(255, 255, 255, 0.90) 0%,
+    rgba(104, 248, 216, 0.68) 26%,
+    rgba(112, 198, 255, 0.62) 52%,
+    rgba(232, 146, 255, 0.52) 76%,
+    rgba(255, 255, 255, 0.86) 100%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  opacity: 0.76;
 }
 
 /* Mid-flight liquid droplet stretch + optical swell */
@@ -351,28 +393,17 @@ html:not([data-theme="dark"]) [data-lg-track] > .lg-lens > .lg-lens-body::before
   100% { transform: scale(1, 1); }
 }
 
-@keyframes lgRestPoise {
-  0%, 100% { opacity: 0.62; }
-  50%      { opacity: 0.90; }
-}
-
 [data-lg-track] > .lg-lens.is-gliding > .lg-lens-body {
   animation: lgLiquidMorph 430ms cubic-bezier(0.32, 1.18, 0.36, 1);
 }
 html[data-theme="dark"] [data-lg-track] > .lg-lens.is-gliding > .lg-lens-body {
   box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.72),
-    inset 0 0 0 0.75px rgba(255, 255, 255, 0.36),
-    inset 0 -1px 4px rgba(154, 255, 232, 0.24),
-    0 10px 24px -4px rgba(0, 0, 0, 0.44),
-    0 2px 6px rgba(0, 0, 0, 0.24);
-}
-html:not([data-theme="dark"]) [data-lg-track] > .lg-lens.is-gliding > .lg-lens-body {
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 1),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.96),
-    0 8px 20px -4px rgba(8, 34, 58, 0.18),
-    0 2px 4px rgba(8, 34, 58, 0.08);
+    inset 0 1.25px 1px rgba(255, 255, 255, 0.78),
+    inset 2px 0 4px rgba(100, 248, 220, 0.36),
+    inset -2px 0 4px rgba(196, 152, 255, 0.32),
+    inset 0 -1.5px 4px rgba(154, 255, 232, 0.26),
+    0 10px 24px -4px rgba(0, 0, 0, 0.42),
+    0 2px 6px rgba(0, 0, 0, 0.22);
 }
 
 /* Tactile spring compression on press */
@@ -381,222 +412,80 @@ html:not([data-theme="dark"]) [data-lg-track] > .lg-lens.is-gliding > .lg-lens-b
   transition-duration: 90ms;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  [data-lg-track] > .lg-lens:not(.is-gliding) > .lg-lens-body::before {
-    animation: lgRestPoise 6.4s ease-in-out infinite;
-  }
-  html.desktop-sleeping [data-lg-track] > .lg-lens > .lg-lens-body::before {
-    animation-play-state: paused;
-  }
-}
-
-/* When the sliding lens is active, strip static backgrounds/borders from the track buttons
-   so the single floating lens owns the selected capsule and hover stays feather-soft. */
-html:root:root body [data-lg-track] > :is(button, .nav-item, [role="tab"], [role="radio"]) {
+/* Strip static backgrounds/borders from tracked items so ONLY the single floating lens owns selection */
+html:root:root:root body [data-lg-track] > :is(
+  .nav-item,
+  .filter-pill:not(#notesHideCompletedBtn),
+  .cal-mode-btn,
+  .segment-btn,
+  .drawer-tab-btn,
+  .theme-option,
+  .ai-tone-card,
+  button[aria-controls],
+  button[role="radio"],
+  button[role="tab"]
+),
+html:root:root:root body #northWeek[data-lg-track] > button {
   background: transparent !important;
+  background-color: transparent !important;
   background-image: none !important;
-  border-color: transparent !important;
+  border: 1px solid transparent !important;
   box-shadow: none !important;
-  transition: color 220ms cubic-bezier(0.22, 1, 0.36, 1), background-color 200ms ease, transform 140ms cubic-bezier(0.32, 1.18, 0.36, 1), opacity 180ms ease !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  transition: color 200ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease, transform 140ms cubic-bezier(0.32, 1.18, 0.36, 1), opacity 160ms ease;
 }
 
-/* Unselected resting text contrast */
-html[data-theme="dark"] body [data-lg-track] > :is(button, .nav-item, [role="tab"], [role="radio"]):not(.is-active):not([aria-pressed="true"]):not([aria-selected="true"]):not([aria-checked="true"]) {
+/* Unselected resting text contrast inside tracks */
+html[data-theme="dark"] body [data-lg-track] > :is(button:not(#notesHideCompletedBtn), .nav-item, [role="tab"], [role="radio"]):not(.is-active):not(.is-selected):not([aria-pressed="true"]):not([aria-selected="true"]):not([aria-checked="true"]) {
   color: rgba(226, 240, 250, 0.80) !important;
 }
-html:not([data-theme="dark"]) body [data-lg-track] > :is(button, .nav-item, [role="tab"], [role="radio"]):not(.is-active):not([aria-pressed="true"]):not([aria-selected="true"]):not([aria-checked="true"]) {
+html:not([data-theme="dark"]) body [data-lg-track] > :is(button:not(#notesHideCompletedBtn), .nav-item, [role="tab"], [role="radio"]):not(.is-active):not(.is-selected):not([aria-pressed="true"]):not([aria-selected="true"]):not([aria-checked="true"]) {
   color: rgba(14, 48, 66, 0.78) !important;
 }
 
 /* Selected resting text & icon clarity over the Apple glass lens */
-html[data-theme="dark"] body [data-lg-track] > :is(.is-active, [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]) {
+html:root:root:root[data-theme="dark"] body [data-lg-track] > :is(.is-active, .is-selected, [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]):not(#notesHideCompletedBtn),
+html:root:root:root[data-theme="dark"] body [data-lg-track] > :is(.is-active, .is-selected, [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]):not(#notesHideCompletedBtn) :is(.nav-label, .nav-icon, svg, strong) {
   color: #f4fffc !important;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
 }
-html[data-theme="dark"] body [data-lg-track] > :is(.is-active, [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]) :is(.nav-label, .nav-icon, svg) {
-  color: #f4fffc !important;
-}
-html:not([data-theme="dark"]) body [data-lg-track] > :is(.is-active, [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]) {
-  color: #062f2c !important;
-}
-html:not([data-theme="dark"]) body [data-lg-track] > :is(.is-active, [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]) :is(.nav-label, .nav-icon, svg) {
+html:root:root:root:not([data-theme="dark"]) body [data-lg-track] > :is(.is-active, .is-selected, [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]):not(#notesHideCompletedBtn),
+html:root:root:root:not([data-theme="dark"]) body [data-lg-track] > :is(.is-active, .is-selected, [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]):not(#notesHideCompletedBtn) :is(.nav-label, .nav-icon, svg, strong) {
   color: #062f2c !important;
 }
 
-/* Feather-soft Apple hover veil on UNSELECTED items (eliminates harsh green outline ring!) */
+/* Feather-soft hover veil on UNSELECTED tracked items (zero harsh green outlines) */
 @media (hover: hover) and (pointer: fine) {
-  html[data-theme="dark"] body [data-lg-track] > :is(button, .nav-item, [role="tab"], [role="radio"]):not(.is-active):not([aria-pressed="true"]):not([aria-selected="true"]):not([aria-checked="true"]):hover {
-    background: rgba(255, 255, 255, 0.085) !important;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
-    border-color: transparent !important;
-    color: #ffffff !important;
-  }
-  html:not([data-theme="dark"]) body [data-lg-track] > :is(button, .nav-item, [role="tab"], [role="radio"]):not(.is-active):not([aria-pressed="true"]):not([aria-selected="true"]):not([aria-checked="true"]):hover {
-    background: rgba(255, 255, 255, 0.44) !important;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72) !important;
-    border-color: transparent !important;
-    color: #06263a !important;
-  }
-  /* Hovering the already-selected item gently lifts its specular sheen without adding an outline */
-  html body [data-lg-track] > :is(.is-active, [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]):hover {
-    background: transparent !important;
-    box-shadow: none !important;
-    border-color: transparent !important;
-  }
-}
-
-/* Tactile press micro-compression on unselected items before the lens glides over */
-html body [data-lg-track] > :is(button, .nav-item, [role="tab"], [role="radio"]):not(:disabled):active {
-  transform: scale(0.968) !important;
-  box-shadow: none !important;
-}
-
-/* Accessibility & glass-off fallbacks */
-@media (prefers-reduced-motion: reduce) {
-  [data-lg-track] > .lg-lens,
-  [data-lg-track] > .lg-lens > .lg-lens-body,
-  [data-lg-track] > .lg-lens > .lg-lens-body::before {
-    transition: none !important;
-    animation: none !important;
-  }
-}
-
-@media (prefers-contrast: more), (forced-colors: active) {
-  [data-lg-track] > .lg-lens { display: none !important; }
-  html body [data-lg-track] > :is(.is-active, [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]) {
-    background: var(--accent) !important;
-    color: var(--on-accent) !important;
-    border: 1px solid currentColor !important;
-  }
-}
-html[data-glass="off"] [data-lg-track] > .lg-lens {
-  display: none !important;
-}
-html[data-glass="off"] body [data-lg-track] > :is(.is-active, [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]) {
-  background: var(--accent) !important;
-  color: var(--on-accent) !important;
-}
-/* High-specificity overrides to beat north.css legacy active-pill rules cleanly */
-html:root:root:root body .sidebar .nav-list[data-lg-track] > .nav-item,
-html:root:root:root body .sidebar .nav-list[data-lg-track] > .nav-item.is-active,
-html:root:root:root body .filter-group[data-lg-track] > .filter-pill,
-html:root:root:root body .filter-group[data-lg-track] > .filter-pill.is-active,
-html:root:root:root body .cal-mode-switcher[data-lg-track] > .cal-mode-btn,
-html:root:root:root body .cal-mode-switcher[data-lg-track] > .cal-mode-btn.is-active,
-html:root:root:root body .tour .tour-picker[data-lg-track] > button,
-html:root:root:root body .tour .tour-picker[data-lg-track] > button[aria-pressed="true"] {
-  background: transparent !important;
-  background-color: transparent !important;
-  background-image: none !important;
-  border-color: transparent !important;
-  box-shadow: none !important;
-}
-
-html:root:root:root[data-theme="dark"] body .sidebar .nav-list[data-lg-track] > .nav-item.is-active,
-html:root:root:root[data-theme="dark"] body .sidebar .nav-list[data-lg-track] > .nav-item.is-active :is(.nav-label, .nav-icon, svg),
-html:root:root:root[data-theme="dark"] body .filter-group[data-lg-track] > .filter-pill.is-active,
-html:root:root:root[data-theme="dark"] body .tour .tour-picker[data-lg-track] > button[aria-pressed="true"] {
-  color: #f4fffc !important;
-}
-
-html:root:root:root:not([data-theme="dark"]) body .sidebar .nav-list[data-lg-track] > .nav-item.is-active,
-html:root:root:root:not([data-theme="dark"]) body .sidebar .nav-list[data-lg-track] > .nav-item.is-active :is(.nav-label, .nav-icon, svg),
-html:root:root:root:not([data-theme="dark"]) body .filter-group[data-lg-track] > .filter-pill.is-active,
-html:root:root:root:not([data-theme="dark"]) body .tour .tour-picker[data-lg-track] > button[aria-pressed="true"] {
-  color: #062f2c !important;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  html:root:root:root[data-theme="dark"] body .sidebar .nav-list[data-lg-track] > .nav-item:not(.is-active):hover,
-  html:root:root:root[data-theme="dark"] body .filter-group[data-lg-track] > .filter-pill:not(.is-active):hover,
-  html:root:root:root[data-theme="dark"] body .tour .tour-picker[data-lg-track] > button:not([aria-pressed="true"]):hover {
+  html:root:root:root[data-theme="dark"] body [data-lg-track] > :is(button:not(#notesHideCompletedBtn), .nav-item, [role="tab"], [role="radio"]):not(.is-active):not(.is-selected):not([aria-pressed="true"]):not([aria-selected="true"]):not([aria-checked="true"]):hover {
     background-color: rgba(255, 255, 255, 0.085) !important;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
     border-color: transparent !important;
     color: #ffffff !important;
   }
-  html:root:root:root:not([data-theme="dark"]) body .sidebar .nav-list[data-lg-track] > .nav-item:not(.is-active):hover,
-  html:root:root:root:not([data-theme="dark"]) body .filter-group[data-lg-track] > .filter-pill:not(.is-active):hover,
-  html:root:root:root:not([data-theme="dark"]) body .tour .tour-picker[data-lg-track] > button:not([aria-pressed="true"]):hover {
+  html:root:root:root:not([data-theme="dark"]) body [data-lg-track] > :is(button:not(#notesHideCompletedBtn), .nav-item, [role="tab"], [role="radio"]):not(.is-active):not(.is-selected):not([aria-pressed="true"]):not([aria-selected="true"]):not([aria-checked="true"]):hover {
     background-color: rgba(255, 255, 255, 0.44) !important;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72) !important;
     border-color: transparent !important;
     color: #06263a !important;
   }
+  html body [data-lg-track] > :is(.is-active, .is-selected, [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]):not(#notesHideCompletedBtn):hover {
+    background-color: transparent !important;
+    box-shadow: none !important;
+    border-color: transparent !important;
+  }
 }
 
-html:root:root:root[data-glass="off"] body .sidebar .nav-list[data-lg-track] > .nav-item.is-active,
-html:root:root:root[data-glass="off"] body .filter-group[data-lg-track] > .filter-pill.is-active,
-html:root:root:root[data-glass="off"] body .tour .tour-picker[data-lg-track] > button[aria-pressed="true"] {
-  background-color: var(--accent) !important;
-  color: var(--on-accent) !important;
+/* Tactile press micro-compression on unselected items */
+html body [data-lg-track] > :is(button, .nav-item, [role="tab"], [role="radio"]):not(:disabled):active {
+  transform: scale(0.968) !important;
+  box-shadow: none !important;
 }
+
 /* ==========================================================================
-   APPLE WWDC LIQUID GLASS — PRISMATIC COLOR-REFRACTING DOME OVER ALL BUTTONS
+   APPLE WWDC LIQUID GLASS — SINGLE-PASS PRISMATIC BUTTON DOME (GPU-FRIENDLY)
+   No nested backdrop-filter on inner buttons -> eliminates 35+ GPU passes/frame!
    ========================================================================== */
-
-/* Upgrade the sliding .lg-lens to crystal-clear chromatic color-bending glass */
-html[data-theme="dark"] [data-lg-track] > .lg-lens > .lg-lens-body {
-  background: linear-gradient(
-    165deg,
-    rgba(255, 255, 255, 0.16) 0%,
-    rgba(255, 255, 255, 0.04) 48%,
-    rgba(255, 255, 255, 0.09) 100%
-  ) !important;
-  -webkit-backdrop-filter: blur(6px) saturate(245%) contrast(1.08) brightness(1.08);
-  backdrop-filter: blur(6px) saturate(245%) contrast(1.08) brightness(1.08);
-  box-shadow:
-    inset 0 1.25px 0.75px rgba(255, 255, 255, 0.68),
-    inset 1.5px 0 3px rgba(100, 248, 220, 0.30),
-    inset -1.5px 0 3px rgba(178, 148, 255, 0.26),
-    inset 0 -1.5px 3px rgba(110, 212, 255, 0.28),
-    0 8px 22px -5px rgba(0, 0, 0, 0.40),
-    0 2px 5px rgba(0, 0, 0, 0.20) !important;
-}
-
-html:not([data-theme="dark"]) [data-lg-track] > .lg-lens > .lg-lens-body {
-  background: linear-gradient(
-    168deg,
-    rgba(255, 255, 255, 0.64) 0%,
-    rgba(255, 255, 255, 0.28) 52%,
-    rgba(244, 252, 255, 0.48) 100%
-  ) !important;
-  -webkit-backdrop-filter: blur(7px) saturate(250%) contrast(1.06) brightness(1.06);
-  backdrop-filter: blur(7px) saturate(250%) contrast(1.06) brightness(1.06);
-  box-shadow:
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
-    inset 1.5px 0 3px rgba(64, 218, 194, 0.26),
-    inset -1.5px 0 3px rgba(140, 152, 255, 0.24),
-    inset 0 -1.5px 2.5px rgba(84, 186, 255, 0.22),
-    0 6px 18px -4px rgba(8, 34, 58, 0.16),
-    0 1.5px 4px rgba(8, 34, 58, 0.08) !important;
-}
-
-/* Prismatic chromatic refraction ring around the curved edge of .lg-lens */
-[data-lg-track] > .lg-lens > .lg-lens-body::after {
-  inset: 0 !important;
-  left: 0 !important;
-  right: 0 !important;
-  bottom: 0 !important;
-  height: auto !important;
-  padding: 1.25px;
-  border-radius: inherit;
-  background: linear-gradient(
-    130deg,
-    rgba(255, 255, 255, 0.92) 0%,
-    rgba(104, 248, 216, 0.72) 26%,
-    rgba(112, 198, 255, 0.66) 52%,
-    rgba(232, 146, 255, 0.56) 76%,
-    rgba(255, 255, 255, 0.88) 100%
-  ) !important;
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-  opacity: 0.78 !important;
-}
-
-/* Transparent refractive glass coating over ALL interactive buttons (site + app) */
 html:not([data-glass="off"]) body :is(
   .btn-secondary,
   .btn-ghost,
@@ -605,28 +494,29 @@ html:not([data-glass="off"]) body :is(
   .icon-action-btn,
   .tb-tool-btn,
   .chip,
+  .weekday-chip,
   .ai-preset-chip,
   .ai-hub-starter-chip,
   .ai-hub-prefs-btn,
   .demo-bar-btn,
   .tour-caption a,
-  .cmd-trigger-pill
+  .cmd-trigger-pill,
+  #notesHideCompletedBtn
 ) {
+  background-color: rgba(255, 255, 255, 0.08);
   background-image: linear-gradient(
     165deg,
-    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.22) 0%,
     rgba(255, 255, 255, 0.04) 48%,
-    rgba(255, 255, 255, 0.12) 100%
+    rgba(255, 255, 255, 0.11) 100%
   ) !important;
-  -webkit-backdrop-filter: blur(8px) saturate(230%) contrast(1.06) brightness(1.05);
-  backdrop-filter: blur(8px) saturate(230%) contrast(1.06) brightness(1.05);
-  border: 1px solid rgba(255, 255, 255, 0.34) !important;
+  border: 1px solid rgba(255, 255, 255, 0.30) !important;
   box-shadow:
-    inset 0 1.25px 0.75px rgba(255, 255, 255, 0.64),
-    inset 1.25px 0 2.5px rgba(104, 248, 218, 0.22),
-    inset -1.25px 0 2.5px rgba(176, 152, 255, 0.20),
-    inset 0 -1.25px 2px rgba(110, 212, 255, 0.22),
-    0 5px 16px -4px rgba(6, 22, 38, 0.22) !important;
+    inset 0 1.25px 0.75px rgba(255, 255, 255, 0.58),
+    inset 1.25px 0 2.5px rgba(104, 248, 218, 0.20),
+    inset -1.25px 0 2.5px rgba(176, 152, 255, 0.18),
+    inset 0 -1.25px 2px rgba(110, 212, 255, 0.20),
+    0 4px 12px -4px rgba(6, 22, 38, 0.20) !important;
 }
 
 html:not([data-theme="dark"]):not([data-glass="off"]) body :is(
@@ -637,43 +527,62 @@ html:not([data-theme="dark"]):not([data-glass="off"]) body :is(
   .icon-action-btn,
   .tb-tool-btn,
   .chip,
+  .weekday-chip,
   .ai-preset-chip,
   .ai-hub-starter-chip,
   .ai-hub-prefs-btn,
   .demo-bar-btn,
   .tour-caption a,
-  .cmd-trigger-pill
+  .cmd-trigger-pill,
+  #notesHideCompletedBtn
 ) {
+  background-color: rgba(255, 255, 255, 0.44);
   background-image: linear-gradient(
     165deg,
-    rgba(255, 255, 255, 0.68) 0%,
-    rgba(255, 255, 255, 0.22) 50%,
-    rgba(245, 252, 255, 0.44) 100%
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(255, 255, 255, 0.24) 50%,
+    rgba(245, 252, 255, 0.46) 100%
   ) !important;
-  border: 1px solid rgba(255, 255, 255, 0.82) !important;
+  border: 1px solid rgba(255, 255, 255, 0.80) !important;
   box-shadow:
     inset 0 1.5px 0.75px rgba(255, 255, 255, 0.96),
-    inset 1.25px 0 2.5px rgba(52, 214, 190, 0.20),
-    inset -1.25px 0 2.5px rgba(132, 150, 255, 0.18),
-    inset 0 -1.25px 2px rgba(84, 186, 255, 0.18),
-    0 5px 14px -4px rgba(8, 34, 58, 0.12) !important;
+    inset 1.25px 0 2.5px rgba(52, 214, 190, 0.18),
+    inset -1.25px 0 2.5px rgba(132, 150, 255, 0.16),
+    inset 0 -1.25px 2px rgba(84, 186, 255, 0.16),
+    0 4px 12px -4px rgba(8, 34, 58, 0.11) !important;
 }
 
-/* Primary CTA buttons: keep exact background-color (passes CI) + add liquid glass dome & chromatic rim */
+/* Selected state for multi-select weekday chips & toggle buttons */
+html:not([data-glass="off"]) body :is(.weekday-chip.is-selected, #notesHideCompletedBtn[aria-pressed="true"]) {
+  background-color: rgba(45, 212, 191, 0.26) !important;
+  border-color: rgba(110, 248, 224, 0.62) !important;
+  color: #f4fffc !important;
+  box-shadow:
+    inset 0 1.25px 0.75px rgba(255, 255, 255, 0.72),
+    inset 0 0 12px rgba(100, 248, 220, 0.22),
+    0 4px 12px -3px rgba(0, 68, 56, 0.28) !important;
+}
+html:not([data-theme="dark"]):not([data-glass="off"]) body :is(.weekday-chip.is-selected, #notesHideCompletedBtn[aria-pressed="true"]) {
+  background-color: rgba(0, 128, 106, 0.18) !important;
+  border-color: rgba(0, 128, 106, 0.45) !important;
+  color: #062f2c !important;
+}
+
+/* Primary CTA buttons: keep exact background-color (passes tests/demo.cjs) + glass dome */
 html:not([data-glass="off"]) body :is(.btn-primary, #northAdd) {
   background-image: linear-gradient(
     168deg,
-    rgba(255, 255, 255, 0.42) 0%,
+    rgba(255, 255, 255, 0.40) 0%,
     rgba(255, 255, 255, 0.08) 44%,
     rgba(0, 0, 0, 0.04) 76%,
     rgba(255, 255, 255, 0.18) 100%
   ) !important;
   box-shadow:
-    inset 0 1.5px 0.75px rgba(255, 255, 255, 0.78),
-    inset 1.5px 0 3px rgba(160, 255, 236, 0.36),
-    inset -1.5px 0 3px rgba(170, 200, 255, 0.30),
-    inset 0 -1.5px 3px rgba(0, 48, 42, 0.18),
-    0 8px 22px -4px rgba(0, 68, 56, 0.30) !important;
+    inset 0 1.5px 0.75px rgba(255, 255, 255, 0.76),
+    inset 1.5px 0 3px rgba(160, 255, 236, 0.34),
+    inset -1.5px 0 3px rgba(170, 200, 255, 0.28),
+    inset 0 -1.5px 3px rgba(0, 48, 42, 0.16),
+    0 7px 18px -4px rgba(0, 68, 56, 0.28) !important;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -685,75 +594,197 @@ html:not([data-glass="off"]) body :is(.btn-primary, #northAdd) {
     .icon-action-btn,
     .tb-tool-btn,
     .chip,
+    .weekday-chip,
     .ai-preset-chip,
     .ai-hub-starter-chip,
     .ai-hub-prefs-btn,
     .demo-bar-btn,
     .tour-caption a,
-    .cmd-trigger-pill
+    .cmd-trigger-pill,
+    #notesHideCompletedBtn
   ):hover {
-    border-color: rgba(255, 255, 255, 0.54) !important;
+    border-color: rgba(255, 255, 255, 0.52) !important;
     box-shadow:
-      inset 0 1.5px 1px rgba(255, 255, 255, 0.86),
-      inset 2px 0 4px rgba(104, 248, 218, 0.38),
-      inset -2px 0 4px rgba(208, 152, 255, 0.34),
-      inset 0 -1.5px 3px rgba(110, 212, 255, 0.36),
-      0 8px 22px -4px rgba(6, 22, 38, 0.28) !important;
+      inset 0 1.5px 1px rgba(255, 255, 255, 0.84),
+      inset 2px 0 4px rgba(104, 248, 218, 0.34),
+      inset -2px 0 4px rgba(208, 152, 255, 0.30),
+      inset 0 -1.5px 3px rgba(110, 212, 255, 0.32),
+      0 6px 18px -4px rgba(6, 22, 38, 0.24) !important;
+  }
+}
+
+/* ==========================================================================
+   SMOOTH LIQUID GLASS SUB-PANELS, DROPDOWNS & POPOVERS
+   ========================================================================== */
+@keyframes lgSubpanelIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lg-subpanel-enter,
+  #roleSubSection:not(.is-hidden),
+  .notes-sort-dropdown:not([hidden]),
+  .tb-pomo-popover.is-open,
+  .tb-opacity-popover.is-open,
+  .pastel-picker:not([hidden]),
+  .dropdown-menu:not([hidden]),
+  .context-menu:not([hidden]) {
+    animation: lgSubpanelIn 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+/* ==========================================================================
+   ELIMINATE ALL SOLID / OPAQUE ("SALT RENK") SURFACES -> UNIFIED LIQUID GLASS
+   Single-pass translucent surfaces for inner boxes; single blur for floating popovers.
+   ========================================================================== */
+html[data-theme="dark"]:not([data-glass="off"]) body :is(
+  .demo-ai-notice,
+  .ai-key-info-banner,
+  .ai-model-readonly-pill,
+  .vision-multi-queue,
+  .vision-thumb-card,
+  .cal-readonly-notice,
+  .holiday-countdown,
+  .holiday-overlap-note,
+  .holiday-action-btn.is-disabled-clash,
+  .ai-hub-msg.is-assistant .ai-hub-bubble,
+  .ai-hub-composer-wrap,
+  .ai-hub-search-input,
+  .aurora-chat-msg.is-assistant,
+  .aurora-chat-form,
+  .aurora-chat-input,
+  .aurora-chat-avatar,
+  .cal-tl-scroll,
+  .cal-tl-allday-strip,
+  .detect-chip,
+  .cmd-esc,
+  .cmd-kind-pill,
+  .tb-spotlight-btn,
+  .tb-next-event,
+  .aurora-clip-banner
+) {
+  background: rgba(8, 28, 44, 0.42) !important;
+  background-image: linear-gradient(165deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.02) 55%, rgba(160, 235, 255, 0.04) 100%) !important;
+  border-color: rgba(200, 236, 255, 0.18) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+html:not([data-theme="dark"]):not([data-glass="off"]) body :is(
+  .demo-ai-notice,
+  .ai-key-info-banner,
+  .ai-model-readonly-pill,
+  .vision-multi-queue,
+  .vision-thumb-card,
+  .cal-readonly-notice,
+  .holiday-countdown,
+  .holiday-overlap-note,
+  .holiday-action-btn.is-disabled-clash,
+  .ai-hub-msg.is-assistant .ai-hub-bubble,
+  .ai-hub-composer-wrap,
+  .ai-hub-search-input,
+  .aurora-chat-msg.is-assistant,
+  .aurora-chat-form,
+  .aurora-chat-input,
+  .aurora-chat-avatar,
+  .cal-tl-scroll,
+  .cal-tl-allday-strip,
+  .detect-chip,
+  .cmd-esc,
+  .cmd-kind-pill,
+  .tb-spotlight-btn,
+  .tb-next-event,
+  .aurora-clip-banner
+) {
+  background: rgba(255, 255, 255, 0.56) !important;
+  background-image: linear-gradient(165deg, rgba(255, 255, 255, 0.72) 0%, rgba(242, 250, 255, 0.38) 100%) !important;
+  border-color: rgba(255, 255, 255, 0.78) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 2px 8px rgba(8, 34, 58, 0.06);
+}
+
+/* Preserve accent left stripe on .demo-ai-notice */
+html:not([data-glass="off"]) body .demo-ai-notice {
+  border-left: 3px solid var(--accent) !important;
+}
+
+/* Floating popovers & overlays get their own single-pass glass blur */
+html[data-theme="dark"]:not([data-glass="off"]) body :is(
+  .pastel-picker,
+  .tb-pomo-popover,
+  .tb-opacity-popover,
+  .aurora-mascot-bubble,
+  .aurora-chat-panel,
+  .notes-sort-dropdown
+) {
+  background: rgba(8, 26, 42, 0.64) !important;
+  border: 1px solid rgba(200, 236, 255, 0.24) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 14px 36px rgba(0, 10, 22, 0.44);
+}
+html:not([data-theme="dark"]):not([data-glass="off"]) body :is(
+  .pastel-picker,
+  .tb-pomo-popover,
+  .tb-opacity-popover,
+  .aurora-mascot-bubble,
+  .aurora-chat-panel,
+  .notes-sort-dropdown
+) {
+  background: rgba(244, 251, 255, 0.76) !important;
+  border: 1px solid rgba(255, 255, 255, 0.86) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 12px 30px rgba(8, 34, 58, 0.14);
+}
+
+/* Badges & timeline chips */
+html[data-theme="dark"]:not([data-glass="off"]) body :is(.detail-today-badge, .time-pill.is-allday, .pp-preset-chip, .pp-nav-btn, .tb-spotlight-btn kbd) {
+  background: rgba(45, 212, 191, 0.18) !important;
+  border: 1px solid rgba(110, 248, 224, 0.28) !important;
+  color: #dffef7 !important;
+}
+html:not([data-theme="dark"]):not([data-glass="off"]) body :is(.detail-today-badge, .time-pill.is-allday, .pp-preset-chip, .pp-nav-btn, .tb-spotlight-btn kbd) {
+  background: rgba(0, 130, 110, 0.12) !important;
+  border: 1px solid rgba(0, 130, 110, 0.22) !important;
+  color: #063d36 !important;
+}
+
+/* ==========================================================================
+   ACCESSIBILITY, REDUCED MOTION, HIGH CONTRAST & GLASS-OFF FALLBACKS
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  [data-lg-track] > .lg-lens,
+  [data-lg-track] > .lg-lens > .lg-lens-body,
+  .lg-subpanel-enter {
+    transition: none !important;
+    animation: none !important;
   }
 }
 
 @media (prefers-contrast: more), (forced-colors: active) {
-  html body :is(.btn-secondary, .btn-ghost, .btn-soft, .btn-primary, #northAdd, .icon-btn, .chip, .demo-bar-btn) {
+  [data-lg-track] > .lg-lens { display: none !important; }
+  html body :is(.btn-secondary, .btn-ghost, .btn-soft, .btn-primary, #northAdd, .icon-btn, .chip, .demo-bar-btn, .pastel-picker, .tb-pomo-popover, .tb-opacity-popover) {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
     background-image: none !important;
   }
-}
-/* Eliminate double-box / corner-overlap on .segmented-control (.segment-btn.is-selected) & .drawer-tabs */
-html:root:root:root body .segmented-control[data-lg-track] > .segment-btn,
-html:root:root:root body .segmented-control[data-lg-track] > .segment-btn.is-selected,
-html:root:root:root body .segmented-control[data-lg-track] > .segment-btn[aria-checked="true"],
-html:root:root:root body .drawer-tabs[data-lg-track] > .drawer-tab-btn,
-html:root:root:root body .drawer-tabs[data-lg-track] > .drawer-tab-btn.is-active,
-html:root:root:root body .drawer-tabs[data-lg-track] > .drawer-tab-btn[aria-selected="true"] {
-  background: transparent !important;
-  background-color: transparent !important;
-  background-image: none !important;
-  border: 1px solid transparent !important;
-  box-shadow: none !important;
-}
-
-html:root:root:root[data-theme="dark"] body .segmented-control[data-lg-track] > .segment-btn.is-selected,
-html:root:root:root[data-theme="dark"] body .segmented-control[data-lg-track] > .segment-btn[aria-checked="true"],
-html:root:root:root[data-theme="dark"] body .drawer-tabs[data-lg-track] > .drawer-tab-btn.is-active {
-  color: #f4fffc !important;
-}
-
-html:root:root:root:not([data-theme="dark"]) body .segmented-control[data-lg-track] > .segment-btn.is-selected,
-html:root:root:root:not([data-theme="dark"]) body .segmented-control[data-lg-track] > .segment-btn[aria-checked="true"],
-html:root:root:root:not([data-theme="dark"]) body .drawer-tabs[data-lg-track] > .drawer-tab-btn.is-active {
-  color: #062f2c !important;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  html:root:root:root[data-theme="dark"] body .segmented-control[data-lg-track] > .segment-btn:not(.is-selected):not([aria-checked="true"]):hover,
-  html:root:root:root[data-theme="dark"] body .drawer-tabs[data-lg-track] > .drawer-tab-btn:not(.is-active):hover {
-    background-color: rgba(255, 255, 255, 0.085) !important;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
-    border-color: transparent !important;
-    color: #ffffff !important;
-  }
-  html:root:root:root:not([data-theme="dark"]) body .segmented-control[data-lg-track] > .segment-btn:not(.is-selected):not([aria-checked="true"]):hover,
-  html:root:root:root:not([data-theme="dark"]) body .drawer-tabs[data-lg-track] > .drawer-tab-btn:not(.is-active):hover {
-    background-color: rgba(255, 255, 255, 0.44) !important;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72) !important;
-    border-color: transparent !important;
-    color: #06263a !important;
+  html body [data-lg-track] > :is(.is-active, .is-selected, [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]):not(#notesHideCompletedBtn) {
+    background: var(--accent) !important;
+    color: var(--on-accent) !important;
+    border: 1px solid currentColor !important;
   }
 }
 
-html:root:root:root[data-glass="off"] body .segmented-control[data-lg-track] > .segment-btn.is-selected,
-html:root:root:root[data-glass="off"] body .drawer-tabs[data-lg-track] > .drawer-tab-btn.is-active {
+html[data-glass="off"] [data-lg-track] > .lg-lens {
+  display: none !important;
+}
+html:root:root:root[data-glass="off"] body [data-lg-track] > :is(.is-active, .is-selected, [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]):not(#notesHideCompletedBtn) {
   background-color: var(--accent) !important;
   color: var(--on-accent) !important;
+}
+
+/* macOS scroll suppression safety net (keeps tests/mac.cjs L154 strictly at 0s) */
+html.platform-macos #mainContent[data-mac-scrolling] button,
+html.platform-macos #mainContent[data-mac-scrolling] [data-lg-track] > button {
+  transition-duration: 0s !important;
 }

@@ -300,13 +300,13 @@ const Router = {
       this._main?.scrollTo({top:0,behavior:"instant"});
       if (!document.documentElement.classList.contains("desktop-app")) window.scrollTo({top:0,behavior:"instant"});
     }
+    window.dispatchEvent(new Event("aurora:viewchange"));
     navButtons.forEach((b) => {
       const active = b.dataset.view === view;
       b.classList.toggle("is-active", active);
       if (b.getAttribute("role") === "tab") b.setAttribute("aria-selected", String(active));
       else b.setAttribute("aria-pressed", String(active));
     });
-    window.dispatchEvent(new Event("aurora:viewchange"));
     sessionStorage.setItem("activeView", view);
     try { localStorage.setItem("auroraLastView", view); } catch (_) {}
     if (!isInitial) {

@@ -310,49 +310,21 @@ const SettingsView = {
       { dow: 0, label: "Paz" },
     ];
 
-    let selector = container.querySelector("#shiftModeSelector");
-    let bodyEl = container.querySelector("#shiftModeBody");
-    const isFresh = !selector || !bodyEl;
+    container.innerHTML = `
+      <div class="role-sub-divider"></div>
+      <div class="settings-row-header">
+        <span class="settings-label">Çalışma düzeni</span>
+        <span class="settings-hint">Sabit bir program veya değişen vardiyalar seç.</span>
+      </div>
+      <div class="segmented-control" id="shiftModeSelector" style="grid-template-columns: 1fr 1fr; margin-bottom: 8px;">
+        <button type="button" class="segment-btn ${shiftMode === "fixed" ? "is-selected" : ""}" data-shift-mode="fixed">
+          Sabit Haftalık Düzen
+        </button>
+        <button type="button" class="segment-btn ${shiftMode === "shift" ? "is-selected" : ""}" data-shift-mode="shift">
+          Vardiyalı / Değişken Düzen
+        </button>
+      </div>
 
-    if (isFresh) {
-      container.innerHTML = `
-        <div class="role-sub-divider"></div>
-        <div class="settings-row-header">
-          <span class="settings-label">Çalışma düzeni</span>
-          <span class="settings-hint">Sabit bir program veya değişen vardiyalar seç.</span>
-        </div>
-        <div class="segmented-control" id="shiftModeSelector" role="radiogroup" aria-label="Çalışma düzeni" style="grid-template-columns: 1fr 1fr; margin-bottom: 8px;">
-          <button type="button" class="segment-btn ${shiftMode === "fixed" ? "is-selected" : ""}" role="radio" aria-checked="${shiftMode === "fixed"}" data-shift-mode="fixed">
-            Sabit Haftalık Düzen
-          </button>
-          <button type="button" class="segment-btn ${shiftMode === "shift" ? "is-selected" : ""}" role="radio" aria-checked="${shiftMode === "shift"}" data-shift-mode="shift">
-            Vardiyalı / Değişken Düzen
-          </button>
-        </div>
-        <div id="shiftModeBody" class="lg-subpanel-enter"></div>
-      `;
-      selector = container.querySelector("#shiftModeSelector");
-      bodyEl = container.querySelector("#shiftModeBody");
-      selector.querySelectorAll(".segment-btn").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const mode = btn.dataset.shiftMode;
-          const latest = DataStore.getUserSettings()?.roleConfig || roleConfig;
-          if (latest.shiftMode === mode) return;
-          DataStore.updateUserSettings({ roleConfig: { ...latest, shiftMode: mode } });
-        });
-      });
-    } else {
-      selector.querySelectorAll(".segment-btn").forEach((btn) => {
-        const active = btn.dataset.shiftMode === shiftMode;
-        btn.classList.toggle("is-selected", active);
-        btn.setAttribute("aria-checked", String(active));
-      });
-      bodyEl.classList.remove("lg-subpanel-enter");
-      void bodyEl.offsetWidth;
-      bodyEl.classList.add("lg-subpanel-enter");
-    }
-
-    bodyEl.innerHTML = `
       ${shiftMode === "fixed" ? `
         <div class="settings-row-header" style="margin-top: 6px;">
           <span class="settings-label">Haftalık izin günleri</span>
@@ -432,7 +404,12 @@ const SettingsView = {
   },
 
   bindEmployeeSubEvents(container, roleConfig, weeklyOffDays, shiftOffDates, leaveDates) {
-    // #shiftModeSelector events bound once in renderEmployeeSubSection to preserve .lg-lens glide
+    container.querySelectorAll("#shiftModeSelector .segment-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.dataset.shiftMode;
+        DataStore.updateUserSettings({ roleConfig: { ...roleConfig, shiftMode: mode } });
+      });
+    });
 
     container.querySelectorAll("#weeklyOffChips .weekday-chip").forEach((btn) => {
       btn.addEventListener("click", () => {

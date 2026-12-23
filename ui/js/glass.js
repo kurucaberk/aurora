@@ -11,11 +11,6 @@
     });
   }).observe(root,{attributes:true,attributeFilter:["data-theme"]});
 
-  // Pause decorative background animations when the tab/window is hidden (0% idle GPU).
-  const syncVisibility = () => root.classList.toggle("aurora-tab-hidden", document.hidden);
-  document.addEventListener("visibilitychange", syncVisibility, { passive: true });
-  syncVisibility();
-
   // Only an actual Tab move opts into focus rings. A dialog's initial focus,
   // typing and keyboard shortcuts must not turn them on.
   const pointerMode = () => root.setAttribute("data-pointer-focus", "");
@@ -35,7 +30,7 @@
 
   const fine = matchMedia("(hover: hover) and (pointer: fine)");
   const controls = "button,a[href],[role=button],[role=tab],summary";
-  const skip = "[data-lg-track] button:not(#notesHideCompletedBtn),[data-lg-track] .nav-item,[data-lg-track] [role=tab],[data-lg-track] [role=radio],:disabled,[aria-disabled=true],.cal-tl-hour-hit,.history-scrim,.day-pin,.tour-image,.sidebar-brand,#sidebarBrandBtn,.brand,.cal-day-cell,.ai-hub-session-btn,.cal-tl-block,.tb-win-btn";
+  const skip = "[data-lg-track] button,[data-lg-track] .nav-item,[data-lg-track] [role=tab],[data-lg-track] [role=radio],:disabled,[aria-disabled=true],.cal-tl-hour-hit,.history-scrim,.day-pin,.tour-image,.sidebar-brand,#sidebarBrandBtn,.brand,.cal-day-cell,.ai-hub-session-btn,.cal-tl-block,.tb-win-btn";
   // Other controls inherit their own radius. Do not measure an element on hover.
   const round = ".icon-action-btn, .icon-btn, #cmdPaletteBtn, #aiHubToggleSbBtn, #aiHubClosePrefsBtn, #aiHubAttachBtn, .ai-hub-session-del, .aurora-ambient-refresh";
   const pill = ".nav-item, .nav-links a, .btn, .btn-soft, .btn-primary, .btn-ghost, .chip, .cal-mode-btn, .filter-pill, .demo-bar-btn, .tour-picker button";
@@ -107,18 +102,15 @@
   fine.addEventListener("change",clear);
 })();
 
-// Apple Liquid Glass — morphing spring lens & optimized glide engine for all tracks.
+// Apple Liquid Glass — morphing spring lens & resting optical poise for segmented tracks.
 (() => {
   const TRACKS = [
     { sel: ".tour-picker", item: "button[aria-controls]", active: 'button[aria-pressed="true"]' },
     { sel: ".sidebar .nav-list", item: ".nav-item", active: ".nav-item.is-active" },
     { sel: ".cal-mode-switcher, #calModeSwitcher", item: ".cal-mode-btn, button", active: '.cal-mode-btn.is-active, button[aria-pressed="true"]' },
-    { sel: ".filter-group, .filter-pills", item: ".filter-pill:not(#notesHideCompletedBtn), button:not(#notesHideCompletedBtn)", active: ".filter-pill.is-active" },
+    { sel: ".filter-group", item: ".filter-pill, button", active: '.filter-pill.is-active, button[aria-pressed="true"]' },
     { sel: ".segmented-control", item: "button, [role=radio]", active: '.is-selected, .is-active, [aria-checked="true"], [aria-pressed="true"]' },
     { sel: ".drawer-tabs", item: ".drawer-tab-btn, [role=tab]", active: '.drawer-tab-btn.is-active, [aria-selected="true"]' },
-    { sel: ".theme-picker, #themeSelector", item: ".theme-option, [role=radio]", active: '.theme-option.is-selected, .theme-option[aria-checked="true"]' },
-    { sel: ".ai-tone-grid, #aiToneSelector", item: ".ai-tone-card, [role=radio]", active: '.ai-tone-card.is-selected, .ai-tone-card[aria-checked="true"]' },
-    { sel: "#northWeek", item: "button", active: 'button[aria-pressed="true"]' },
   ];
 
   const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -140,11 +132,8 @@
 
     let lastRect = null;
     let lastActive = null;
-    let cachedActiveBox = null;
     let glideTimer = 0;
-    let glidingUntil = 0;
     let rafId = 0;
-    let moveRaf = 0;
     let pendingInstant = true;
 
     function place(instant) {
@@ -161,7 +150,6 @@
         lens.style.opacity = "0";
         lastRect = null;
         lastActive = null;
-        cachedActiveBox = null;
         return;
       }
 
@@ -171,7 +159,6 @@
         lens.style.opacity = "0";
         return;
       }
-      cachedActiveBox = br;
 
       const x = br.left - tr.left - (track.clientLeft || 0) + track.scrollLeft;
       const y = br.top - tr.top - (track.clientTop || 0) + track.scrollTop;
@@ -179,10 +166,7 @@
       const h = br.height;
 
       const changed = active !== lastActive;
-      const now = performance.now();
-      const stillGliding = now < glidingUntil;
-      const noAnim = (instant && !changed && !stillGliding) || !lastRect || reducedMotion();
-
+      const noAnim = instant || !lastRect || reducedMotion();
       if (noAnim) {
         lens.classList.add("is-instant");
       } else {
@@ -192,18 +176,15 @@
         const dist = Math.hypot(dx, dy);
         if (changed && dist > 3) {
           const horiz = Math.abs(dx) >= Math.abs(dy);
-          const stretch = Math.min(1.13, 1.04 + dist / 1200);
-          const squash = Math.max(0.92, 1 - (stretch - 1) * 0.48);
+          const stretch = Math.min(1.12, 1.04 + dist / 1350);
+          const squash = Math.max(0.93, 1 - (stretch - 1) * 0.48);
           lens.style.setProperty("--lg-sx", horiz ? stretch.toFixed(3) : squash.toFixed(3));
           lens.style.setProperty("--lg-sy", horiz ? squash.toFixed(3) : stretch.toFixed(3));
           lens.classList.remove("is-gliding");
           void lens.offsetWidth;
           lens.classList.add("is-gliding");
-          glidingUntil = now + 460;
           clearTimeout(glideTimer);
-          glideTimer = setTimeout(() => {
-            lens.classList.remove("is-gliding");
-          }, 460);
+          glideTimer = setTimeout(() => lens.classList.remove("is-gliding"), 460);
         }
       }
 
@@ -247,21 +228,16 @@
       lens.style.setProperty("--lg-mx", "50%");
     }, { passive: true });
 
-    // Coalesced pointer-reactive specular highlight (zero per-pixel layout thrash)
+    // Subtle pointer-reactive specular highlight on the resting lens
     track.addEventListener("pointermove", e => {
-      if (e.pointerType === "touch" || reducedMotion() || moveRaf) return;
-      const cx = e.clientX;
-      const target = e.target;
-      moveRaf = requestAnimationFrame(() => {
-        moveRaf = 0;
-        const active = lastActive;
-        if (!active || !active.contains(target)) return;
-        const r = cachedActiveBox || active.getBoundingClientRect();
-        if (r.width > 0) {
-          const pct = Math.max(12, Math.min(88, ((cx - r.left) / r.width) * 100));
-          lens.style.setProperty("--lg-mx", pct.toFixed(1) + "%");
-        }
-      });
+      if (e.pointerType === "touch" || reducedMotion()) return;
+      const active = track.querySelector(cfg.active);
+      if (!active || !active.contains(e.target)) return;
+      const r = active.getBoundingClientRect();
+      if (r.width > 0) {
+        const pct = Math.max(12, Math.min(88, ((e.clientX - r.left) / r.width) * 100));
+        lens.style.setProperty("--lg-mx", pct.toFixed(1) + "%");
+      }
     }, { passive: true });
 
     // Observe ONLY non-lens children so lens class changes NEVER re-trigger!
@@ -280,18 +256,12 @@
       attributeFilter: ["class", "aria-pressed", "aria-selected", "aria-checked"],
     });
 
-    // ResizeObserver: NEVER snap instantly if the active tab changed or a glide is in progress
-    // (fixes Aurora AI <-> Ana sayfa scrollbar width shift killing the glide!).
     if (typeof ResizeObserver !== "undefined") {
-      const ro = new ResizeObserver(() => {
-        const active = track.querySelector(cfg.active);
-        const keepGlide = (active && active !== lastActive) || performance.now() < glidingUntil;
-        schedule(!keepGlide);
-      });
+      const ro = new ResizeObserver(() => schedule(true));
       ro.observe(track);
     }
 
-    const ctrl = { schedule, isGliding: () => performance.now() < glidingUntil };
+    const ctrl = { schedule };
     mounted.set(track, ctrl);
     mountedSet.add(track);
     schedule(true);
@@ -308,39 +278,28 @@
 
   function refreshAll(instant) {
     mountedSet.forEach(track => {
-      if (!track.isConnected) {
-        mountedSet.delete(track);
-        return;
-      }
       const ctrl = mounted.get(track);
-      if (!ctrl) return;
-      if (instant && ctrl.isGliding()) return;
-      ctrl.schedule(instant);
+      if (ctrl) ctrl.schedule(instant);
     });
   }
 
   function boot() {
     scanNewTracks();
-    let scanTimer = 0;
+    let scanRaf = 0;
     const bodyObs = new MutationObserver(records => {
-      let hasNewEl = false;
+      let relevant = false;
       for (let i = 0; i < records.length; i++) {
-        const added = records[i].addedNodes;
-        if (!added || !added.length) continue;
-        for (let j = 0; j < added.length; j++) {
-          const n = added[j];
-          if (n.nodeType === 1 && !n.classList.contains("lg-lens")) {
-            hasNewEl = true;
-            break;
-          }
+        const t = records[i].target;
+        if (t instanceof Element && !t.classList.contains("lg-lens") && !t.closest?.(".lg-lens")) {
+          relevant = true;
+          break;
         }
-        if (hasNewEl) break;
       }
-      if (!hasNewEl || scanTimer) return;
-      scanTimer = setTimeout(() => {
-        scanTimer = 0;
+      if (!relevant || scanRaf) return;
+      scanRaf = requestAnimationFrame(() => {
+        scanRaf = 0;
         scanNewTracks();
-      }, 90);
+      });
     });
     bodyObs.observe(document.body, { childList: true, subtree: true });
 
@@ -348,8 +307,7 @@
     window.addEventListener("aurora:viewchange", () => {
       scanNewTracks();
       refreshAll(false);
-      // Settle only AFTER the 430ms glide completes (never interrupt mid-flight!)
-      setTimeout(() => refreshAll(true), 500);
+      setTimeout(() => refreshAll(true), 220);
     });
     window.addEventListener("aurora:themechange", () => refreshAll(true));
     document.fonts?.ready?.then(() => refreshAll(true));

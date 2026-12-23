@@ -395,8 +395,9 @@ html:root:root:not([data-theme=dark]) body :is(.view-title,.greeting-title,.view
 html:root:root:not([data-theme=dark]) body .sidebar :is(.nav-item,.nav-label){color:#17394a!important}
 html:root:root:not([data-theme=dark]) body .sidebar #cmdPaletteBtn{color:#17394a!important}
 html:root:root:not([data-theme=dark]) body .sidebar .nav-item:hover{background:#9df4df;color:#062e31}
-html:root:root:not([data-theme=dark]) body .sidebar :is(.nav-item.is-active,#northAdd){background:var(--accent)!important;color:var(--on-accent)!important}
-html:root:root:not([data-theme=dark]) body .sidebar .nav-list .nav-item.is-active :is(.nav-label,.nav-icon){color:var(--on-accent)!important}
+html:root:root:not([data-theme=dark]) body .sidebar #northAdd{background:var(--accent)!important;color:var(--on-accent)!important}
+html:root:root:not([data-theme=dark]) body .sidebar .nav-list:not([data-lg-track]) .nav-item.is-active{background:var(--accent)!important;color:var(--on-accent)!important}
+html:root:root:not([data-theme=dark]) body .sidebar .nav-list:not([data-lg-track]) .nav-item.is-active :is(.nav-label,.nav-icon){color:var(--on-accent)!important}
 html:root:root:not([data-theme=dark]) body .sidebar .nav-item:not(.is-active):hover{background:var(--accent-soft-hover)!important;color:var(--text)!important}
 html:root:root:not([data-theme=dark]) body .sidebar-footer .nav-item[data-view=settings]{background:#c8e9f4;border-color:#bdd8e8}
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
@@ -702,7 +703,7 @@ html:root:root:root body .sidebar .nav-list .nav-item.is-active{
  color:var(--rail-ink);background:var(--rail-active);
  box-shadow:inset 0 0 0 1px var(--glass-edge)
 }
-html:root:root body .sidebar #northAdd,html:root:root body .calendar-controls .cal-mode-btn.is-active{
+html:root:root body .sidebar #northAdd,html:root:root body .calendar-controls .cal-mode-switcher:not([data-lg-track]) .cal-mode-btn.is-active{
  background:var(--accent);color:var(--on-accent);border-radius:99px
 }
 html:root:root body .sidebar #cmdPaletteBtn,html:root:root body .view-header .view-title{color:var(--text)}
@@ -1400,7 +1401,7 @@ html:root:root body #view-calendar #calModeSwitcher .cal-mode-btn:hover {
   background: rgba(var(--glass-rim), 0.14);
 }
 
-html:root:root body #view-calendar #calModeSwitcher .cal-mode-btn.is-active {
+html:root:root body #view-calendar #calModeSwitcher:not([data-lg-track]) .cal-mode-btn.is-active {
   background: var(--accent) !important;
   color: var(--on-accent) !important;
   opacity: 1;

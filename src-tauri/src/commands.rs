@@ -15,7 +15,6 @@ use std::fs;
 use std::path::Path;
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, Size, State};
 use tauri_plugin_dialog::DialogExt;
-use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 #[tauri::command]
@@ -799,20 +798,10 @@ pub fn desktop_capture_clipboard_image() -> Value {
 
 #[tauri::command]
 pub fn desktop_send_notification(title: String, message: String, app: AppHandle, state: State<'_, AppState>) -> bool {
-    if !state.config.lock().unwrap().notify_enabled {
+    if !state.config.lock().unwrap_or_else(|e| e.into_inner()).notify_enabled {
         return false;
     }
-    crate::platform::ensure_notification_aumid();
-    let mut builder = app.notification().builder().title(&title).body(&message);
-    #[cfg(target_os = "windows")]
-    {
-        builder = builder.sound("Default");
-    }
-    #[cfg(target_os = "macos")]
-    {
-        builder = builder.sound("Ping");
-    }
-    builder.show().is_ok()
+    crate::platform::send_native_notification(&app, &title, &message)
 }
 
 #[tauri::command]

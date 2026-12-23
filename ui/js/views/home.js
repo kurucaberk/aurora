@@ -27,25 +27,58 @@ const HomeView = {
 
     const today = DateUtils.toLocalDateStr();
     const items = DataStore.getItemsByDate(today);
-    countEl.textContent = `${items.length} kayıt`;
+    const now = new Date();
+    const doneCount = items.filter((it) => Boolean(it.completed)).length;
+    const remainingCount = items.length - doneCount;
 
     if (!items.length) {
+      countEl.textContent = "Serbest gün";
       if (progressWrap) progressWrap.classList.add("is-hidden");
-      bodyEl.innerHTML = `<p class="placeholder-text">Bugüne ait kayıtlı bir plan yok. Yukarıdaki alandan veya Takvim/Notlar sekmesinden ekleyebilirsin.</p>`;
+      bodyEl.innerHTML = `<p class="placeholder-text">Bugün boş görünüyor — yukarıdan hızlıca yeni bir plan ekleyebilirsin.</p>`;
       return;
     }
 
-    const now = new Date();
-    const doneCount = items.filter((it) => Boolean(it.completed)).length;
+    countEl.textContent = remainingCount === 0
+      ? `Tamamlandı · ${items.length}/${items.length}`
+      : `${remainingCount} kaldı · ${items.length} kayıt`;
+
     const passedCount = items.filter((it) => !it.completed && DateUtils.getTimeState(it, now).state === "passed").length;
     const pct = Math.round((doneCount / items.length) * 100);
     const passedPct = Math.min(Math.round((passedCount / items.length) * 100), 100 - pct);
 
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    let nextLabel = "";
+    const upcomingTimed = items
+      .filter((it) => !it.completed && it.time && /^\d{2}:\d{2}$/.test(it.time))
+      .map((it) => {
+        const [h, m] = it.time.split(":").map(Number);
+        const start = h * 60 + m;
+        const dur = Number(it.durationMin) || 45;
+        return { it, start, end: start + dur };
+      })
+      .sort((a, b) => a.start - b.start);
+
+    const activeNow = upcomingTimed.find((x) => nowMin >= x.start && nowMin < x.end);
+    const nextUp = upcomingTimed.find((x) => x.start > nowMin);
+    if (activeNow) {
+      const leftMin = activeNow.end - nowMin;
+      nextLabel = `Şimdi: ${activeNow.it.title} (${leftMin} dk kaldı)`;
+    } else if (nextUp) {
+      const diff = nextUp.start - nowMin;
+      const rel = diff < 60 ? `${diff} dk sonra` : `${Math.floor(diff / 60)}s ${diff % 60 ? `${diff % 60}dk ` : ""}sonra`;
+      nextLabel = `Sıradaki: ${nextUp.it.time} ${nextUp.it.title} (${rel})`;
+    }
+
     if (progressWrap) progressWrap.classList.remove("is-hidden");
     if (progressText) {
-      progressText.textContent = passedCount > 0
-        ? `${doneCount}/${items.length} tamamlandı · ${passedCount} süresi geçti`
-        : `${doneCount}/${items.length} tamamlandı`;
+      if (remainingCount === 0) {
+        progressText.textContent = `Tüm planlar tamamlandı (${doneCount}/${items.length}) · Günün geri kalanı serbest`;
+      } else {
+        const parts = [`${doneCount}/${items.length} tamamlandı`];
+        if (passedCount > 0) parts.push(`${passedCount} süresi geçti`);
+        if (nextLabel) parts.push(nextLabel);
+        progressText.textContent = parts.join(" · ");
+      }
     }
     if (progressPct) progressPct.textContent = `%${pct}`;
     if (progressFill) {

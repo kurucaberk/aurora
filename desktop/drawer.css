@@ -12,7 +12,7 @@
   contain: layout style;
   max-width: 94vw;
   z-index: 615;
-  --drawer-field: rgba(var(--glass-base), .40);
+  --drawer-field: rgba(var(--glass-base), .24);
   color: var(--text);
   border: 1px solid var(--glass-edge);
   border-radius: var(--glass-radius);
@@ -673,6 +673,7 @@
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 #auroraWorkspaceDrawer .drawer-tab-btn.is-active {
+  background: rgba(45, 212, 191, 0.18);
   background: color-mix(in srgb, var(--accent) 18%, var(--drawer-field));
   border-color: var(--accent);
 }

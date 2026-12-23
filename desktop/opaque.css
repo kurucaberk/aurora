@@ -7,7 +7,8 @@ html.desktop-app:root{--glass-opacity:1;--glass-blur:none}
  html.desktop-app:root:root:root body :is(.sidebar,.aurora-titlebar){background:var(--surface)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 html.desktop-app:root body #auroraTitlebar{background:var(--surface)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 html:root #view-calendar[data-mode=month] {
-  --month-pane:var(--surface);--day-face:color-mix(in srgb,var(--surface) 94%,var(--accent));
+  --month-pane:var(--surface);--day-face:var(--surface);--day-fill:var(--accent-soft,var(--surface));
+  --day-face:color-mix(in srgb,var(--surface) 94%,var(--accent));
   --day-fill:color-mix(in srgb,var(--surface) 84%,var(--day-selected))
  }
 html:root:root:root{--glass-base:247,252,255;--cell:var(--surface);--line:var(--muted)}

@@ -974,7 +974,8 @@
       }
       try {
         const ok = await desktopBridge()?.sendNotification("Aurora Bildirim Testi", "Masaüstü bildirimleri sorunsuz çalışıyor.");
-        showToast(ok ? "Test bildirimi gönderildi." : "Bildirim gönderilemedi; Windows bildirim/Odaklanma Yardımı ayarlarını kontrol et.");
+        const isMac = document.documentElement.classList.contains("platform-macos");
+        showToast(ok ? "Test bildirimi gönderildi." : (isMac ? "Bildirim gönderilemedi; Sistem Ayarları → Bildirimler → Aurora ve Odak modunu kontrol et." : "Bildirim gönderilemedi; Windows bildirim/Odaklanma Yardımı ayarlarını kontrol et."));
       } catch (err) {
         showToast("Bildirim hatası: " + String(err?.message || err));
       }
@@ -1326,6 +1327,12 @@
         if (api && typeof api.notifyAppReady === "function") {
           api.notifyAppReady();
         }
+        try {
+          window.__TAURI__?.event?.listen?.("aurora:reminder", (ev) => {
+            const body = ev?.payload?.body;
+            if (body) showToast("Hatırlatma · " + body, 5200);
+          });
+        } catch (_) {}
         setTimeout(() => {
           const onFirstRealMove = () => {
             ctx.pointerMovedAfterReveal = true;

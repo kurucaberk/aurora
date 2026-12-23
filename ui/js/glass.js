@@ -16,6 +16,7 @@
   const pointerMode = () => root.setAttribute("data-pointer-focus", "");
   pointerMode();
   document.addEventListener("pointerdown", pointerMode, {capture:true, passive:true});
+  document.addEventListener("mousedown", pointerMode, {capture:true, passive:true});
   document.addEventListener("keydown", event => {
     if (event.isComposing) return;
     if (event.key === "Tab" && !event.ctrlKey && !event.metaKey && !event.altKey) {

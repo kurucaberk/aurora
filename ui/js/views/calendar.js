@@ -634,9 +634,19 @@ const CalendarView = {
     this.updateHeaderLabel();
     const eyebrowEl = document.querySelector("#dayDetailPanel .detail-eyebrow");
     if (eyebrowEl) {
-      eyebrowEl.innerHTML = isTodaySelected
-        ? `Seçili Gün <span class="detail-today-badge">Bugün</span>`
-        : "Seçili Gün";
+      let relBadge = "";
+      if (isTodaySelected) {
+        relBadge = `<span class="detail-today-badge">Bugün</span>`;
+      } else {
+        const selDt = new Date(this.selectedDate + "T00:00:00");
+        const todDt = new Date(todayStr + "T00:00:00");
+        const diffDays = Math.round((selDt - todDt) / 86400000);
+        if (diffDays === 1) relBadge = `<span class="detail-rel-badge">Yarın</span>`;
+        else if (diffDays === -1) relBadge = `<span class="detail-rel-badge">Dün</span>`;
+        else if (diffDays > 1 && diffDays <= 14) relBadge = `<span class="detail-rel-badge">${diffDays} gün sonra</span>`;
+        else if (diffDays < -1 && diffDays >= -14) relBadge = `<span class="detail-rel-badge">${Math.abs(diffDays)} gün önce</span>`;
+      }
+      eyebrowEl.innerHTML = `Seçili Gün ${relBadge}`;
     }
     if (!this.editingId && $("calItemDate")) $("calItemDate").value = this.selectedDate;
 
@@ -655,7 +665,19 @@ const CalendarView = {
 
     const items = DataStore.getItemsByDate(this.selectedDate);
     const countEl = $("calDayItemCount");
-    if (countEl) countEl.textContent = `${items.length} kayıt`;
+    if (countEl) {
+      if (!items.length) {
+        countEl.textContent = "Serbest gün";
+      } else {
+        const done = items.filter((it) => Boolean(it.completed)).length;
+        const totalMin = items.reduce((sum, it) => sum + (it.time ? (Number(it.durationMin) || 45) : 0), 0);
+        const durStr = totalMin >= 60
+          ? `${Math.floor(totalMin / 60)}s${totalMin % 60 ? ` ${totalMin % 60}dk` : ""}`
+          : (totalMin > 0 ? `${totalMin} dk` : "");
+        const countPart = done > 0 ? `${done}/${items.length} tamam` : `${items.length} kayıt`;
+        countEl.textContent = durStr ? `${countPart} · ${durStr}` : countPart;
+      }
+    }
 
     const calSettings = DataStore.getUserSettings();
     const calRole = calSettings?.role || "student";

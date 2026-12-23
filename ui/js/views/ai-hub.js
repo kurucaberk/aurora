@@ -917,9 +917,12 @@ const AuroraAiHub = {
 
             <div class="ai-hub-stage" id="aiHubStage" tabindex="0" role="region" aria-label="Sohbet akışı">
               <div class="ai-hub-welcome" id="aiHubWelcome">
-
+                <div class="ai-hub-context-pill is-hidden" id="aiHubContextPill">
+                  <span class="ai-hub-context-dot"></span>
+                  <span id="aiHubContextText"></span>
+                </div>
                 <h2>Bugün neyi kolaylaştıralım?</h2>
-                <p>“Haftaya final haftası olarak işaretle” yaz. Son eklenen kayıtları kaldırmak için “geri al” diyebilirsin.</p>
+                <p>Takvimin, notların ve rutinlerinle bağlantılı çalışıyorum — plan ekle, boş saat bul veya “geri al” de.</p>
                 <div class="ai-hub-starters">
                   <button type="button" class="ai-hub-starter-chip" data-starter="Bugünkü ve bu haftaki planlarımı kısaca özetle, öncelik sırası öner.">Bugünkü planımı özetle</button>
                   <button type="button" class="ai-hub-starter-chip" data-starter="Yarın takvimimde boş bir saat bul ve çalışma süresi öner.">Boş saat bul</button>
@@ -1333,6 +1336,36 @@ const AuroraAiHub = {
     }
   },
 
+  renderWelcomeContext() {
+    const pill = $("aiHubContextPill");
+    const text = $("aiHubContextText");
+    if (!pill || !text || typeof DataStore === "undefined" || typeof DateUtils === "undefined") return;
+    const todayStr = DateUtils.toLocalDateStr();
+    const todayItems = DataStore.getItemsByDate(todayStr) || [];
+    const remaining = todayItems.filter((it) => !it.completed);
+    const now = new Date();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const nextUp = remaining
+      .filter((it) => it.time && /^\d{2}:\d{2}$/.test(it.time))
+      .map((it) => {
+        const [h, m] = it.time.split(":").map(Number);
+        return { it, start: h * 60 + m };
+      })
+      .filter((x) => x.start >= nowMin)
+      .sort((a, b) => a.start - b.start)[0];
+
+    if (!todayItems.length) {
+      text.textContent = "Bugün takvimin serbest · Odak bloğu planlayabilirsin";
+    } else if (!remaining.length) {
+      text.textContent = `Bugünkü ${todayItems.length} planın tamamı bitti`;
+    } else if (nextUp) {
+      text.textContent = `Bugün ${remaining.length} plan kaldı · Sıradaki: ${nextUp.it.time} ${nextUp.it.title}`;
+    } else {
+      text.textContent = `Bugün ${remaining.length} aktif planın var`;
+    }
+    pill.classList.remove("is-hidden");
+  },
+
   renderMessages() {
     const welcome = $("aiHubWelcome");
     const box = $("aiHubMessages");
@@ -1341,6 +1374,7 @@ const AuroraAiHub = {
 
     if (!this.messages.length) {
       welcome?.classList.remove("is-hidden");
+      this.renderWelcomeContext();
       box.classList.add("is-hidden");
       box.innerHTML = "";
       return;

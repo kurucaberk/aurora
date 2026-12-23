@@ -80,11 +80,13 @@
 }
 
 #tbPomoPopover :is(.tb-pomo-preset, .tb-ambient-btn):hover {
+  background-color: rgba(45, 212, 191, 0.16);
   background-color: color-mix(in srgb, var(--panel-dense, var(--surface)) 82%, var(--accent));
   border-color: var(--accent);
 }
 
 #tbPomoPopover :is(.tb-pomo-preset.is-selected, .tb-ambient-btn.is-active) {
+  background-color: var(--accent);
   background-color: color-mix(in srgb, var(--accent) 88%, var(--panel-dense, var(--surface)));
   background-image: none;
   border-color: var(--accent);

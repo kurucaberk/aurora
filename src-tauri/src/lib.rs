@@ -38,7 +38,6 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
-use tauri_plugin_notification::NotificationExt;
 
 pub struct AppState {
     pub paths: AppPaths,
@@ -175,7 +174,7 @@ fn spawn_background_services(
         let mut notified_date = String::new();
         let mut checked_day = None;
         loop {
-            std::thread::sleep(std::time::Duration::from_secs(30));
+            std::thread::sleep(std::time::Duration::from_secs(15));
             let clock = Local::now().naive_local();
             if checked_day != Some(clock.date()) {
                 if let Ok(added) = db_rem.run_automations(clock) {
@@ -187,33 +186,31 @@ fn spawn_background_services(
                     }
                 }
             }
-            if !cfg_rem.lock().unwrap().notify_enabled {
+            if !cfg_rem.lock().unwrap_or_else(|e| e.into_inner()).notify_enabled {
                 continue;
             }
             let now = Local::now();
             let today = now.format("%Y-%m-%d").to_string();
-            let now_hm = now.format("%H:%M").to_string();
             if notified_date != today {
                 notified.clear();
                 notified_date = today;
             }
-            for (id, title) in db_rem.reminders_at(&notified_date, &now_hm) {
-                if notified.insert((id, now_hm.clone())) {
-                    crate::platform::ensure_notification_aumid();
-                    let mut builder = app_rem
-                        .notification()
-                        .builder()
-                        .title("Aurora Hatırlatma")
-                        .body(&format!("{now_hm} — {title}"));
-                    #[cfg(target_os = "windows")]
-                    {
-                        builder = builder.sound("Default");
+            // Check current minute + 2-minute catch-up window so macOS App Nap or brief sleep never skips a reminder.
+            for offset in 0..=2_i64 {
+                let target = now - chrono::TimeDelta::minutes(offset);
+                if target.format("%Y-%m-%d").to_string() != notified_date {
+                    continue;
+                }
+                let check_hm = target.format("%H:%M").to_string();
+                for (id, title) in db_rem.reminders_at(&notified_date, &check_hm) {
+                    if notified.insert((id, check_hm.clone())) {
+                        let body = format!("{check_hm} — {title}");
+                        let _ = crate::platform::send_native_notification(&app_rem, "Aurora Hatırlatma", &body);
+                        let _ = app_rem.emit("aurora:reminder", serde_json::json!({
+                            "title": "Aurora Hatırlatma",
+                            "body": body,
+                        }));
                     }
-                    #[cfg(target_os = "macos")]
-                    {
-                        builder = builder.sound("Ping");
-                    }
-                    let _ = builder.show();
                 }
             }
         }

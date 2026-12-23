@@ -36,7 +36,7 @@ body .calendar-controls .cal-mode-btn {border-radius:20px;font-weight:700;color:
 body .calendar-controls .cal-mode-btn.is-active {background:var(--accent);color:var(--on-accent)}
 body .calendar-month-label {font-size:15px;letter-spacing:-.035em}
 body .aurora-ambient-bar {background:var(--surface);border-color:var(--border)}
-body .calendar-board .cal-day-cell {background:color-mix(in srgb,var(--surface) 62%,var(--bg));border:1px solid var(--border)}
+body .calendar-board .cal-day-cell {background:var(--surface);background:color-mix(in srgb,var(--surface) 62%,var(--bg));border:1px solid var(--border)}
 body .calendar-board .cal-day-cell.is-selected {background:var(--lilac)}
 body .calendar-board .cal-day-cell.is-today .cal-day-num {background:var(--accent);color:var(--on-accent)}
 body .cal-mode-btn,body .cal-day-cell {transition:none}
@@ -56,7 +56,7 @@ body .ai-hub-msg.is-user .ai-hub-bubble {background:var(--accent)}
  html body .sidebar .nav-list {width:auto;flex-direction:row;justify-content:center;flex:1;gap:4px;min-height:0}
  html.desktop-app body .sidebar .nav-list {justify-content:flex-start}
  html body .sidebar .nav-item {margin:0;flex-direction:row;padding:9px clamp(8px,1vw,17px);gap:8px;width:auto;border-radius:22px;min-height:38px;color:#c6d6e3;transform:none}
- html body .sidebar .nav-item.is-active,html body .sidebar .nav-item:hover {color:#9df8da;background:#11323c}
+ html body .sidebar .nav-item.is-active,html body .sidebar .nav-item:hover {color:#9df8da;background:rgba(22, 118, 108, 0.34);box-shadow:inset 0 1px 0 rgba(164, 255, 232, 0.26), 0 0 0 1px rgba(110, 244, 204, 0.34)}
  html body .sidebar .nav-item:after {display:none}
  html body .sidebar .nav-item .nav-label {font-size:13px;line-height:1.3;max-width:none;white-space:nowrap;letter-spacing:-.015em}
  body .sidebar .nav-icon {width:18px;height:18px}
@@ -315,8 +315,8 @@ html:is(.demo-scrolling,.desktop-sleeping,.prefs-open,.is-switching-view) #seaso
 }
 
 /* Aurora 3.1 · keyboard focus is independent of pointer selection */
-html:root body :is(button,a,[role=tab],input,textarea,select,[tabindex]):focus-visible{
- outline:3px solid var(--accent)!important;outline-offset:3px
+html:root:not([data-pointer-focus]) body :is(button,a,[role=tab],input,textarea,select,[tabindex]):focus-visible{
+ outline:2px solid var(--accent)!important;outline-offset:2px
 }
 @supports selector(:focus-visible){
  html:root body :is(button,a,[role=tab],[tabindex]):focus:not(:focus-visible){outline:none!important;box-shadow:none!important}
@@ -409,7 +409,7 @@ html:root:root:not([data-theme=dark]) body .sidebar-footer .nav-item[data-view=s
 .portrait-list svg{display:block}
 
 /* Shared calendar surfaces and selected-date language */
-#view-calendar{--ice:color-mix(in srgb,var(--accent) 9%,var(--surface));--rule:color-mix(in srgb,var(--border) 65%,transparent);--ink:var(--text)}
+#view-calendar{--ice:var(--surface);--rule:var(--border);--ice:color-mix(in srgb,var(--accent) 9%,var(--surface));--rule:color-mix(in srgb,var(--border) 65%,transparent);--ink:var(--text)}
 html body #view-calendar .calendar-controls{border-radius:16px;background:var(--surface);box-shadow:var(--shadow-sm);border-color:var(--rule);font-variant-numeric:tabular-nums}
 #view-calendar #calModeSwitcher{border-radius:12px;background:var(--bg);gap:2px}
 #view-calendar #calModeSwitcher .cal-mode-btn{border-radius:10px;min-height:34px;line-height:1.2}
@@ -461,8 +461,8 @@ html body #view-calendar #calendarGrid .is-outside{background:transparent!import
 #calTimelinePane .cal-tl-summary{background:var(--ice);color:var(--accent);padding:6px 10px;border-radius:12px;white-space:normal}
 #calTimelinePane .cal-tl-scroll{background:var(--surface);border-radius:15px;border:1px solid var(--rule)}
 #calTimelinePane .cal-tl-hour-row:not(.is-past-hour){color:var(--text)}
-#calTimelinePane .cal-tl-gridline{background:color-mix(in srgb,var(--text) 20%,transparent);opacity:1}
-#calTimelinePane .cal-tl-block{--stripe:var(--accent);background:color-mix(in srgb,var(--stripe) 11%,var(--surface));border:1px solid var(--rule);border-inline-start:4px solid var(--stripe);border-radius:10px;box-shadow:none;color:var(--text)}
+#calTimelinePane .cal-tl-gridline{background:rgba(130,170,196,.22);background:color-mix(in srgb,var(--text) 20%,transparent);opacity:1}
+#calTimelinePane .cal-tl-block{--stripe:var(--accent);background:var(--surface);background:color-mix(in srgb,var(--stripe) 11%,var(--surface));border:1px solid var(--rule);border-inline-start:4px solid var(--stripe);border-radius:10px;box-shadow:none;color:var(--text)}
 #calTimelinePane .cal-tl-block.is-note{--stripe:var(--secondary)}
 #calTimelinePane .cal-tl-block:is(.is-conflict,.is-duplicate,.prio-border-3){--stripe:var(--danger)}
 #calTimelinePane .cal-tl-block-time{color:var(--stripe);font-variant-numeric:tabular-nums}
@@ -783,7 +783,9 @@ html body #view-calendar[data-mode=month] #calendarGrid .cal-day-cell {
 body.season-newyear #view-calendar[data-mode=month] #calendarGrid .cal-day-cell[data-date$="-12-31"]:not(.has-critical){--month-stroke:var(--year-end)}
 @media(hover:hover){
  #view-calendar[data-mode=month] #calendarGrid .cal-day-cell:hover:not(.is-selected):not(.has-critical):not(:active){
+  --month-rim:inset 0 0 0 1px rgba(45,212,191,.48);
   --month-rim:inset 0 0 0 1px color-mix(in srgb,var(--day-selected) 48%,transparent);
+  --month-stroke:var(--day-selected);
   --month-stroke:color-mix(in srgb,var(--day-selected) 42%,var(--day-rule))
  }
 }
@@ -792,6 +794,7 @@ body.season-newyear #view-calendar[data-mode=month] #calendarGrid .cal-day-cell[
  --month-rim:inset 0 0 0 1px var(--day-selected),0 0 9px var(--day-halo);opacity:1
 }
 #view-calendar[data-mode=month] #calendarGrid .is-today .cal-day-num{
+ background:rgba(45,212,191,.32);
  background:color-mix(in srgb,var(--dot-event) 40%,var(--surface));
  color:var(--text);box-shadow:inset 0 0 0 1px var(--dot-event)
 }
@@ -1053,7 +1056,7 @@ html body #aiHubInput::placeholder{opacity:1;color:var(--muted)}
 #view-calendar #calendarGrid .cal-day-cell.is-today .cal-day-num{
   border-radius:50%
 }
-html body #view-calendar[data-mode=month] #calendarGrid .cal-day-cell:focus-visible{
+html:not([data-pointer-focus]) body #view-calendar[data-mode=month] #calendarGrid .cal-day-cell:focus-visible{
   outline:2px solid var(--accent)!important;outline-offset:1px
 }
 @media(hover:hover) and (prefers-reduced-motion:no-preference){
@@ -1067,43 +1070,43 @@ html body #view-calendar[data-mode=month] #calendarGrid .cal-day-cell:focus-visi
    AURORA — UNIFIED LIQUID GLASS DESIGN SYSTEM (APP & WEB DEMO)
    ========================================================================== */
 html:root:root {
-  --glass-opacity: 0.56;
-  --glass-base: 222, 238, 252;
+  --glass-opacity: 0.36;
+  --glass-base: 248, 252, 255;
   --glass-rim: 255, 255, 255;
-  --glass-depth: 8, 34, 62;
-  --glass-radius: 22px;
-  --glass-blur: blur(20px) saturate(170%);
-  --glass-edge: rgba(255, 255, 255, 0.74);
-  --glass-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.92), inset 1px 0 1px rgba(255, 255, 255, 0.52), inset 0 -1.5px 2px rgba(14, 54, 94, 0.12), 0 14px 36px rgba(8, 34, 62, 0.13), 0 2px 8px rgba(8, 34, 62, 0.05);
-  --glass-sheen: linear-gradient(140deg, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.10) 38%, rgba(255, 255, 255, 0.04) 68%, rgba(255, 255, 255, 0.22) 100%);
-  --lg-card-fill: rgba(226, 240, 252, 0.50);
-  --lg-pill-fill: rgba(232, 244, 255, 0.54);
-  --lg-drawer-fill: rgba(232, 244, 255, 0.76);
-  --lg-inner-card: rgba(255, 255, 255, 0.44);
-  --cell: rgba(255, 255, 255, 0.30);
-  --line: rgba(22, 68, 108, 0.16);
-  --rail-active: #006453;
+  --glass-depth: 10, 28, 48;
+  --glass-radius: 24px;
+  --glass-blur: blur(24px) saturate(200%) brightness(1.03);
+  --glass-edge: rgba(255, 255, 255, 0.78);
+  --glass-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.98), inset 0 0 0 0.5px rgba(255, 255, 255, 0.62), inset 0 -1px 1.5px rgba(10, 32, 58, 0.06), 0 12px 32px rgba(10, 28, 48, 0.09), 0 2px 6px rgba(10, 28, 48, 0.04);
+  --glass-sheen: linear-gradient(154deg, rgba(255, 255, 255, 0.52) 0%, rgba(255, 255, 255, 0.14) 34%, rgba(255, 255, 255, 0.0) 64%, rgba(255, 255, 255, 0.22) 100%);
+  --lg-card-fill: rgba(255, 255, 255, 0.32);
+  --lg-pill-fill: rgba(255, 255, 255, 0.26);
+  --lg-drawer-fill: rgba(246, 251, 255, 0.56);
+  --lg-inner-card: rgba(255, 255, 255, 0.26);
+  --cell: rgba(255, 255, 255, 0.20);
+  --line: rgba(18, 48, 78, 0.12);
+  --rail-active: rgba(0, 108, 92, 0.88);
   --rail-ink: #ffffff;
   --danger-ink: #b91c3c;
   --danger-wash: rgba(244, 63, 94, 0.14);
 }
 
 html:root:root[data-theme="dark"] {
-  --glass-opacity: 0.56;
-  --glass-base: 9, 24, 38;
-  --glass-rim: 186, 234, 250;
-  --glass-depth: 0, 6, 16;
-  --glass-edge: rgba(186, 234, 250, 0.24);
-  --glass-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.22), inset 1px 0 1px rgba(170, 230, 248, 0.12), inset 0 -1.5px 2px rgba(0, 6, 14, 0.42), 0 16px 40px rgba(0, 6, 16, 0.46);
-  --glass-sheen: linear-gradient(140deg, rgba(210, 244, 255, 0.13) 0%, rgba(12, 34, 52, 0.03) 45%, rgba(120, 244, 214, 0.08) 100%);
-  --lg-card-fill: rgba(9, 24, 38, 0.52);
-  --lg-pill-fill: rgba(11, 30, 46, 0.54);
-  --lg-drawer-fill: rgba(9, 24, 38, 0.80);
-  --lg-inner-card: rgba(14, 36, 54, 0.52);
-  --cell: rgba(14, 36, 54, 0.36);
-  --line: rgba(164, 222, 240, 0.18);
-  --rail-active: rgba(19, 86, 80, 0.72);
-  --rail-ink: #9ff8dc;
+  --glass-opacity: 0.30;
+  --glass-base: 14, 26, 38;
+  --glass-rim: 255, 255, 255;
+  --glass-depth: 0, 4, 12;
+  --glass-edge: rgba(255, 255, 255, 0.20);
+  --glass-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.34), inset 0 0 0 0.5px rgba(255, 255, 255, 0.12), inset 0 -1px 1.5px rgba(0, 0, 0, 0.28), 0 16px 40px rgba(0, 4, 12, 0.34), 0 2px 8px rgba(0, 0, 0, 0.18);
+  --glass-sheen: linear-gradient(152deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.04) 34%, rgba(255, 255, 255, 0.0) 64%, rgba(255, 255, 255, 0.08) 100%);
+  --lg-card-fill: rgba(14, 26, 38, 0.24);
+  --lg-pill-fill: rgba(18, 32, 46, 0.20);
+  --lg-drawer-fill: rgba(12, 24, 36, 0.52);
+  --lg-inner-card: rgba(20, 36, 52, 0.24);
+  --cell: rgba(20, 36, 52, 0.18);
+  --line: rgba(255, 255, 255, 0.13);
+  --rail-active: rgba(255, 255, 255, 0.14);
+  --rail-ink: #b6ffea;
   --danger-ink: #ff7b98;
   --danger-wash: rgba(225, 45, 86, 0.18);
 }
@@ -1463,7 +1466,7 @@ html:root:root body .ai-daily-card {
   }
 
   html:not(.desktop-app):root:root:root[data-theme="dark"] body .sidebar {
-    background-color: rgba(9, 24, 38, 0.36) !important;
+    background-color: rgba(9, 24, 38, 0.22) !important;
   }
 }
 
@@ -1674,6 +1677,7 @@ html:root:root[data-theme="dark"] body .note-check-btn {
 
 html:root:root body .note-check-btn:hover {
   border-color: var(--accent) !important;
+  background-color: rgba(45, 212, 191, 0.22) !important;
   background-color: color-mix(in srgb, var(--accent) 22%, transparent) !important;
 }
 
@@ -1851,7 +1855,7 @@ html[data-glass="off"] body :is(
    ========================================================================== */
 
 html:root:root {
-  --lg-landing-surface: rgba(226, 240, 252, 0.50);
+  --lg-landing-surface: rgba(232, 245, 255, 0.30);
   --lg-landing-soft: rgba(232, 244, 255, 0.44);
   --lg-landing-sheen: linear-gradient(
     140deg,
@@ -1868,7 +1872,7 @@ html:root:root {
 }
 
 html:root:root[data-theme="dark"] {
-  --lg-landing-surface: rgba(9, 24, 38, 0.52);
+  --lg-landing-surface: rgba(9, 24, 38, 0.24);
   --lg-landing-soft: rgba(9, 24, 38, 0.46);
   --lg-landing-sheen: linear-gradient(
     140deg,
@@ -2019,7 +2023,7 @@ html:root:root[data-theme="dark"] body .suggestion-chips .chip-warm {
 
 /* 5. Notes sort dropdown (glass panel, legible over cards) */
 html:root:root body .notes-sort-dropdown {
-  background-color: rgba(242, 250, 255, 0.84) !important;
+  background-color: rgba(242, 250, 255, 0.56) !important;
   background-image: var(--lg-landing-sheen) !important;
   border: 1px solid var(--lg-landing-border) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 14px 32px rgba(8, 34, 62, 0.18) !important;
@@ -2028,7 +2032,7 @@ html:root:root body .notes-sort-dropdown {
 }
 
 html:root:root[data-theme="dark"] body .notes-sort-dropdown {
-  background-color: rgba(9, 24, 38, 0.86) !important;
+  background-color: rgba(9, 24, 38, 0.56) !important;
   border-color: rgba(186, 234, 250, 0.26) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 14px 34px rgba(0, 6, 16, 0.52) !important;
 }
@@ -2156,7 +2160,9 @@ html:root:root[data-theme="dark"] body :is(
 
 /* Nav link luminous hover ring (matches landing .site-nav .nav-links a:hover) */
 html:root:root body .sidebar .nav-item:not(.is-active):is(:hover, :focus-visible) {
+  background-color: rgba(45, 212, 191, 0.14) !important;
   background-color: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  box-shadow: inset 0 0 0 1px rgba(45, 212, 191, 0.34) !important;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent) !important;
 }
 
@@ -2304,8 +2310,11 @@ html:root:root body :is(
   .cal-tl-sel-btn,
   .cal-tl-strip-action
 ):is(:hover, :focus-visible) {
+  background-color: rgba(45, 212, 191, 0.16) !important;
   background-color: color-mix(in srgb, var(--accent) 16%, var(--lg-landing-soft)) !important;
+  border-color: var(--accent) !important;
   border-color: color-mix(in srgb, var(--accent) 46%, var(--lg-field-edge)) !important;
+  box-shadow: 0 4px 14px rgba(45, 212, 191, 0.18) !important;
   box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 18%, transparent) !important;
 }
 
@@ -2608,7 +2617,9 @@ html[data-glass="off"] body .search-box .search-input {
 
   /* Smooth hover illumination on calendar day cells & tone cards */
   html:root:root body .cal-day-cell:hover {
+    border-color: var(--accent) !important;
     border-color: color-mix(in srgb, var(--accent) 44%, var(--glass-edge)) !important;
+    box-shadow: inset 0 1px 0 rgba(var(--glass-rim), 0.7), 0 4px 16px rgba(45, 212, 191, 0.16) !important;
     box-shadow: inset 0 1px 0 rgba(var(--glass-rim), 0.7), 0 4px 16px color-mix(in srgb, var(--accent) 16%, transparent) !important;
   }
 
@@ -2665,7 +2676,7 @@ html[data-glass="off"] body .search-box .search-input {
        - 100% desktop.cjs safe (widths 1310..1920, glass on/off, scene-shade check)
    ========================================================================== */
 html.desktop-app:root:root {
-  --glass-blur: blur(14px) saturate(155%);
+  --glass-blur: blur(16px) saturate(175%);
 }
 
 /* Light theme (Gündüz) Web-parity calendar cells & morning sky */
@@ -2694,17 +2705,17 @@ html.desktop-app:root:root:root[data-theme="dark"] body #seasonalAuroraTopGlow {
 
 @media (min-width: 769px) {
   html.desktop-app:root:root body #auroraTitlebar {
-    background-color: rgba(232, 244, 255, 0.44) !important;
+    background-color: rgba(232, 244, 255, 0.28) !important;
     background-image: var(--glass-sheen) !important;
     border: 1px solid var(--glass-edge) !important;
     border-radius: 24px !important;
     box-shadow: var(--glass-shadow) !important;
-    backdrop-filter: blur(22px) saturate(175%) !important;
-    -webkit-backdrop-filter: blur(22px) saturate(175%) !important;
+    backdrop-filter: blur(24px) saturate(195%) !important;
+    -webkit-backdrop-filter: blur(24px) saturate(195%) !important;
   }
 
   html.desktop-app:root:root[data-theme="dark"] body #auroraTitlebar {
-    background-color: rgba(9, 24, 38, 0.36) !important;
+    background-color: rgba(9, 24, 38, 0.22) !important;
   }
 
   html.desktop-app:root:root body #auroraTitlebar :is(.tb-tool-btn, .tb-nav-btn) {
@@ -2857,4 +2868,48 @@ html:root:root:root[data-glass="off"] body :is(
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
   }
+}
+
+/* ==========================================================================
+   APPLE LIQUID GLASS CAPSULE & CONTEXT POLISH
+   ========================================================================== */
+html:root:root body .sidebar .nav-item.is-active {
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.36), inset 0 0 0 1px rgba(255, 255, 255, 0.22), 0 4px 14px rgba(0, 0, 0, 0.14) !important;
+}
+html:root:root:not([data-theme="dark"]) body .sidebar .nav-item.is-active {
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.55), 0 4px 14px rgba(0, 72, 62, 0.20) !important;
+}
+.ai-hub-context-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 auto 14px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--text);
+  background: var(--lg-pill-fill);
+  background-image: var(--glass-sheen);
+  border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30);
+}
+.ai-hub-context-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+.detail-rel-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--lg-pill-fill);
+  border: 1px solid var(--line);
 }

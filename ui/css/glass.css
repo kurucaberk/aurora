@@ -1,12 +1,25 @@
-/* A pointer click should not leave a keyboard ring on text fields or tabs.
-   Layered !important outranks the view-specific focus outlines. */
-@layer pointer-focus {
-  html[data-pointer-focus] :focus { outline: none !important; }
+/* A pointer click should not leave a native blue or keyboard ring on calendar cells, buttons, or tabs.
+   Unlayered high-specificity rules ensure macOS 12 WKWebView (Safari 15, no @layer / :focus-visible) works cleanly. */
+html body :is(button, a, [role=button], [role=tab], .cal-day-cell, summary) {
+  -webkit-tap-highlight-color: transparent;
+}
+html:root:root[data-pointer-focus] body :focus {
+  outline: none !important;
+  outline-offset: 0 !important;
+}
+html:root:root[data-pointer-focus] body :focus-visible {
+  outline: none !important;
+  outline-offset: 0 !important;
 }
 
-/* Follow the control's own silhouette. Never move the hit area. */
-html body :is(button,a[href],[role=button],[role=tab],.cal-day-cell,summary):focus-visible{
-  outline:2px solid var(--accent,currentColor)!important;outline-offset:3px
+/* Keyboard Tab focus follows the control's own silhouette in Aurora's accent (never system blue). */
+html:root:not([data-pointer-focus]) body :is(button,a[href],[role=button],[role=tab],.cal-day-cell,summary):focus {
+  outline: 2px solid var(--accent, #229892) !important;
+  outline-offset: 2px;
+}
+html:root:not([data-pointer-focus]) body :is(button,a[href],[role=button],[role=tab],.cal-day-cell,summary):focus-visible {
+  outline: 2px solid var(--accent, #229892) !important;
+  outline-offset: 2px;
 }
 html body :is(.sidebar-brand,.site-nav .brand,#sidebarBrandBtn){border-radius:14px}
 html body :is(.nav-links a,.footer-links a){border-radius:12px}
@@ -37,6 +50,7 @@ html body #aiHubSessionList .ai-hub-session-row{
  }
 
  html body #aiHubSessionList .ai-hub-session-row:hover{
+   background-color:rgba(45,212,191,.12);
    background-color:color-mix(in srgb,var(--accent) 11%,transparent);
    box-shadow:inset 0 1px 0 #ffffff2b
  }
@@ -65,8 +79,8 @@ html.palette-swap body *::before,html.palette-swap body *::after{
 
 /* One refractive surface per panel. Inner controls use a tint, never a second blur. */
 :root {
-  --panel-tint: rgba(var(--glass-base), .58);
-  --panel-dense: rgba(var(--glass-base), .74);
+  --panel-tint: rgba(var(--glass-base), .42);
+  --panel-dense: rgba(var(--glass-base), .60);
   --panel-sheen: var(--glass-sheen);
   --panel-filter: var(--glass-blur);
   --panel-offset: 36px;
@@ -102,6 +116,7 @@ html.palette-swap body *::before,html.palette-swap body *::after{
   backdrop-filter: var(--panel-filter);
 }
 #view-calendar #northWeek button[aria-pressed="true"] {
+  background-color: var(--accent);
   background-color: color-mix(in srgb, var(--accent) 87%, var(--panel-tint));
   border-color: var(--accent);
   color: var(--on-accent);
@@ -109,6 +124,7 @@ html.palette-swap body *::before,html.palette-swap body *::after{
 @media (hover:hover) {
   #view-calendar #northWeek button:not([aria-pressed="true"]):hover {
     border-color: var(--accent);
+    background-color: rgba(45, 212, 191, .14);
     background-color: color-mix(in srgb, var(--accent) 10%, var(--panel-tint));
   }
 }
@@ -121,6 +137,7 @@ html.palette-swap body *::before,html.palette-swap body *::after{
   border-radius: inherit;
   pointer-events: none;
   color: var(--accent);
+  box-shadow: inset 0 0 0 2px currentColor, inset 0 0 10px rgba(45, 212, 191, .36);
   box-shadow: inset 0 0 0 2px currentColor, inset 0 0 12px color-mix(in srgb, currentColor 46%, transparent);
   opacity: .8;
 }

@@ -109,7 +109,7 @@
     { sel: ".sidebar .nav-list", item: ".nav-item", active: ".nav-item.is-active" },
     { sel: ".cal-mode-switcher, #calModeSwitcher", item: ".cal-mode-btn, button", active: '.cal-mode-btn.is-active, button[aria-pressed="true"]' },
     { sel: ".filter-group", item: ".filter-pill, button", active: '.filter-pill.is-active, button[aria-pressed="true"]' },
-    { sel: ".segmented-control", item: "button, [role=radio]", active: '.is-active, [aria-checked="true"], [aria-pressed="true"]' },
+    { sel: ".segmented-control", item: "button, [role=radio]", active: '.is-selected, .is-active, [aria-checked="true"], [aria-pressed="true"]' },
     { sel: ".drawer-tabs", item: ".drawer-tab-btn, [role=tab]", active: '.drawer-tab-btn.is-active, [aria-selected="true"]' },
   ];
 
@@ -188,6 +188,8 @@
         }
       }
 
+      const brRadius = getComputedStyle(active).borderRadius;
+      if (brRadius && brRadius !== "0px") lens.style.borderRadius = brRadius;
       lens.style.width = w.toFixed(2) + "px";
       lens.style.height = h.toFixed(2) + "px";
       lens.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)`;

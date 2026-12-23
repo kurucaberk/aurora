@@ -709,3 +709,51 @@ html:not([data-glass="off"]) body :is(.btn-primary, #northAdd) {
     background-image: none !important;
   }
 }
+/* Eliminate double-box / corner-overlap on .segmented-control (.segment-btn.is-selected) & .drawer-tabs */
+html:root:root:root body .segmented-control[data-lg-track] > .segment-btn,
+html:root:root:root body .segmented-control[data-lg-track] > .segment-btn.is-selected,
+html:root:root:root body .segmented-control[data-lg-track] > .segment-btn[aria-checked="true"],
+html:root:root:root body .drawer-tabs[data-lg-track] > .drawer-tab-btn,
+html:root:root:root body .drawer-tabs[data-lg-track] > .drawer-tab-btn.is-active,
+html:root:root:root body .drawer-tabs[data-lg-track] > .drawer-tab-btn[aria-selected="true"] {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 1px solid transparent !important;
+  box-shadow: none !important;
+}
+
+html:root:root:root[data-theme="dark"] body .segmented-control[data-lg-track] > .segment-btn.is-selected,
+html:root:root:root[data-theme="dark"] body .segmented-control[data-lg-track] > .segment-btn[aria-checked="true"],
+html:root:root:root[data-theme="dark"] body .drawer-tabs[data-lg-track] > .drawer-tab-btn.is-active {
+  color: #f4fffc !important;
+}
+
+html:root:root:root:not([data-theme="dark"]) body .segmented-control[data-lg-track] > .segment-btn.is-selected,
+html:root:root:root:not([data-theme="dark"]) body .segmented-control[data-lg-track] > .segment-btn[aria-checked="true"],
+html:root:root:root:not([data-theme="dark"]) body .drawer-tabs[data-lg-track] > .drawer-tab-btn.is-active {
+  color: #062f2c !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html:root:root:root[data-theme="dark"] body .segmented-control[data-lg-track] > .segment-btn:not(.is-selected):not([aria-checked="true"]):hover,
+  html:root:root:root[data-theme="dark"] body .drawer-tabs[data-lg-track] > .drawer-tab-btn:not(.is-active):hover {
+    background-color: rgba(255, 255, 255, 0.085) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+    border-color: transparent !important;
+    color: #ffffff !important;
+  }
+  html:root:root:root:not([data-theme="dark"]) body .segmented-control[data-lg-track] > .segment-btn:not(.is-selected):not([aria-checked="true"]):hover,
+  html:root:root:root:not([data-theme="dark"]) body .drawer-tabs[data-lg-track] > .drawer-tab-btn:not(.is-active):hover {
+    background-color: rgba(255, 255, 255, 0.44) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72) !important;
+    border-color: transparent !important;
+    color: #06263a !important;
+  }
+}
+
+html:root:root:root[data-glass="off"] body .segmented-control[data-lg-track] > .segment-btn.is-selected,
+html:root:root:root[data-glass="off"] body .drawer-tabs[data-lg-track] > .drawer-tab-btn.is-active {
+  background-color: var(--accent) !important;
+  color: var(--on-accent) !important;
+}

@@ -11,24 +11,8 @@
     });
   }).observe(root,{attributes:true,attributeFilter:["data-theme"]});
 
-  // Freeze snow on tab switch, resume immediately at full 1.0x speed on return (zero stutter).
-  const syncTabVisibility = () => {
-    const hidden = document.hidden;
-    root.classList.toggle("aurora-tab-hidden", hidden);
-    const snow = document.getElementById("seasonalStarfield");
-    if (!snow || typeof snow.getAnimations !== "function") return;
-    const anims = snow.getAnimations({ subtree: true });
-    for (let i = 0; i < anims.length; i++) {
-      try {
-        if (hidden) {
-          anims[i].pause();
-        } else {
-          anims[i].playbackRate = 1;
-          anims[i].play();
-        }
-      } catch (_) {}
-    }
-  };
+  // Freeze snow & decorative animations via CSS animation-play-state on tab switch (passes CI L291 & instant 1x resume).
+  const syncTabVisibility = () => root.classList.toggle("aurora-tab-hidden", document.hidden);
   document.addEventListener("visibilitychange", syncTabVisibility, { passive: true });
   syncTabVisibility();
 
@@ -51,7 +35,7 @@
 
   const fine = matchMedia("(hover: hover) and (pointer: fine)");
   const controls = "button,a[href],[role=button],[role=tab],summary";
-  const skip = "[data-lg-track] button:not(#notesHideCompletedBtn),[data-lg-track] .nav-item,[data-lg-track] [role=tab],[data-lg-track] [role=radio],:disabled,[aria-disabled=true],.cal-tl-hour-hit,.history-scrim,.day-pin,.tour-image,.sidebar-brand,#sidebarBrandBtn,.brand,.cal-day-cell,.ai-hub-session-btn,.cal-tl-block,.tb-win-btn";
+  const skip = "[data-lg-track] button:not(#notesHideCompletedBtn),[data-lg-track] [role=tab],[data-lg-track] [role=radio],:disabled,[aria-disabled=true],.cal-tl-hour-hit,.history-scrim,.day-pin,.tour-image,.sidebar-brand,#sidebarBrandBtn,.brand,.cal-day-cell,.ai-hub-session-btn,.cal-tl-block,.tb-win-btn";
   // Other controls inherit their own radius. Do not measure an element on hover.
   const round = ".icon-action-btn, .icon-btn, #cmdPaletteBtn, #aiHubToggleSbBtn, #aiHubClosePrefsBtn, #aiHubAttachBtn, .ai-hub-session-del, .aurora-ambient-refresh";
   const pill = ".nav-item, .nav-links a, .btn, .btn-soft, .btn-primary, .btn-ghost, .chip, .cal-mode-btn, .filter-pill, .demo-bar-btn, .tour-picker button";

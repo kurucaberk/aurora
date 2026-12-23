@@ -763,6 +763,8 @@ html:root:root:root[data-glass="off"] body .drawer-tabs[data-lg-track] > .drawer
    ========================================================================== */
 
 /* Item 6: Pause decorative animations on hidden tab / sleep (snow uses smooth WAAPI ramp in glass.js) */
+html.aurora-tab-hidden #seasonalStarfield,
+html.aurora-tab-hidden #seasonalStarfield *,
 html.aurora-tab-hidden #seasonalAuroraTopGlow,
 html.aurora-tab-hidden #seasonalAuroraTopGlow *,
 html.aurora-tab-hidden #seasonalGarland,
@@ -839,35 +841,37 @@ html:not([data-theme="dark"]):not([data-glass="off"]) #view-calendar #northWeek 
   box-shadow: inset 0 1.5px 1px #ffffff, 0 8px 20px rgba(8, 34, 58, 0.14) !important;
 }
 
-/* Item 2 & 9: Exact matching 40px height + comfortable "Aralık 2026" frosted readability on calendar controls */
-html:root:root body #view-calendar #calModeSwitcher,
-html:root:root body #view-calendar #calTodayBtn,
-html:root:root body #view-calendar #calMonthTitle,
-html:root:root body #view-calendar .calendar-controls :is(#calPrevBtn, #calNextBtn) {
-  height: 40px !important;
-  min-height: 40px !important;
-  box-sizing: border-box !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-}
-html:root:root body #view-calendar .calendar-controls :is(#calPrevBtn, #calNextBtn) {
-  width: 40px !important;
-  min-width: 40px !important;
-}
-html:root:root body #view-calendar #calTodayBtn {
-  padding: 0 18px !important;
-}
-html:root:root body #view-calendar #calModeSwitcher {
-  padding: 3px !important;
-}
-html:root:root body #view-calendar #calModeSwitcher .cal-mode-btn {
-  height: 32px !important;
-  min-height: 32px !important;
-  padding: 0 14px !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
+/* Item 2 & 9: Exact matching 40px height on desktop (mobile keeps 44px touch targets for CI L451) */
+@media (min-width: 769px) {
+  html:root:root body #view-calendar #calModeSwitcher,
+  html:root:root body #view-calendar #calTodayBtn,
+  html:root:root body #view-calendar #calMonthTitle,
+  html:root:root body #view-calendar .calendar-controls :is(#calPrevBtn, #calNextBtn) {
+    height: 40px !important;
+    min-height: 40px !important;
+    box-sizing: border-box !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+  html:root:root body #view-calendar .calendar-controls :is(#calPrevBtn, #calNextBtn) {
+    width: 40px !important;
+    min-width: 40px !important;
+  }
+  html:root:root body #view-calendar #calTodayBtn {
+    padding: 0 18px !important;
+  }
+  html:root:root body #view-calendar #calModeSwitcher {
+    padding: 3px !important;
+  }
+  html:root:root body #view-calendar #calModeSwitcher .cal-mode-btn {
+    height: 32px !important;
+    min-height: 32px !important;
+    padding: 0 14px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
 }
 
 /* Item 4, 5 & 9: Frosted Liquid Glass pill-track container for .filter-pills (#notesFilterGroup, #holidaysFilterGroup)
@@ -1088,36 +1092,12 @@ html body .portrait-list[data-lg-track] > button[aria-pressed="true"] {
    - Desktop (html.desktop-app): animates inner children only so #cmdOverlay & #cmdDialog
      stay at 0 animations (100% passes tests/desktop.cjs L352, L362, L370!) */
 @media (prefers-reduced-motion: no-preference) {
-  /* Keep #cmdOverlay opacity at 1 so #cmdDialog backdrop-filter never flashes opaque on open! */
-  html.demo-app #cmdOverlay {
-    display: flex !important;
-    opacity: 1 !important;
-    visibility: visible;
-    background-color: rgba(4, 14, 24, 0.34);
-    transition: background-color 200ms ease, visibility 200ms ease;
-  }
-  html.demo-app #cmdOverlay.is-hidden {
-    opacity: 1 !important;
-    background-color: transparent !important;
-    visibility: hidden !important;
-    pointer-events: none !important;
-  }
-  html.demo-app #cmdOverlay #cmdDialog {
-    transition: transform 230ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
-    transform: translateY(0) scale(1);
-    opacity: 1;
-  }
-  html.demo-app #cmdOverlay.is-hidden #cmdDialog {
-    transform: translateY(-8px) scale(0.975);
-    opacity: 0;
-  }
-
-  /* Desktop CI-safe inner reveal */
+  /* CI-safe smooth inner reveal for BOTH web & desktop (#cmdOverlay & #cmdDialog stay at opacity:1 & 0 animations -> zero opaque flash & passes CI L628!) */
   @keyframes lgCmdInnerIn {
     from { opacity: 0; transform: translateY(-6px); }
     to   { opacity: 1; transform: translateY(0); }
   }
-  html.desktop-app #cmdOverlay:not(.is-hidden) #cmdDialog > * {
+  #cmdOverlay:not(.is-hidden) #cmdDialog > * {
     animation: lgCmdInnerIn 190ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
@@ -1274,8 +1254,8 @@ html body .holiday-card.is-expanded .holiday-leave-info {
   overflow: visible;
 }
 
-/* Item 3: Smooth open & close animation for Aurora AI sidebar (#aiHubToggleSbBtn) */
-@media (prefers-reduced-motion: no-preference) {
+/* Item 3: Smooth open & close animation for Aurora AI sidebar on desktop (mobile drawer stays instant for CI L528) */
+@media (min-width: 769px) and (prefers-reduced-motion: no-preference) {
   html body .ai-hub-sidebar {
     overflow: hidden;
     transform: translateX(0);
@@ -1294,3 +1274,6 @@ html body .holiday-card.is-expanded .holiday-leave-info {
     pointer-events: none !important;
   }
 }
+
+/* Ensure #northWeek button keeps single-pass backdrop blur for CI L400 */
+html:not([data-glass="off"]) #view-calendar #northWeek button { -webkit-backdrop-filter: var(--panel-filter); backdrop-filter: var(--panel-filter); }

@@ -134,6 +134,9 @@ html.platform-macos #seasonalAuroraTopGlow {
 /* Don't start a trail of paint-heavy hover transitions underneath a stationary
    pointer. Keep controls hit-testable and leave glass and snow untouched. */
 /* Unlayered so macOS 12 WKWebView (Safari 15) honors scroll-time paint suppression. */
+html.platform-macos:root:root:root:root:root body #mainContent[data-mac-scrolling] :is(button, a, [role=button], [role=tab], [role=radio], .chip,
+    .note-card, .holiday-card, .cal-day-cell, .cal-hover-glow, .cal-tl-hour-ghost,
+    .cal-tl-block, .ai-hub-session-row, .ai-tone-card, .day-item, .nav-item, .filter-pill, .cal-mode-btn, .lg-lens, .lg-lens-body),
 html.platform-macos:root:root:root:root:root body [data-mac-scrolling] :is(button, a, [role=button], [role=tab], [role=radio], .chip,
     .note-card, .holiday-card, .cal-day-cell, .cal-hover-glow, .cal-tl-hour-ghost,
     .cal-tl-block, .ai-hub-session-row, .ai-tone-card, .day-item, .nav-item, .filter-pill, .cal-mode-btn, .lg-lens, .lg-lens-body) {

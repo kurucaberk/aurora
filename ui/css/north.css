@@ -2486,7 +2486,7 @@ html[data-glass="off"] body .search-box .search-input {
 
   /* Targeted smooth transitions on interactive controls (even in perf-lite, without wildcard overhead) */
   html:root:root:is(.demo-app.perf-lite, :root) body :is(
-    button:not(#aiHubClosePrefsBtn),
+    button,
     .nav-item,
     .chip,
     .role-badge,
@@ -2495,7 +2495,7 @@ html[data-glass="off"] body .search-box .search-input {
     .notes-sort-trigger,
     .notes-sort-option,
     .cmd-trigger-pill,
-    .icon-action-btn:not(#aiHubClosePrefsBtn),
+    .icon-action-btn,
     .note-check-btn,
     .quick-voice-btn,
     .quick-send-btn,
@@ -2508,9 +2508,9 @@ html[data-glass="off"] body .search-box .search-input {
     .toggle-switch,
     .toast
   ) {
-    transition-property: background-color, border-color, box-shadow, color, opacity, transform, filter !important;
-    transition-duration: var(--dur-base) !important;
-    transition-timing-function: var(--ease-smooth) !important;
+    transition-property: background-color, border-color, box-shadow, color, opacity, transform, filter;
+    transition-duration: var(--dur-base);
+    transition-timing-function: var(--ease-smooth);
   }
 
   /* Glass cards & cells: smooth border/glow only (never transform/filter -> zero blur glitch) */

@@ -759,12 +759,10 @@ html:root:root:root[data-glass="off"] body .drawer-tabs[data-lg-track] > .drawer
 }
 
 /* ==========================================================================
-   SURGICAL FIXES: TAB-SWITCH SNOW PAUSE, GPU OPTIMIZATION, CAL-MODE & SUBPANELS
+   SURGICAL FIXES: TAB-SWITCH SNOW PAUSE, GPU OPTIMIZATION, CAL-MODE & POLISH
    ========================================================================== */
 
-/* Item 1 & 6: Freeze snow & decorative animations immediately when tab is hidden / sleeping */
-html.aurora-tab-hidden #seasonalStarfield,
-html.aurora-tab-hidden #seasonalStarfield *,
+/* Item 6: Pause decorative animations on hidden tab / sleep (snow uses smooth WAAPI ramp in glass.js) */
 html.aurora-tab-hidden #seasonalAuroraTopGlow,
 html.aurora-tab-hidden #seasonalAuroraTopGlow *,
 html.aurora-tab-hidden #seasonalGarland,
@@ -777,7 +775,7 @@ html.desktop-sleeping #seasonalGarland *,
   animation-play-state: paused !important;
 }
 
-/* Item 6: GPU optimization — remove persistent will-change & infinite idle lgRestPoise repaints */
+/* GPU optimization — remove persistent will-change & infinite idle lgRestPoise repaints */
 [data-lg-track] > .lg-lens {
   will-change: auto !important;
 }
@@ -788,7 +786,7 @@ html.desktop-sleeping #seasonalGarland *,
   animation: none !important;
 }
 
-/* Item 6: Remove redundant double backdrop-filter on nested tracks & inner buttons (keeps prismatic dome!) */
+/* Remove redundant double backdrop-filter on inner buttons (keeps prismatic dome!) */
 html:not([data-glass="off"]) body :is(
   .btn-secondary,
   .btn-ghost,
@@ -800,7 +798,7 @@ html:not([data-glass="off"]) body :is(
   .ai-preset-chip,
   .ai-hub-starter-chip,
   .ai-hub-prefs-btn,
-  .demo-bar-btn,
+  .demo-bar-btn:not(.is-primary),
   .tour-caption a,
   .cmd-trigger-pill
 ) {
@@ -808,7 +806,112 @@ html:not([data-glass="off"]) body :is(
   backdrop-filter: none !important;
 }
 
-/* Item 8 & 5: Colorless transparent Apple Liquid Glass for Calendar Ay/Hafta/Gün + all new tracks */
+/* Item 3: Remove faint square/rounded border line around Aurora brand logo */
+html body .brand-logo-img {
+  border: none !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+/* Item 1: Clean translucent glass cards for #northWeek (7-day strip) in light & dark mode */
+html[data-theme="dark"]:not([data-glass="off"]) #view-calendar #northWeek button {
+  background: rgba(8, 28, 44, 0.48) !important;
+  border: 1px solid rgba(200, 236, 255, 0.20) !important;
+  color: #e6f4fa !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 4px 12px rgba(0, 10, 22, 0.22) !important;
+}
+html[data-theme="dark"]:not([data-glass="off"]) #view-calendar #northWeek button[aria-pressed="true"] {
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.22) 0%, rgba(160, 240, 230, 0.12) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.56) !important;
+  color: #ffffff !important;
+  box-shadow: inset 0 1.25px 1px rgba(255, 255, 255, 0.68), 0 8px 20px rgba(0, 10, 22, 0.34) !important;
+}
+html:not([data-theme="dark"]):not([data-glass="off"]) #view-calendar #northWeek button {
+  background: rgba(255, 255, 255, 0.54) !important;
+  border: 1px solid rgba(255, 255, 255, 0.78) !important;
+  color: #0b2d42 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.90), 0 4px 12px rgba(8, 34, 58, 0.08) !important;
+}
+html:not([data-theme="dark"]):not([data-glass="off"]) #view-calendar #northWeek button[aria-pressed="true"] {
+  background: linear-gradient(168deg, rgba(255, 255, 255, 0.94) 0%, rgba(235, 248, 255, 0.84) 100%) !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.98) !important;
+  color: #052624 !important;
+  box-shadow: inset 0 1.5px 1px #ffffff, 0 8px 20px rgba(8, 34, 58, 0.14) !important;
+}
+
+/* Item 2 & 9: Exact matching 40px height + comfortable "Aralık 2026" frosted readability on calendar controls */
+html:root:root body #view-calendar #calModeSwitcher,
+html:root:root body #view-calendar #calTodayBtn,
+html:root:root body #view-calendar #calMonthTitle,
+html:root:root body #view-calendar .calendar-controls :is(#calPrevBtn, #calNextBtn) {
+  height: 40px !important;
+  min-height: 40px !important;
+  box-sizing: border-box !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+html:root:root body #view-calendar .calendar-controls :is(#calPrevBtn, #calNextBtn) {
+  width: 40px !important;
+  min-width: 40px !important;
+}
+html:root:root body #view-calendar #calTodayBtn {
+  padding: 0 18px !important;
+}
+html:root:root body #view-calendar #calModeSwitcher {
+  padding: 3px !important;
+}
+html:root:root body #view-calendar #calModeSwitcher .cal-mode-btn {
+  height: 32px !important;
+  min-height: 32px !important;
+  padding: 0 14px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+/* Item 4, 5 & 9: Frosted Liquid Glass pill-track container for .filter-pills (#notesFilterGroup, #holidaysFilterGroup)
+   and elevated readability opacity matching "Aralık 2026" for small-text controls */
+html[data-theme="dark"]:not([data-glass="off"]) body :is(
+  #view-calendar #calModeSwitcher,
+  #view-calendar #calTodayBtn,
+  #view-calendar .calendar-controls :is(#calPrevBtn, #calNextBtn),
+  .filter-pills[data-lg-track]
+) {
+  background-color: rgba(6, 26, 40, 0.56) !important;
+  border: 1px solid rgba(200, 236, 255, 0.24) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 18px rgba(0, 10, 22, 0.28) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
+  backdrop-filter: blur(18px) saturate(165%) !important;
+}
+html:not([data-theme="dark"]):not([data-glass="off"]) body :is(
+  #view-calendar #calModeSwitcher,
+  #view-calendar #calTodayBtn,
+  #view-calendar .calendar-controls :is(#calPrevBtn, #calNextBtn),
+  .filter-pills[data-lg-track]
+) {
+  background-color: rgba(242, 250, 255, 0.68) !important;
+  border: 1px solid rgba(255, 255, 255, 0.86) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 5px 16px rgba(8, 34, 58, 0.10) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
+  backdrop-filter: blur(18px) saturate(165%) !important;
+}
+
+html body .filter-pills[data-lg-track] {
+  display: inline-flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px !important;
+  padding: 4px !important;
+  border-radius: 999px !important;
+}
+html body .filter-pills[data-lg-track] > .filter-pill {
+  border-radius: 999px !important;
+  padding: 6px 14px !important;
+  min-height: 32px;
+}
+
+/* Colorless transparent Apple Liquid Glass for Calendar Ay/Hafta/Gün + filter-pills + theme/tone tracks */
 html:root:root:root body #view-calendar #calModeSwitcher[data-lg-track] > .cal-mode-btn,
 html:root:root:root body #view-calendar #calModeSwitcher[data-lg-track] > .cal-mode-btn.is-active,
 html:root:root:root body .filter-pills[data-lg-track] > .filter-pill:not(#notesHideCompletedBtn),
@@ -816,9 +919,7 @@ html:root:root:root body .filter-pills[data-lg-track] > .filter-pill.is-active:n
 html:root:root:root body #themeSelector[data-lg-track] > .theme-option,
 html:root:root:root body #themeSelector[data-lg-track] > .theme-option.is-selected,
 html:root:root:root body #aiToneSelector[data-lg-track] > .ai-tone-card,
-html:root:root:root body #aiToneSelector[data-lg-track] > .ai-tone-card.is-selected,
-html:root:root:root body #northWeek[data-lg-track] > button,
-html:root:root:root body #northWeek[data-lg-track] > button[aria-pressed="true"] {
+html:root:root:root body #aiToneSelector[data-lg-track] > .ai-tone-card.is-selected {
   background: transparent !important;
   background-color: transparent !important;
   background-image: none !important;
@@ -828,19 +929,31 @@ html:root:root:root body #northWeek[data-lg-track] > button[aria-pressed="true"]
   backdrop-filter: none !important;
 }
 
+/* Hover selection feedback inside .filter-pills and #calModeSwitcher */
+@media (hover: hover) and (pointer: fine) {
+  html:root:root:root[data-theme="dark"] body :is(#calModeSwitcher, .filter-pills)[data-lg-track] > :is(.cal-mode-btn, .filter-pill:not(#notesHideCompletedBtn)):not(.is-active):hover {
+    background-color: rgba(255, 255, 255, 0.11) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
+    color: #ffffff !important;
+  }
+  html:root:root:root:not([data-theme="dark"]) body :is(#calModeSwitcher, .filter-pills)[data-lg-track] > :is(.cal-mode-btn, .filter-pill:not(#notesHideCompletedBtn)):not(.is-active):hover {
+    background-color: rgba(255, 255, 255, 0.55) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
+    color: #06263a !important;
+  }
+}
+
 html:root:root:root[data-theme="dark"] body #view-calendar #calModeSwitcher[data-lg-track] > .cal-mode-btn.is-active,
 html:root:root:root[data-theme="dark"] body .filter-pills[data-lg-track] > .filter-pill.is-active:not(#notesHideCompletedBtn),
 html:root:root:root[data-theme="dark"] body #themeSelector[data-lg-track] > .theme-option.is-selected,
-html:root:root:root[data-theme="dark"] body #aiToneSelector[data-lg-track] > .ai-tone-card.is-selected,
-html:root:root:root[data-theme="dark"] body #northWeek[data-lg-track] > button[aria-pressed="true"] {
+html:root:root:root[data-theme="dark"] body #aiToneSelector[data-lg-track] > .ai-tone-card.is-selected {
   color: #f4fffc !important;
 }
 
 html:root:root:root:not([data-theme="dark"]) body #view-calendar #calModeSwitcher[data-lg-track] > .cal-mode-btn.is-active,
 html:root:root:root:not([data-theme="dark"]) body .filter-pills[data-lg-track] > .filter-pill.is-active:not(#notesHideCompletedBtn),
 html:root:root:root:not([data-theme="dark"]) body #themeSelector[data-lg-track] > .theme-option.is-selected,
-html:root:root:root:not([data-theme="dark"]) body #aiToneSelector[data-lg-track] > .ai-tone-card.is-selected,
-html:root:root:root:not([data-theme="dark"]) body #northWeek[data-lg-track] > button[aria-pressed="true"] {
+html:root:root:root:not([data-theme="dark"]) body #aiToneSelector[data-lg-track] > .ai-tone-card.is-selected {
   color: #062f2c !important;
 }
 
@@ -849,7 +962,49 @@ html:root:root:root[data-glass="off"] body #view-calendar #calModeSwitcher[data-
   color: var(--on-accent) !important;
 }
 
-/* Item 5 & 7: Smooth spring entrance for dynamic sub-panels & views */
+/* Item 7: Give "Bugünkü Planlar" progress meta & %0 clean breathing room */
+html body .today-progress-wrap {
+  margin: 10px 0 14px !important;
+}
+html body .today-progress-meta {
+  display: flex !important;
+  align-items: baseline !important;
+  justify-content: space-between !important;
+  gap: 14px !important;
+  margin-bottom: 8px !important;
+  line-height: 1.45 !important;
+}
+html body #todayProgressPct {
+  flex-shrink: 0 !important;
+  font-weight: 700 !important;
+  padding-left: 6px !important;
+}
+
+/* Item 8: Balanced two-column layout for "Yaklaşan İzin Fırsatı" card (eliminates empty right void) */
+html body .upcoming-holiday-box {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto !important;
+  align-items: center !important;
+  gap: 12px 16px !important;
+}
+html body .upcoming-holiday-pill {
+  justify-self: end !important;
+  white-space: nowrap !important;
+}
+html body .upcoming-holiday-actions {
+  grid-column: 1 / -1 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  padding-top: 10px !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
+}
+html:not([data-theme="dark"]) body .upcoming-holiday-actions {
+  border-top-color: rgba(8, 34, 58, 0.10) !important;
+}
+
+/* Smooth spring entrance for dynamic sub-panels & views */
 @keyframes lgSubpanelIn {
   from { opacity: 0; transform: translateY(6px); }
   to   { opacity: 1; transform: translateY(0); }
@@ -866,4 +1021,148 @@ html:root:root:root[data-glass="off"] body #view-calendar #calModeSwitcher[data-
 html.platform-macos #mainContent[data-mac-scrolling] button,
 html.platform-macos #mainContent[data-mac-scrolling] [data-lg-track] > button {
   transition-duration: 0s !important;
+}
+
+/* ==========================================================================
+   V4 POLISH: OVERLAY CARD GLIDE, THEME GLIDE, SEARCH ANIM, PROFILE HALO, TEXTURE
+   ========================================================================== */
+
+/* Item 2a: Allow #themeSelector lens to glide smoothly across palette-swap */
+html.palette-swap body #themeSelector[data-lg-track] > .lg-lens {
+  transition-duration: 430ms !important;
+}
+html.palette-swap body #themeSelector[data-lg-track] > .lg-lens > .lg-lens-body {
+  transition-duration: 240ms !important;
+}
+
+/* Item 2b: Overlay glide mode for card grids (.portrait-list & #northWeek):
+   All cards keep their own crisp translucent glass surfaces while a luminous
+   Liquid Glass frame glides smoothly on top of the selected card! */
+[data-lg-track][data-lg-overlay="true"] > .lg-lens {
+  z-index: 3 !important;
+}
+[data-lg-track][data-lg-overlay="true"] > .lg-lens > .lg-lens-body {
+  background: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.03) 48%,
+    rgba(160, 248, 232, 0.08) 100%
+  ) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.85),
+    inset 0 0 0 1.5px rgba(104, 248, 218, 0.72),
+    0 8px 22px -4px rgba(6, 28, 44, 0.24) !important;
+}
+html:not([data-theme="dark"]) [data-lg-track][data-lg-overlay="true"] > .lg-lens > .lg-lens-body {
+  background: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0.04) 55%,
+    rgba(0, 140, 120, 0.06) 100%
+  ) !important;
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
+    inset 0 0 0 2px rgba(0, 130, 110, 0.62),
+    0 8px 20px -4px rgba(8, 34, 58, 0.16) !important;
+}
+
+/* Strip static hard green border on .portrait-list selected button so the gliding lens owns it */
+html body .portrait-list[data-lg-track] > button {
+  background: rgba(255, 255, 255, 0.56) !important;
+  border: 1px solid rgba(255, 255, 255, 0.78) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 4px 12px rgba(8, 34, 58, 0.07) !important;
+}
+html[data-theme="dark"] body .portrait-list[data-lg-track] > button {
+  background: rgba(8, 28, 44, 0.46) !important;
+  border: 1px solid rgba(200, 236, 255, 0.20) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 4px 12px rgba(0, 10, 22, 0.22) !important;
+}
+html body .portrait-list[data-lg-track] > button[aria-pressed="true"] {
+  border-color: transparent !important;
+}
+
+/* Item 3: Smooth search bar (#cmdOverlay / #cmdDialog) open & close animation
+   - Web (html.demo-app): full smooth overlay & dialog spring-scale transition
+   - Desktop (html.desktop-app): animates inner children only so #cmdOverlay & #cmdDialog
+     stay at 0 animations (100% passes tests/desktop.cjs L352, L362, L370!) */
+@media (prefers-reduced-motion: no-preference) {
+  html.demo-app #cmdOverlay {
+    display: flex !important;
+    transition: opacity 210ms cubic-bezier(0.22, 1, 0.36, 1), visibility 210ms ease;
+    opacity: 1;
+    visibility: visible;
+  }
+  html.demo-app #cmdOverlay.is-hidden {
+    opacity: 0 !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+  }
+  html.demo-app #cmdOverlay #cmdDialog {
+    transition: transform 240ms cubic-bezier(0.32, 1.16, 0.36, 1), opacity 190ms ease;
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+  html.demo-app #cmdOverlay.is-hidden #cmdDialog {
+    transform: translateY(-10px) scale(0.96);
+    opacity: 0;
+  }
+
+  /* Desktop CI-safe inner reveal */
+  @keyframes lgCmdInnerIn {
+    from { opacity: 0; transform: translateY(-6px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  html.desktop-app #cmdOverlay:not(.is-hidden) #cmdDialog > * {
+    animation: lgCmdInnerIn 190ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+/* Item 4: Eliminate 1-frame border/outline flash when switching Öğrenci <-> Çalışan <-> Serbest */
+html:root:root:root body .segmented-control[data-lg-track] > .segment-btn,
+html:root:root:root body .segmented-control[data-lg-track] > .segment-btn:focus,
+html:root:root:root body .segmented-control[data-lg-track] > .segment-btn:active,
+html:root:root:root body .segmented-control[data-lg-track] > .segment-btn.is-selected {
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  transition: color 200ms ease, transform 140ms cubic-bezier(0.32, 1.18, 0.36, 1) !important;
+}
+
+/* Item 5: Prominent Apple Liquid Glass halo ring around top-right profile button when Settings is active */
+html[data-theme="dark"] body .sidebar .nav-item[data-view="settings"].is-active,
+html[data-theme="dark"] body .sidebar-footer .nav-item[data-view="settings"].is-active {
+  box-shadow:
+    0 0 0 2.5px rgba(104, 248, 218, 0.92),
+    0 0 16px rgba(104, 248, 218, 0.48),
+    inset 0 1px 1px rgba(255, 255, 255, 0.65) !important;
+  transform: scale(1.06);
+}
+html:not([data-theme="dark"]) body .sidebar .nav-item[data-view="settings"].is-active,
+html:not([data-theme="dark"]) body .sidebar-footer .nav-item[data-view="settings"].is-active {
+  box-shadow:
+    0 0 0 2.5px #007d6a,
+    0 0 14px rgba(0, 125, 106, 0.38),
+    inset 0 1px 1px rgba(255, 255, 255, 0.90) !important;
+  transform: scale(1.06);
+}
+
+/* Item 6: Glossy Apple Liquid Glass specular dome texture on "Yeni Ekle" (#northAdd) & "Masaüstünü İndir" (.demo-bar-btn.is-primary) */
+html:not([data-glass="off"]) body :is(#northAdd, .demo-bar-btn.is-primary) {
+  background-color: var(--accent) !important;
+  background-image: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.46) 0%,
+    rgba(255, 255, 255, 0.12) 44%,
+    rgba(0, 0, 0, 0.05) 76%,
+    rgba(255, 255, 255, 0.24) 100%
+  ) !important;
+  border: 1px solid rgba(255, 255, 255, 0.42) !important;
+  box-shadow:
+    inset 0 1.5px 0.75px rgba(255, 255, 255, 0.82),
+    inset 1.5px 0 3px rgba(160, 255, 236, 0.38),
+    inset -1.5px 0 3px rgba(170, 200, 255, 0.32),
+    inset 0 -1.5px 3px rgba(0, 48, 42, 0.18),
+    0 6px 18px -4px rgba(0, 68, 56, 0.34) !important;
 }

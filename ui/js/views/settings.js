@@ -25,7 +25,7 @@ const SettingsView = {
       profile.classList.toggle("has-portrait",i<6);
       preview.replaceChildren();
       if(i<6){preview.append(portrait(i));profile.append(portrait(i));}
-      Array.from(list.children).forEach((b,n)=>b.setAttribute("aria-pressed",String(b.dataset.icon===keys[i])));
+      list.querySelectorAll("button").forEach((b)=>b.setAttribute("aria-pressed",String(b.dataset.icon===keys[i])));
     }
     names.forEach((name,i)=>{
       if(i===1)return;

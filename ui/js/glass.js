@@ -11,8 +11,38 @@
     });
   }).observe(root,{attributes:true,attributeFilter:["data-theme"]});
 
-  // Freeze background snow & decorative animations immediately on tab switch, resume on return.
-  const syncTabVisibility = () => root.classList.toggle("aurora-tab-hidden", document.hidden);
+  // Smoothly freeze background snow on tab switch and glide back to full speed on return.
+  let snowRampRaf = 0;
+  const syncTabVisibility = () => {
+    const hidden = document.hidden;
+    root.classList.toggle("aurora-tab-hidden", hidden);
+    const snow = document.getElementById("seasonalStarfield");
+    if (!snow || typeof snow.getAnimations !== "function") return;
+    cancelAnimationFrame(snowRampRaf);
+    const anims = snow.getAnimations({ subtree: true });
+    if (hidden) {
+      for (let i = 0; i < anims.length; i++) {
+        try { anims[i].pause(); } catch (_) {}
+      }
+    } else {
+      // Wait 1 frame for tab paint, then gently ramp playbackRate 0.25 -> 1.0 over 380ms
+      snowRampRaf = requestAnimationFrame(() => {
+        const start = performance.now();
+        for (let i = 0; i < anims.length; i++) {
+          try { anims[i].playbackRate = 0.25; anims[i].play(); } catch (_) {}
+        }
+        const step = (now) => {
+          const t = Math.min(1, (now - start) / 380);
+          const rate = 0.25 + 0.75 * (1 - Math.pow(1 - t, 3));
+          for (let i = 0; i < anims.length; i++) {
+            try { anims[i].playbackRate = rate; } catch (_) {}
+          }
+          if (t < 1 && !document.hidden) snowRampRaf = requestAnimationFrame(step);
+        };
+        snowRampRaf = requestAnimationFrame(step);
+      });
+    }
+  };
   document.addEventListener("visibilitychange", syncTabVisibility, { passive: true });
   syncTabVisibility();
 
@@ -116,7 +146,8 @@
     { sel: ".drawer-tabs", item: ".drawer-tab-btn, [role=tab]", active: '.drawer-tab-btn.is-active, [aria-selected="true"]' },
     { sel: ".theme-picker, #themeSelector", item: ".theme-option, [role=radio]", active: '.theme-option.is-selected, .theme-option[aria-checked="true"]' },
     { sel: ".ai-tone-grid, #aiToneSelector", item: ".ai-tone-card, [role=radio]", active: '.ai-tone-card.is-selected, .ai-tone-card[aria-checked="true"]' },
-    { sel: "#northWeek", item: "button", active: 'button[aria-pressed="true"]' },
+    { sel: ".portrait-list", item: "button", active: 'button[aria-pressed="true"]', overlay: true },
+    { sel: "#northWeek", item: "button", active: 'button[aria-pressed="true"]', overlay: true },
   ];
 
   const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -127,6 +158,7 @@
   function setupTrack(track, cfg) {
     if (mounted.has(track)) return;
     track.setAttribute("data-lg-track", "");
+    if (cfg.overlay) track.setAttribute("data-lg-overlay", "true");
 
     const lens = document.createElement("span");
     lens.className = "lg-lens";
@@ -341,7 +373,7 @@
       refreshAll(false);
       setTimeout(() => refreshAll(true), 500);
     });
-    window.addEventListener("aurora:themechange", () => refreshAll(true));
+    window.addEventListener("aurora:themechange", () => refreshAll(false));
     document.fonts?.ready?.then(() => refreshAll(true));
   }
 

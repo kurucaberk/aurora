@@ -30,7 +30,7 @@
 
   const fine = matchMedia("(hover: hover) and (pointer: fine)");
   const controls = "button,a[href],[role=button],[role=tab],summary";
-  const skip = ":disabled,[aria-disabled=true],.cal-tl-hour-hit,.history-scrim,.day-pin,.tour-image,.sidebar-brand,#sidebarBrandBtn,.brand,.cal-day-cell,.ai-hub-session-btn,.cal-tl-block,.tb-win-btn";
+  const skip = "[data-lg-track] button,[data-lg-track] .nav-item,[data-lg-track] [role=tab],[data-lg-track] [role=radio],:disabled,[aria-disabled=true],.cal-tl-hour-hit,.history-scrim,.day-pin,.tour-image,.sidebar-brand,#sidebarBrandBtn,.brand,.cal-day-cell,.ai-hub-session-btn,.cal-tl-block,.tb-win-btn";
   // Other controls inherit their own radius. Do not measure an element on hover.
   const round = ".icon-action-btn, .icon-btn, #cmdPaletteBtn, #aiHubToggleSbBtn, #aiHubClosePrefsBtn, #aiHubAttachBtn, .ai-hub-session-del, .aurora-ambient-refresh";
   const pill = ".nav-item, .nav-links a, .btn, .btn-soft, .btn-primary, .btn-ghost, .chip, .cal-mode-btn, .filter-pill, .demo-bar-btn, .tour-picker button";
@@ -100,4 +100,172 @@
   for (const name of ["blur","resize","aurora:viewchange"]) window.addEventListener(name,clear);
   document.addEventListener("pointercancel", clear, {passive:true});
   fine.addEventListener("change",clear);
+})();
+
+// Apple Liquid Glass — morphing spring lens & resting optical poise for segmented tracks.
+(() => {
+  const TRACKS = [
+    { sel: ".tour-picker", item: "button[aria-controls]", active: 'button[aria-pressed="true"]' },
+    { sel: ".sidebar .nav-list", item: ".nav-item", active: ".nav-item.is-active" },
+    { sel: ".cal-mode-switcher, #calModeSwitcher", item: ".cal-mode-btn, button", active: '.cal-mode-btn.is-active, button[aria-pressed="true"]' },
+    { sel: ".filter-group", item: ".filter-pill, button", active: '.filter-pill.is-active, button[aria-pressed="true"]' },
+    { sel: ".segmented-control", item: "button, [role=radio]", active: '.is-active, [aria-checked="true"], [aria-pressed="true"]' },
+    { sel: ".drawer-tabs", item: ".drawer-tab-btn, [role=tab]", active: '.drawer-tab-btn.is-active, [aria-selected="true"]' },
+  ];
+
+  const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const glassOff = () => document.documentElement.getAttribute("data-glass") === "off";
+  const mounted = new WeakMap();
+
+  function setupTrack(track, cfg) {
+    if (mounted.has(track)) return;
+    track.setAttribute("data-lg-track", "");
+
+    const lens = document.createElement("span");
+    lens.className = "lg-lens";
+    lens.setAttribute("aria-hidden", "true");
+    const body = document.createElement("span");
+    body.className = "lg-lens-body";
+    lens.appendChild(body);
+    track.prepend(lens);
+
+    let lastRect = null;
+    let glideTimer = 0;
+    let initDone = false;
+
+    function place(instant) {
+      if (glassOff()) {
+        lens.style.opacity = "0";
+        return;
+      }
+      const active = track.querySelector(cfg.active);
+      if (!active || active.offsetWidth === 0 || active.offsetHeight === 0) {
+        lens.style.opacity = "0";
+        lastRect = null;
+        return;
+      }
+
+      const tr = track.getBoundingClientRect();
+      const br = active.getBoundingClientRect();
+      if (tr.width === 0 || br.width === 0) {
+        lens.style.opacity = "0";
+        return;
+      }
+
+      const x = br.left - tr.left - (track.clientLeft || 0) + track.scrollLeft;
+      const y = br.top - tr.top - (track.clientTop || 0) + track.scrollTop;
+      const w = br.width;
+      const h = br.height;
+
+      const noAnim = instant || !initDone || !lastRect || reducedMotion();
+      if (noAnim) {
+        lens.classList.add("is-instant");
+      } else {
+        lens.classList.remove("is-instant");
+        const dx = x - lastRect.x;
+        const dy = y - lastRect.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 3) {
+          const horiz = Math.abs(dx) >= Math.abs(dy);
+          const stretch = Math.min(1.11, 1.035 + dist / 1400);
+          const squash = Math.max(0.935, 1 - (stretch - 1) * 0.48);
+          lens.style.setProperty("--lg-sx", horiz ? stretch.toFixed(3) : squash.toFixed(3));
+          lens.style.setProperty("--lg-sy", horiz ? squash.toFixed(3) : stretch.toFixed(3));
+          lens.classList.remove("is-gliding");
+          void lens.offsetWidth;
+          lens.classList.add("is-gliding");
+          clearTimeout(glideTimer);
+          glideTimer = setTimeout(() => lens.classList.remove("is-gliding"), 460);
+        }
+      }
+
+      lens.style.width = w.toFixed(2) + "px";
+      lens.style.height = h.toFixed(2) + "px";
+      lens.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)`;
+      lens.style.opacity = "1";
+
+      if (noAnim) {
+        requestAnimationFrame(() => lens.classList.remove("is-instant"));
+      }
+      lastRect = { x, y, w, h };
+      initDone = true;
+    }
+
+    // Press feedback on active item
+    track.addEventListener("pointerdown", e => {
+      const btn = e.target.closest?.(cfg.item);
+      if (!btn || !track.contains(btn)) return;
+      if (btn.matches(cfg.active)) {
+        lens.classList.add("is-pressing");
+      }
+    }, { passive: true });
+
+    const endPress = () => lens.classList.remove("is-pressing");
+    track.addEventListener("pointerup", endPress, { passive: true });
+    track.addEventListener("pointercancel", endPress, { passive: true });
+    track.addEventListener("pointerleave", () => {
+      endPress();
+      lens.style.setProperty("--lg-mx", "50%");
+    }, { passive: true });
+
+    // Subtle pointer-reactive specular highlight on the resting lens
+    track.addEventListener("pointermove", e => {
+      if (e.pointerType === "touch" || reducedMotion()) return;
+      const active = track.querySelector(cfg.active);
+      if (!active || !active.contains(e.target)) return;
+      const r = active.getBoundingClientRect();
+      if (r.width > 0) {
+        const pct = Math.max(12, Math.min(88, ((e.clientX - r.left) / r.width) * 100));
+        lens.style.setProperty("--lg-mx", pct.toFixed(1) + "%");
+      }
+    }, { passive: true });
+
+    // Observe active-state attribute mutations
+    const mo = new MutationObserver(() => place(false));
+    mo.observe(track, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class", "aria-pressed", "aria-selected", "aria-checked"],
+    });
+
+    // Snap without transition on layout resize
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(() => place(true));
+      ro.observe(track);
+    }
+
+    mounted.set(track, { place });
+    requestAnimationFrame(() => place(true));
+    setTimeout(() => place(true), 120);
+  }
+
+  function scanAll(instant) {
+    for (const cfg of TRACKS) {
+      document.querySelectorAll(cfg.sel).forEach(track => {
+        if (!mounted.has(track)) setupTrack(track, cfg);
+        else mounted.get(track).place(instant);
+      });
+    }
+  }
+
+  function boot() {
+    scanAll(true);
+    // Catch dynamically rendered tracks (e.g. drawer tabs or settings views)
+    const bodyObs = new MutationObserver(() => scanAll(true));
+    bodyObs.observe(document.body, { childList: true, subtree: true });
+
+    window.addEventListener("resize", () => scanAll(true), { passive: true });
+    window.addEventListener("aurora:viewchange", () => {
+      requestAnimationFrame(() => scanAll(false));
+      setTimeout(() => scanAll(true), 220);
+    });
+    window.addEventListener("aurora:themechange", () => requestAnimationFrame(() => scanAll(true)));
+    document.fonts?.ready?.then(() => scanAll(true));
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot, { once: true });
+  } else {
+    boot();
+  }
 })();

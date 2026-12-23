@@ -116,6 +116,7 @@
   const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   const glassOff = () => document.documentElement.getAttribute("data-glass") === "off";
   const mounted = new WeakMap();
+  const mountedSet = new Set();
 
   function setupTrack(track, cfg) {
     if (mounted.has(track)) return;
@@ -130,10 +131,16 @@
     track.prepend(lens);
 
     let lastRect = null;
+    let lastActive = null;
     let glideTimer = 0;
-    let initDone = false;
+    let rafId = 0;
+    let pendingInstant = true;
 
     function place(instant) {
+      if (!track.isConnected) {
+        mountedSet.delete(track);
+        return;
+      }
       if (glassOff()) {
         lens.style.opacity = "0";
         return;
@@ -142,6 +149,7 @@
       if (!active || active.offsetWidth === 0 || active.offsetHeight === 0) {
         lens.style.opacity = "0";
         lastRect = null;
+        lastActive = null;
         return;
       }
 
@@ -157,7 +165,8 @@
       const w = br.width;
       const h = br.height;
 
-      const noAnim = instant || !initDone || !lastRect || reducedMotion();
+      const changed = active !== lastActive;
+      const noAnim = instant || !lastRect || reducedMotion();
       if (noAnim) {
         lens.classList.add("is-instant");
       } else {
@@ -165,10 +174,10 @@
         const dx = x - lastRect.x;
         const dy = y - lastRect.y;
         const dist = Math.hypot(dx, dy);
-        if (dist > 3) {
+        if (changed && dist > 3) {
           const horiz = Math.abs(dx) >= Math.abs(dy);
-          const stretch = Math.min(1.11, 1.035 + dist / 1400);
-          const squash = Math.max(0.935, 1 - (stretch - 1) * 0.48);
+          const stretch = Math.min(1.12, 1.04 + dist / 1350);
+          const squash = Math.max(0.93, 1 - (stretch - 1) * 0.48);
           lens.style.setProperty("--lg-sx", horiz ? stretch.toFixed(3) : squash.toFixed(3));
           lens.style.setProperty("--lg-sy", horiz ? squash.toFixed(3) : stretch.toFixed(3));
           lens.classList.remove("is-gliding");
@@ -188,16 +197,25 @@
         requestAnimationFrame(() => lens.classList.remove("is-instant"));
       }
       lastRect = { x, y, w, h };
-      initDone = true;
+      lastActive = active;
     }
 
-    // Press feedback on active item
+    function schedule(instant) {
+      pendingInstant = pendingInstant && instant;
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        const useInstant = pendingInstant;
+        rafId = 0;
+        pendingInstant = true;
+        place(useInstant);
+      });
+    }
+
+    // Tactile press feedback on active item
     track.addEventListener("pointerdown", e => {
       const btn = e.target.closest?.(cfg.item);
       if (!btn || !track.contains(btn)) return;
-      if (btn.matches(cfg.active)) {
-        lens.classList.add("is-pressing");
-      }
+      if (btn.matches(cfg.active)) lens.classList.add("is-pressing");
     }, { passive: true });
 
     const endPress = () => lens.classList.remove("is-pressing");
@@ -220,47 +238,77 @@
       }
     }, { passive: true });
 
-    // Observe active-state attribute mutations
-    const mo = new MutationObserver(() => place(false));
+    // Observe ONLY non-lens children so lens class changes NEVER re-trigger!
+    const mo = new MutationObserver(records => {
+      for (let i = 0; i < records.length; i++) {
+        const t = records[i].target;
+        if (t !== lens && !lens.contains(t)) {
+          schedule(false);
+          return;
+        }
+      }
+    });
     mo.observe(track, {
       subtree: true,
       attributes: true,
       attributeFilter: ["class", "aria-pressed", "aria-selected", "aria-checked"],
     });
 
-    // Snap without transition on layout resize
     if (typeof ResizeObserver !== "undefined") {
-      const ro = new ResizeObserver(() => place(true));
+      const ro = new ResizeObserver(() => schedule(true));
       ro.observe(track);
     }
 
-    mounted.set(track, { place });
-    requestAnimationFrame(() => place(true));
-    setTimeout(() => place(true), 120);
+    const ctrl = { schedule };
+    mounted.set(track, ctrl);
+    mountedSet.add(track);
+    schedule(true);
+    setTimeout(() => schedule(true), 140);
   }
 
-  function scanAll(instant) {
+  function scanNewTracks() {
     for (const cfg of TRACKS) {
       document.querySelectorAll(cfg.sel).forEach(track => {
         if (!mounted.has(track)) setupTrack(track, cfg);
-        else mounted.get(track).place(instant);
       });
     }
   }
 
+  function refreshAll(instant) {
+    mountedSet.forEach(track => {
+      const ctrl = mounted.get(track);
+      if (ctrl) ctrl.schedule(instant);
+    });
+  }
+
   function boot() {
-    scanAll(true);
-    // Catch dynamically rendered tracks (e.g. drawer tabs or settings views)
-    const bodyObs = new MutationObserver(() => scanAll(true));
+    scanNewTracks();
+    let scanRaf = 0;
+    const bodyObs = new MutationObserver(records => {
+      let relevant = false;
+      for (let i = 0; i < records.length; i++) {
+        const t = records[i].target;
+        if (t instanceof Element && !t.classList.contains("lg-lens") && !t.closest?.(".lg-lens")) {
+          relevant = true;
+          break;
+        }
+      }
+      if (!relevant || scanRaf) return;
+      scanRaf = requestAnimationFrame(() => {
+        scanRaf = 0;
+        scanNewTracks();
+      });
+    });
     bodyObs.observe(document.body, { childList: true, subtree: true });
 
-    window.addEventListener("resize", () => scanAll(true), { passive: true });
+    window.addEventListener("resize", () => refreshAll(true), { passive: true });
     window.addEventListener("aurora:viewchange", () => {
-      requestAnimationFrame(() => scanAll(false));
-      setTimeout(() => scanAll(true), 220);
+      scanNewTracks();
+      refreshAll(false);
+      setTimeout(() => refreshAll(true), 220);
     });
-    window.addEventListener("aurora:themechange", () => requestAnimationFrame(() => scanAll(true)));
-    document.fonts?.ready?.then(() => scanAll(true));
+    window.addEventListener("aurora:themechange", () => refreshAll(true));
+    document.fonts?.ready?.then(() => refreshAll(true));
   }
 
   if (document.readyState === "loading") {

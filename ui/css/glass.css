@@ -531,3 +531,181 @@ html:root:root:root[data-glass="off"] body .tour .tour-picker[data-lg-track] > b
   background-color: var(--accent) !important;
   color: var(--on-accent) !important;
 }
+/* ==========================================================================
+   APPLE WWDC LIQUID GLASS — PRISMATIC COLOR-REFRACTING DOME OVER ALL BUTTONS
+   ========================================================================== */
+
+/* Upgrade the sliding .lg-lens to crystal-clear chromatic color-bending glass */
+html[data-theme="dark"] [data-lg-track] > .lg-lens > .lg-lens-body {
+  background: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.04) 48%,
+    rgba(255, 255, 255, 0.09) 100%
+  ) !important;
+  -webkit-backdrop-filter: blur(6px) saturate(245%) contrast(1.08) brightness(1.08);
+  backdrop-filter: blur(6px) saturate(245%) contrast(1.08) brightness(1.08);
+  box-shadow:
+    inset 0 1.25px 0.75px rgba(255, 255, 255, 0.68),
+    inset 1.5px 0 3px rgba(100, 248, 220, 0.30),
+    inset -1.5px 0 3px rgba(178, 148, 255, 0.26),
+    inset 0 -1.5px 3px rgba(110, 212, 255, 0.28),
+    0 8px 22px -5px rgba(0, 0, 0, 0.40),
+    0 2px 5px rgba(0, 0, 0, 0.20) !important;
+}
+
+html:not([data-theme="dark"]) [data-lg-track] > .lg-lens > .lg-lens-body {
+  background: linear-gradient(
+    168deg,
+    rgba(255, 255, 255, 0.64) 0%,
+    rgba(255, 255, 255, 0.28) 52%,
+    rgba(244, 252, 255, 0.48) 100%
+  ) !important;
+  -webkit-backdrop-filter: blur(7px) saturate(250%) contrast(1.06) brightness(1.06);
+  backdrop-filter: blur(7px) saturate(250%) contrast(1.06) brightness(1.06);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
+    inset 1.5px 0 3px rgba(64, 218, 194, 0.26),
+    inset -1.5px 0 3px rgba(140, 152, 255, 0.24),
+    inset 0 -1.5px 2.5px rgba(84, 186, 255, 0.22),
+    0 6px 18px -4px rgba(8, 34, 58, 0.16),
+    0 1.5px 4px rgba(8, 34, 58, 0.08) !important;
+}
+
+/* Prismatic chromatic refraction ring around the curved edge of .lg-lens */
+[data-lg-track] > .lg-lens > .lg-lens-body::after {
+  inset: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  height: auto !important;
+  padding: 1.25px;
+  border-radius: inherit;
+  background: linear-gradient(
+    130deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(104, 248, 216, 0.72) 26%,
+    rgba(112, 198, 255, 0.66) 52%,
+    rgba(232, 146, 255, 0.56) 76%,
+    rgba(255, 255, 255, 0.88) 100%
+  ) !important;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  opacity: 0.78 !important;
+}
+
+/* Transparent refractive glass coating over ALL interactive buttons (site + app) */
+html:not([data-glass="off"]) body :is(
+  .btn-secondary,
+  .btn-ghost,
+  .btn-soft,
+  .icon-btn,
+  .icon-action-btn,
+  .tb-tool-btn,
+  .chip,
+  .ai-preset-chip,
+  .ai-hub-starter-chip,
+  .ai-hub-prefs-btn,
+  .demo-bar-btn,
+  .tour-caption a,
+  .cmd-trigger-pill
+) {
+  background-image: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.04) 48%,
+    rgba(255, 255, 255, 0.12) 100%
+  ) !important;
+  -webkit-backdrop-filter: blur(8px) saturate(230%) contrast(1.06) brightness(1.05);
+  backdrop-filter: blur(8px) saturate(230%) contrast(1.06) brightness(1.05);
+  border: 1px solid rgba(255, 255, 255, 0.34) !important;
+  box-shadow:
+    inset 0 1.25px 0.75px rgba(255, 255, 255, 0.64),
+    inset 1.25px 0 2.5px rgba(104, 248, 218, 0.22),
+    inset -1.25px 0 2.5px rgba(176, 152, 255, 0.20),
+    inset 0 -1.25px 2px rgba(110, 212, 255, 0.22),
+    0 5px 16px -4px rgba(6, 22, 38, 0.22) !important;
+}
+
+html:not([data-theme="dark"]):not([data-glass="off"]) body :is(
+  .btn-secondary,
+  .btn-ghost,
+  .btn-soft,
+  .icon-btn,
+  .icon-action-btn,
+  .tb-tool-btn,
+  .chip,
+  .ai-preset-chip,
+  .ai-hub-starter-chip,
+  .ai-hub-prefs-btn,
+  .demo-bar-btn,
+  .tour-caption a,
+  .cmd-trigger-pill
+) {
+  background-image: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.68) 0%,
+    rgba(255, 255, 255, 0.22) 50%,
+    rgba(245, 252, 255, 0.44) 100%
+  ) !important;
+  border: 1px solid rgba(255, 255, 255, 0.82) !important;
+  box-shadow:
+    inset 0 1.5px 0.75px rgba(255, 255, 255, 0.96),
+    inset 1.25px 0 2.5px rgba(52, 214, 190, 0.20),
+    inset -1.25px 0 2.5px rgba(132, 150, 255, 0.18),
+    inset 0 -1.25px 2px rgba(84, 186, 255, 0.18),
+    0 5px 14px -4px rgba(8, 34, 58, 0.12) !important;
+}
+
+/* Primary CTA buttons: keep exact background-color (passes CI) + add liquid glass dome & chromatic rim */
+html:not([data-glass="off"]) body :is(.btn-primary, #northAdd) {
+  background-image: linear-gradient(
+    168deg,
+    rgba(255, 255, 255, 0.42) 0%,
+    rgba(255, 255, 255, 0.08) 44%,
+    rgba(0, 0, 0, 0.04) 76%,
+    rgba(255, 255, 255, 0.18) 100%
+  ) !important;
+  box-shadow:
+    inset 0 1.5px 0.75px rgba(255, 255, 255, 0.78),
+    inset 1.5px 0 3px rgba(160, 255, 236, 0.36),
+    inset -1.5px 0 3px rgba(170, 200, 255, 0.30),
+    inset 0 -1.5px 3px rgba(0, 48, 42, 0.18),
+    0 8px 22px -4px rgba(0, 68, 56, 0.30) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html:not([data-glass="off"]) body :is(
+    .btn-secondary,
+    .btn-ghost,
+    .btn-soft,
+    .icon-btn,
+    .icon-action-btn,
+    .tb-tool-btn,
+    .chip,
+    .ai-preset-chip,
+    .ai-hub-starter-chip,
+    .ai-hub-prefs-btn,
+    .demo-bar-btn,
+    .tour-caption a,
+    .cmd-trigger-pill
+  ):hover {
+    border-color: rgba(255, 255, 255, 0.54) !important;
+    box-shadow:
+      inset 0 1.5px 1px rgba(255, 255, 255, 0.86),
+      inset 2px 0 4px rgba(104, 248, 218, 0.38),
+      inset -2px 0 4px rgba(208, 152, 255, 0.34),
+      inset 0 -1.5px 3px rgba(110, 212, 255, 0.36),
+      0 8px 22px -4px rgba(6, 22, 38, 0.28) !important;
+  }
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  html body :is(.btn-secondary, .btn-ghost, .btn-soft, .btn-primary, #northAdd, .icon-btn, .chip, .demo-bar-btn) {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background-image: none !important;
+  }
+}

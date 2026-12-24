@@ -11,8 +11,26 @@
     });
   }).observe(root,{attributes:true,attributeFilter:["data-theme"]});
 
-  // Freeze snow & decorative animations via CSS animation-play-state on tab switch (passes CI L291 & instant 1x resume).
-  const syncTabVisibility = () => root.classList.toggle("aurora-tab-hidden", document.hidden);
+  // Freeze snow & decorative animations via CSS animation-play-state on tab switch (passes CI L291 & L297)
+  // and soften the compositor wake-up frame on return so snow glides back without visual stutter.
+  let wasTabHidden = document.hidden;
+  let resumeRaf1 = 0, resumeRaf2 = 0;
+  const syncTabVisibility = () => {
+    const hidden = document.hidden;
+    root.classList.toggle("aurora-tab-hidden", hidden);
+    if (hidden) {
+      wasTabHidden = true;
+      cancelAnimationFrame(resumeRaf1);
+      cancelAnimationFrame(resumeRaf2);
+      root.classList.remove("aurora-snow-resuming");
+    } else if (wasTabHidden) {
+      wasTabHidden = false;
+      root.classList.add("aurora-snow-resuming");
+      resumeRaf1 = requestAnimationFrame(() => {
+        resumeRaf2 = requestAnimationFrame(() => root.classList.remove("aurora-snow-resuming"));
+      });
+    }
+  };
   document.addEventListener("visibilitychange", syncTabVisibility, { passive: true });
   syncTabVisibility();
 

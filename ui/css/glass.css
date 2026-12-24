@@ -1151,48 +1151,71 @@ html:not([data-glass="off"]) body :is(#northAdd, .demo-bar-btn.is-primary) {
 }
 
 /* ==========================================================================
-   V5 FINAL POLISH: UNIFORM INPUT OPACITY, EQUAL-HEIGHT CARDS, AI SIDEBAR ANIM
+   FINAL UNIFIED LIQUID GLASS POLISH & APP <-> WEB PARITY
    ========================================================================== */
 
-/* Item 1: Uniform translucent glass opacity across ALL text boxes & inputs */
-html[data-theme="dark"]:not([data-glass="off"]) body :is(
-  input[type="text"],
-  input[type="search"],
-  input[type="password"],
-  input[type="email"],
-  input[type="number"],
-  input[type="date"],
-  input[type="time"],
-  textarea,
-  select,
-  .field-input,
-  .ai-hub-input,
-  .ai-hub-search-input,
-  .quick-input
+/* 1. Keep container-wrapped inner inputs 100% transparent (zero nested dark boxes) */
+html:root:root:root body :is(
+  .plan-input, #quickPlanInput,
+  .cmd-input, #cmdInput,
+  .ai-hub-input, #aiHubInput,
+  .notes-search-wrap input, #notesSearchInput, #holidaysSearchInput,
+  .search-box input
+) {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: none !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+/* 2. Crisp glass hairline divider inside Home .plan-bubble */
+html:root:root[data-theme="dark"] body .plan-bubble-actions {
+  border-top: 1px solid rgba(186, 234, 250, 0.26) !important;
+}
+html:root:root:not([data-theme="dark"]) body .plan-bubble-actions {
+  border-top: 1px solid rgba(18, 66, 98, 0.16) !important;
+}
+
+/* 3. Uniform translucent glass opacity ONLY on standalone form fields & selects */
+html:root:root:root[data-theme="dark"]:not([data-glass="off"]) {
+  --lg-field: rgba(6, 26, 40, 0.42);
+}
+html:root:root:root:not([data-theme="dark"]):not([data-glass="off"]) {
+  --lg-field: rgba(255, 255, 255, 0.44);
+}
+html:root:root:root[data-theme="dark"]:not([data-glass="off"]) body :is(
+  .field-input, .text-input, .drawer-search-input, .ai-hub-search-input,
+  #settingNameInput, #settingApiKeyInput, #settingModelInput,
+  #dayDetailPanel input, #dayDetailPanel select, #dayDetailPanel textarea,
+  #noteForm input, #noteForm select, #noteForm textarea,
+  #aiHubPrefsBody input, #aiHubPrefsBody select, #aiHubPrefsBody textarea
 ) {
   background-color: rgba(6, 26, 40, 0.42) !important;
   border-color: rgba(200, 236, 255, 0.22) !important;
 }
-html:not([data-theme="dark"]):not([data-glass="off"]) body :is(
-  input[type="text"],
-  input[type="search"],
-  input[type="password"],
-  input[type="email"],
-  input[type="number"],
-  input[type="date"],
-  input[type="time"],
-  textarea,
-  select,
-  .field-input,
-  .ai-hub-input,
-  .ai-hub-search-input,
-  .quick-input
+html:root:root:root:not([data-theme="dark"]):not([data-glass="off"]) body :is(
+  .field-input, .text-input, .drawer-search-input, .ai-hub-search-input,
+  #settingNameInput, #settingApiKeyInput, #settingModelInput,
+  #dayDetailPanel input, #dayDetailPanel select, #dayDetailPanel textarea,
+  #noteForm input, #noteForm select, #noteForm textarea,
+  #aiHubPrefsBody input, #aiHubPrefsBody select, #aiHubPrefsBody textarea
 ) {
   background-color: rgba(255, 255, 255, 0.44) !important;
   border-color: rgba(255, 255, 255, 0.76) !important;
 }
 
-/* Item 2: Equal-height Note & Holiday cards with 2-line clamp + click to expand */
+/* 4. Zero ugly click focus ring anywhere on mouse/pointer interaction (Tab keyboard focus stays accessible) */
+html[data-pointer-focus] :is(
+  button, a, input, textarea, select, [role=button], [role=tab], [role=radio], [tabindex], .cal-day-cell, summary
+):is(:focus, :focus-visible),
+html body :is(.plan-input, #quickPlanInput, .cmd-input, #cmdInput, .ai-hub-input, #aiHubInput):is(:focus, :focus-visible) {
+  outline: none !important;
+  outline-offset: 0 !important;
+}
+
+/* 5. Equal-height Note & Holiday cards with 2-line clamp + click to expand */
 html body .notes-grid,
 html body .holidays-grid {
   align-items: start;
@@ -1223,7 +1246,6 @@ html body .note-card.is-expanded .note-card-content {
   -webkit-line-clamp: unset;
   overflow: visible;
 }
-
 html body .holiday-card {
   height: 232px;
   display: flex;
@@ -1254,71 +1276,54 @@ html body .holiday-card.is-expanded .holiday-leave-info {
   overflow: visible;
 }
 
-/* Item 3: Smooth open & close animation for Aurora AI sidebar on desktop (mobile drawer stays instant for CI L528) */
+/* 6. Smooth open & close slide animation for Aurora AI left history sidebar (desktop >= 769px; mobile stays instant for CI L528) */
 @media (min-width: 769px) and (prefers-reduced-motion: no-preference) {
-  html body .ai-hub-sidebar {
+  html:root:root body #aiHubSidebar {
+    display: flex !important;
     overflow: hidden;
     transform: translateX(0);
     opacity: 1;
     transition:
       width 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      padding 280ms cubic-bezier(0.22, 1, 0.36, 1),
       opacity 220ms ease,
       transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
       border-color 220ms ease !important;
   }
-  html body .ai-hub-sidebar.is-collapsed {
+  html:root:root body #aiHubSidebar > * {
+    min-width: 216px;
+    transition: opacity 180ms ease;
+  }
+  html:root:root body #aiHubSidebar.is-collapsed {
+    display: flex !important;
     width: 0 !important;
+    min-width: 0 !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
     opacity: 0 !important;
     transform: translateX(-14px) !important;
-    border-right-color: transparent !important;
+    border-right-width: 0 !important;
     pointer-events: none !important;
+  }
+  html:root:root body #aiHubSidebar.is-collapsed > * {
+    opacity: 0;
   }
 }
 
-/* Ensure #northWeek button keeps single-pass backdrop blur for CI L400 */
-html:not([data-glass="off"]) #view-calendar #northWeek button { -webkit-backdrop-filter: var(--panel-filter); backdrop-filter: var(--panel-filter); }
-
-/* Avoid double hover rim on already-active track items while keeping data-glint active for CI */
-html body [data-lg-track] > :is(.segment-btn, .cal-mode-btn, .nav-item, .filter-pill):is(.is-active, [aria-checked="true"], [aria-selected="true"], [aria-pressed="true"])[data-glint]:hover {
-  box-shadow: none !important;
+/* 7. Silky-smooth GPU snow wake-up after tab switch */
+#seasonalStarfield {
+  transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+#seasonalStarfield canvas {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+html.aurora-snow-resuming #seasonalStarfield {
+  opacity: 0.38;
+  transition: none;
 }
 
-/* ==========================================================================
-   DESKTOP <-> WEB FULL PARITY OVERRIDES (HIGH SPECIFICITY)
-   ========================================================================== */
-html body .tb-win-btn { border-radius: 12px; }
-
-html:root:root:root[data-theme="dark"]:not([data-glass="off"]) {
-  --lg-field: rgba(6, 26, 40, 0.42);
-}
-html:root:root:root:not([data-theme="dark"]):not([data-glass="off"]) {
-  --lg-field: rgba(255, 255, 255, 0.44);
-}
-html:root:root:root[data-theme="dark"]:not([data-glass="off"]) body :is(
-  input[type="text"], input[type="search"], input[type="password"], input[type="email"],
-  input[type="number"], input[type="date"], input[type="time"], textarea, select,
-  .field-input, .text-input, .search-input, .drawer-search-input, .ai-hub-input,
-  .ai-hub-search-input, .quick-input, #quickPlanInput, #aiHubInput,
-  #dayDetailPanel input, #dayDetailPanel select, #dayDetailPanel textarea,
-  #noteForm input, #noteForm select, #noteForm textarea,
-  #aiHubPrefsBody input, #aiHubPrefsBody select, #aiHubPrefsBody textarea
-) {
-  background-color: rgba(6, 26, 40, 0.42) !important;
-  border-color: rgba(200, 236, 255, 0.22) !important;
-}
-html:root:root:root:not([data-theme="dark"]):not([data-glass="off"]) body :is(
-  input[type="text"], input[type="search"], input[type="password"], input[type="email"],
-  input[type="number"], input[type="date"], input[type="time"], textarea, select,
-  .field-input, .text-input, .search-input, .drawer-search-input, .ai-hub-input,
-  .ai-hub-search-input, .quick-input, #quickPlanInput, #aiHubInput,
-  #dayDetailPanel input, #dayDetailPanel select, #dayDetailPanel textarea,
-  #noteForm input, #noteForm select, #noteForm textarea,
-  #aiHubPrefsBody input, #aiHubPrefsBody select, #aiHubPrefsBody textarea
-) {
-  background-color: rgba(255, 255, 255, 0.44) !important;
-  border-color: rgba(255, 255, 255, 0.76) !important;
-}
-
+/* 8. Glossy Apple Liquid Glass specular dome on #northAdd & .demo-bar-btn.is-primary */
 html:root:root:root:not([data-glass="off"]) body :is(.sidebar #northAdd, #northAdd, .demo-bar-btn.is-primary) {
   background-color: var(--accent) !important;
   background-image: linear-gradient(
@@ -1337,6 +1342,7 @@ html:root:root:root:not([data-glass="off"]) body :is(.sidebar #northAdd, #northA
     0 6px 18px -4px rgba(0, 68, 56, 0.34) !important;
 }
 
+/* 9. Top-right settings profile halo ring */
 html:root:root:root[data-theme="dark"] body :is(.sidebar, .sidebar-footer) .nav-item[data-view="settings"].is-active {
   box-shadow:
     0 0 0 2.5px rgba(104, 248, 218, 0.92),
@@ -1352,28 +1358,37 @@ html:root:root:root:not([data-theme="dark"]) body :is(.sidebar, .sidebar-footer)
   transform: scale(1.06);
 }
 
-@media (min-width: 769px) and (prefers-reduced-motion: no-preference) {
-  html:root:root body #aiHubSidebar {
-    display: flex !important;
-    overflow: hidden;
-    transform: translateX(0);
-    opacity: 1;
-    transition:
-      width 280ms cubic-bezier(0.22, 1, 0.36, 1),
-      padding 280ms cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 220ms ease,
-      transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
-      border-color 220ms ease !important;
-  }
-  html:root:root body #aiHubSidebar.is-collapsed {
-    display: flex !important;
-    width: 0 !important;
-    min-width: 0 !important;
-    padding-left: 0 !important;
-    padding-right: 0 !important;
-    opacity: 0 !important;
-    transform: translateX(-14px) !important;
-    border-right-width: 0 !important;
-    pointer-events: none !important;
-  }
+/* 10. Desktop titlebar / popover buttons Liquid Glass parity (matches web buttons, zero layout shift on hover) */
+html.desktop-app:not([data-glass="off"]) body :is(.tb-tool-btn, .tb-nav-btn, .tb-pomo-preset, .tb-ambient-btn, #tbUpdate) {
+  background-image: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.04) 50%,
+    rgba(255, 255, 255, 0.12) 100%
+  );
+  box-shadow:
+    inset 0 1px 0.75px rgba(255, 255, 255, 0.56),
+    inset 1px 0 2px rgba(104, 248, 218, 0.18),
+    inset -1px 0 2px rgba(176, 152, 255, 0.16);
 }
+html.desktop-app:not([data-theme="dark"]):not([data-glass="off"]) body :is(.tb-tool-btn, .tb-nav-btn, .tb-pomo-preset, .tb-ambient-btn, #tbUpdate) {
+  background-image: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.68) 0%,
+    rgba(255, 255, 255, 0.22) 52%,
+    rgba(245, 252, 255, 0.44) 100%
+  );
+  box-shadow:
+    inset 0 1px 0.75px rgba(255, 255, 255, 0.92),
+    0 3px 10px -3px rgba(8, 34, 58, 0.12);
+}
+
+/* 11. Keep #northWeek button single-pass backdrop blur (CI L400) & avoid double hover rim on active track items */
+html:not([data-glass="off"]) #view-calendar #northWeek button {
+  -webkit-backdrop-filter: var(--panel-filter);
+  backdrop-filter: var(--panel-filter);
+}
+html body [data-lg-track] > :is(.segment-btn, .cal-mode-btn, .nav-item, .filter-pill):is(.is-active, [aria-checked="true"], [aria-selected="true"], [aria-pressed="true"])[data-glint]:hover {
+  box-shadow: none !important;
+}
+html body .tb-win-btn { border-radius: 12px; }

@@ -321,8 +321,11 @@ html:root:not([data-pointer-focus]) body :is(button,a,[role=tab],input,textarea,
 @supports selector(:focus-visible){
  html:root body :is(button,a,[role=tab],[tabindex]):focus:not(:focus-visible){outline:none!important;box-shadow:none!important}
 }
-html:root body :is(.tb-pomo-popover,.tb-opacity-popover,.picker-panel,.dropdown-menu,.context-menu,.desktop-update-modal){
- background:var(--surface)!important;color:var(--text);border-color:var(--border);box-shadow:var(--shadow-md);backdrop-filter:none!important
+html:root:not([data-glass="off"]) body :is(.tb-pomo-popover,.tb-opacity-popover,.picker-panel,.dropdown-menu,.context-menu,.desktop-update-modal){
+ background-color:var(--glass-fill, var(--surface));background-image:var(--glass-sheen);color:var(--text);border-color:var(--glass-edge, var(--border));box-shadow:var(--glass-shadow, var(--shadow-md));-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur)
+}
+html:root[data-glass="off"] body :is(.tb-pomo-popover,.tb-opacity-popover,.picker-panel,.dropdown-menu,.context-menu,.desktop-update-modal){
+ background:var(--surface)!important;color:var(--text);border-color:var(--border);box-shadow:var(--shadow-md);backdrop-filter:none!important;-webkit-backdrop-filter:none!important
 }
 /* Opacity on an ancestor isolates the search glass from the backdrop. */
 html:root body #cmdOverlay {
@@ -898,7 +901,7 @@ html body #aiHubMessages .ai-hub-msg-text{font-size:16px;line-height:1.78;letter
 #aiHubStage{min-height:0;overscroll-behavior:contain;scroll-padding:16px}
 #aiHubWelcome{flex-shrink:0}
 #aiHubSidebar.is-collapsed,#aiHistoryClose,#aiHistoryScrim,.day-empty{display:none}
-#view-aurora-ai :is(button,input,textarea,[tabindex]):focus-visible,#calTimelinePane :focus-visible{
+html:not([data-pointer-focus]) #view-aurora-ai :is(button,input,textarea,[tabindex]):focus-visible,html:not([data-pointer-focus]) #calTimelinePane :focus-visible{
  outline:2px solid var(--accent)!important;outline-offset:2px
 }
 #aiHubStage:focus-visible{outline-offset:-3px!important}

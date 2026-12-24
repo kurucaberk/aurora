@@ -166,7 +166,6 @@ pub fn capture_primary_screen_png_data_url() -> Result<String, String> {
     Ok(format!("data:image/png;base64,{}", B64.encode(&bytes)))
 }
 
-pub fn ensure_notification_aumid() {}
 
 /// The webview does not exist yet. Standard Additions needs no access to Finder.
 pub fn show_vault_error() {

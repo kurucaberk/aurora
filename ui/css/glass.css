@@ -845,7 +845,7 @@ html:not([data-theme="dark"]):not([data-glass="off"]) #view-calendar #northWeek 
 @media (min-width: 769px) {
   html:root:root body #view-calendar #calModeSwitcher,
   html:root:root body #view-calendar #calTodayBtn,
-  html:root:root body #view-calendar #calMonthTitle,
+  html:root:root body #view-calendar #calMonthLabel,
   html:root:root body #view-calendar .calendar-controls :is(#calPrevBtn, #calNextBtn) {
     height: 40px !important;
     min-height: 40px !important;
@@ -1167,7 +1167,6 @@ html:root:root:root body :is(
   background-image: none !important;
   border: none !important;
   box-shadow: none !important;
-  outline: none !important;
 }
 
 /* 2. Crisp glass hairline divider inside Home .plan-bubble */
@@ -1206,11 +1205,10 @@ html:root:root:root:not([data-theme="dark"]):not([data-glass="off"]) body :is(
   border-color: rgba(255, 255, 255, 0.76) !important;
 }
 
-/* 4. Zero ugly click focus ring anywhere on mouse/pointer interaction (Tab keyboard focus stays accessible) */
+/* 4. Zero ugly click focus ring anywhere on mouse/pointer interaction (Tab keyboard focus stays accessible for CI L620) */
 html[data-pointer-focus] :is(
   button, a, input, textarea, select, [role=button], [role=tab], [role=radio], [tabindex], .cal-day-cell, summary
-):is(:focus, :focus-visible),
-html body :is(.plan-input, #quickPlanInput, .cmd-input, #cmdInput, .ai-hub-input, #aiHubInput):is(:focus, :focus-visible) {
+):is(:focus, :focus-visible) {
   outline: none !important;
   outline-offset: 0 !important;
 }

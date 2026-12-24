@@ -257,9 +257,19 @@
     const endPress = () => lens.classList.remove("is-pressing");
     track.addEventListener("pointerup", endPress, { passive: true });
     track.addEventListener("pointercancel", endPress, { passive: true });
-    track.addEventListener("pointerleave", () => {
+    const setReflection = (cx) => {
+      const active = lastActive;
+      if (!active) return;
+      const r = cachedActiveBox || active.getBoundingClientRect();
+      if (r.width > 0) {
+        const pct = Math.max(8, Math.min(92, ((cx - r.left) / r.width) * 100));
+        lens.style.setProperty("--lg-mx", pct.toFixed(1) + "%");
+      }
+    };
+
+    track.addEventListener("pointerleave", e => {
       endPress();
-      lens.style.setProperty("--lg-mx", "50%");
+      if (e.pointerType !== "touch" && !reducedMotion()) setReflection(e.clientX);
     }, { passive: true });
 
     track.addEventListener("pointermove", e => {
@@ -268,13 +278,8 @@
       const target = e.target;
       moveRaf = requestAnimationFrame(() => {
         moveRaf = 0;
-        const active = lastActive;
-        if (!active || !active.contains(target)) return;
-        const r = cachedActiveBox || active.getBoundingClientRect();
-        if (r.width > 0) {
-          const pct = Math.max(12, Math.min(88, ((cx - r.left) / r.width) * 100));
-          lens.style.setProperty("--lg-mx", pct.toFixed(1) + "%");
-        }
+        if (!lastActive || !lastActive.contains(target)) return;
+        setReflection(cx);
       });
     }, { passive: true });
 

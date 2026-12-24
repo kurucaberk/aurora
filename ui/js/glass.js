@@ -170,6 +170,7 @@
         mountedSet.delete(track);
         return;
       }
+      if (lens.parentNode !== track) track.prepend(lens);
       if (glassOff()) {
         lens.style.opacity = "0";
         return;
@@ -285,7 +286,24 @@
 
     const mo = new MutationObserver(records => {
       for (let i = 0; i < records.length; i++) {
-        const t = records[i].target;
+        const r = records[i];
+        if (r.type === "childList") {
+          let onlyLens = true;
+          for (let j = 0; j < r.addedNodes.length; j++) {
+            if (r.addedNodes[j] !== lens) { onlyLens = false; break; }
+          }
+          if (onlyLens) {
+            for (let j = 0; j < r.removedNodes.length; j++) {
+              if (r.removedNodes[j] !== lens) { onlyLens = false; break; }
+            }
+          }
+          if (!onlyLens) {
+            schedule(false);
+            return;
+          }
+          continue;
+        }
+        const t = r.target;
         if (t !== lens && !lens.contains(t)) {
           schedule(false);
           return;
@@ -294,6 +312,7 @@
     });
     mo.observe(track, {
       subtree: true,
+      childList: true,
       attributes: true,
       attributeFilter: ["class", "aria-pressed", "aria-selected", "aria-checked"],
     });

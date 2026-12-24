@@ -620,10 +620,33 @@ const CalendarView = {
     grid.replaceChildren(gridFrag);
   },
 
+  animateDetailTransition(prevDate) {
+    if (!prevDate || prevDate === this.selectedDate) return;
+    if (document.documentElement.hasAttribute("data-mac-scrolling")) return;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const panel = $("dayDetailPanel");
+    const listEl = $("calDayItemsList");
+    if (!panel || !listEl) return;
+    const dir = this.selectedDate > prevDate ? 1 : -1;
+    panel.style.setProperty("--day-dir", String(dir));
+    Array.from(listEl.children).forEach((child, idx) => {
+      child.style.setProperty("--stagger-i", String(Math.min(idx, 6)));
+    });
+    panel.classList.remove("is-day-swapping");
+    void panel.offsetWidth;
+    panel.classList.add("is-day-swapping");
+    clearTimeout(this._detailAnimTimer);
+    this._detailAnimTimer = setTimeout(() => {
+      panel.classList.remove("is-day-swapping");
+    }, 480);
+  },
+
   renderDetail() {
     const listEl = $("calDayItemsList");
     const formEl = $("calItemForm");
     if (!listEl) return;
+    const prevDetailDate = this._lastDetailDate;
+    this._lastDetailDate = this.selectedDate;
 
     const todayStr = DateUtils.toLocalDateStr();
     const isPastDay = this.selectedDate < todayStr;
@@ -727,6 +750,7 @@ const CalendarView = {
         ? "Bu geçmiş tarihte kayıtlı bir plan bulunmuyor."
         : "Bu gün için henüz bir kayıt yok. Aşağıdan doğrudan etkinlik veya not ekleyebilirsin.";
       listEl.innerHTML = `${bannersHtml}<p class="placeholder-text">${emptyMsg}</p>`;
+      this.animateDetailTransition(prevDetailDate);
       return;
     }
 
@@ -808,6 +832,7 @@ const CalendarView = {
       detailFrag.appendChild(card);
     });
     listEl.appendChild(detailFrag);
+    this.animateDetailTransition(prevDetailDate);
   },
 
   renderMobileUpcoming() {
@@ -1025,7 +1050,10 @@ const CalendarView = {
       row.append(group);
       rows.append(row);
     }
-    strip.replaceChildren(days);
+    Array.from(strip.children).forEach((ch) => {
+      if (!ch.classList.contains("lg-lens")) ch.remove();
+    });
+    strip.appendChild(days);
     agenda.replaceChildren(node("h3",count ? "Haftanın planları · "+count : "Bu hafta henüz plan yok"),rows);
     if (returnFocus) returnFocus.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
   },

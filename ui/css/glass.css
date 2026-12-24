@@ -763,14 +763,14 @@ html:root:root:root[data-glass="off"] body .drawer-tabs[data-lg-track] > .drawer
    ========================================================================== */
 
 /* Item 6: Pause decorative animations on hidden tab / sleep (snow uses smooth WAAPI ramp in glass.js) */
-html.aurora-tab-hidden #seasonalStarfield,
-html.aurora-tab-hidden #seasonalStarfield *,
-html.aurora-tab-hidden #seasonalAuroraTopGlow,
-html.aurora-tab-hidden #seasonalAuroraTopGlow *,
-html.aurora-tab-hidden #seasonalGarland,
-html.aurora-tab-hidden #seasonalGarland *,
-html.aurora-tab-hidden #winterPendants::after,
-html.aurora-tab-hidden .cal-today-ring,
+html:root:root:root.aurora-tab-hidden #seasonalStarfield,
+html:root:root:root.aurora-tab-hidden #seasonalStarfield *,
+html:root:root:root.aurora-tab-hidden #seasonalAuroraTopGlow,
+html:root:root:root.aurora-tab-hidden #seasonalAuroraTopGlow *,
+html:root:root:root.aurora-tab-hidden #seasonalGarland,
+html:root:root:root.aurora-tab-hidden #seasonalGarland *,
+html:root:root:root.aurora-tab-hidden #winterPendants::after,
+html:root:root:root.aurora-tab-hidden .cal-today-ring,
 html.desktop-sleeping #seasonalAuroraTopGlow *,
 html.desktop-sleeping #seasonalGarland *,
 .view:not(.is-active) .cal-today-ring {
@@ -1553,4 +1553,92 @@ html:not([data-theme="dark"]):not([data-glass="off"]) #view-calendar #northWeek 
 html[data-mac-scrolling] #dayDetailPanel.is-day-swapping .detail-panel-header,
 html[data-mac-scrolling] #dayDetailPanel.is-day-swapping #calDayItemsList > * {
   animation: none !important;
+}
+
+/* =========================================================================
+   TODAY BUTTON (#calTodayBtn) ACTIVE/INACTIVE GLASS + PRIO-1 BLUE DOT FIX
+   ========================================================================= */
+
+/* Fix prio-1 ("Düşük") calendar pill dot overridden to near-white (#e0f2fe) by overlays.css */
+html:not([data-theme="dark"]) #calendarGrid .cal-pill-prio-dot.prio-1 {
+  background: #0ea5e9 !important;
+  box-shadow: 0 0 0 1px rgba(14, 165, 233, 0.22);
+}
+html[data-theme="dark"] #calendarGrid .cal-pill-prio-dot.prio-1 {
+  background: #38bdf8 !important;
+  box-shadow: 0 0 6px rgba(56, 189, 248, 0.45);
+}
+
+#view-calendar #calTodayBtn {
+  transition:
+    background 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease,
+    color 180ms ease,
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+/* Light mode — NOT on today: calm, clear neutral crystal glass */
+html:root:root:root:not([data-theme="dark"]):not([data-glass="off"]) body #view-calendar #calTodayBtn:not(.is-today-active) {
+  background-color: rgba(235, 245, 255, 0.28) !important;
+  background-image: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.40) 0%,
+    rgba(255, 255, 255, 0.08) 54%,
+    rgba(210, 228, 244, 0.18) 100%
+  ) !important;
+  border: 1px solid rgba(255, 255, 255, 0.72) !important;
+  color: rgba(11, 45, 66, 0.76) !important;
+  box-shadow:
+    inset 0 1px 0.75px rgba(255, 255, 255, 0.86),
+    0 3px 10px -4px rgba(10, 38, 62, 0.12) !important;
+}
+
+/* Light mode — ON today: unmistakable luminous aurora-emerald Liquid Glass */
+html:root:root:root:not([data-theme="dark"]):not([data-glass="off"]) body #view-calendar #calTodayBtn.is-today-active {
+  background-color: rgba(16, 168, 142, 0.26) !important;
+  background-image: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.50) 0%,
+    rgba(24, 188, 158, 0.22) 48%,
+    rgba(6, 132, 114, 0.28) 100%
+  ) !important;
+  border: 1.5px solid rgba(0, 128, 108, 0.62) !important;
+  color: rgb(4, 47, 42) !important;
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.92),
+    inset 0 -1.5px 2.5px rgba(0, 104, 88, 0.18),
+    0 6px 16px -4px rgba(0, 112, 94, 0.26) !important;
+}
+
+/* Dark mode — NOT on today: calm dark translucent glass */
+html:root:root:root[data-theme="dark"]:not([data-glass="off"]) body #view-calendar #calTodayBtn:not(.is-today-active) {
+  background-color: rgba(10, 32, 50, 0.42) !important;
+  background-image: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.12) 0%,
+    rgba(255, 255, 255, 0.02) 55%,
+    rgba(120, 200, 235, 0.06) 100%
+  ) !important;
+  border: 1px solid rgba(200, 236, 255, 0.22) !important;
+  color: rgba(218, 240, 248, 0.78) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 4px 12px rgba(0, 10, 22, 0.22) !important;
+}
+
+/* Dark mode — ON today: glowing aurora-mint Liquid Glass */
+html:root:root:root[data-theme="dark"]:not([data-glass="off"]) body #view-calendar #calTodayBtn.is-today-active {
+  background-color: rgba(48, 214, 186, 0.22) !important;
+  background-image: linear-gradient(
+    165deg,
+    rgba(180, 255, 240, 0.30) 0%,
+    rgba(56, 218, 190, 0.16) 52%,
+    rgba(18, 134, 124, 0.24) 100%
+  ) !important;
+  border: 1.5px solid rgba(150, 248, 215, 0.72) !important;
+  color: #f4fffc !important;
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.62),
+    inset 0 -1px 2px rgba(104, 248, 218, 0.24),
+    0 6px 18px -4px rgba(32, 220, 188, 0.34) !important;
 }

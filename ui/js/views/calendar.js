@@ -1199,6 +1199,15 @@ const CalendarView = {
   },
 
   updateHeaderLabel() {
+    const todayBtn = $("calTodayBtn");
+    if (todayBtn) {
+      const nowDt = new Date();
+      const todayStr = DateUtils.toLocalDateStr(nowDt);
+      const isSameMonth = this.year === nowDt.getFullYear() && this.month === nowDt.getMonth();
+      const onToday = this.selectedDate === todayStr && (this.viewMode !== "month" || isSameMonth);
+      todayBtn.classList.toggle("is-today-active", onToday);
+      todayBtn.setAttribute("aria-pressed", String(onToday));
+    }
     const labelEl = $("calMonthLabel");
     const prevBtn = $("calPrevBtn");
     const nextBtn = $("calNextBtn");

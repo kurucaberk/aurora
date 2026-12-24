@@ -2368,7 +2368,7 @@ html:root:root {
   --glass-blur: blur(14px) saturate(155%);
 }
 
-html:root:root:not(.desktop-sleeping) :is(
+html:root:root:not(.desktop-sleeping):not(.aurora-tab-hidden) :is(
   #seasonalStarfield,
   #seasonalAuroraTopGlow,
   #seasonalAuroraTopGlow::before,
@@ -2377,8 +2377,8 @@ html:root:root:not(.desktop-sleeping) :is(
   .globe-flake,
   .aurora-star-ring
 ),
-html:root:root:not(.desktop-sleeping) :is(#seasonalStarfield, #seasonalAuroraTopGlow) canvas,
-html:root:root:not(.desktop-sleeping) #seasonalGarland .starlight {
+html:root:root:not(.desktop-sleeping):not(.aurora-tab-hidden) :is(#seasonalStarfield, #seasonalAuroraTopGlow) canvas,
+html:root:root:not(.desktop-sleeping):not(.aurora-tab-hidden) #seasonalGarland .starlight {
   animation-play-state: running !important;
 }
 

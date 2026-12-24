@@ -595,7 +595,7 @@
   transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color var(--transition-theme);
 }
 
-.search-input:focus {
+:where(html:not([data-pointer-focus])) .search-input:focus {
   border-color: var(--accent);
   box-shadow: var(--shadow-focus);
 }
@@ -769,7 +769,7 @@
   background-color: var(--accent-soft);
 }
 
-.notes-sort-trigger:focus {
+:where(html:not([data-pointer-focus])) .notes-sort-trigger:focus {
   outline: none;
   box-shadow: var(--shadow-focus);
   border-color: var(--accent);
@@ -821,7 +821,7 @@
 }
 
 .notes-sort-opt:hover,
-.notes-sort-opt:focus {
+:where(html:not([data-pointer-focus])) .notes-sort-opt:focus {
   background-color: var(--accent-soft);
   color: var(--accent);
   outline: none;
@@ -941,7 +941,7 @@
   transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color var(--transition-theme);
 }
 
-.text-input:focus {
+:where(html:not([data-pointer-focus])) .text-input:focus {
   border-color: var(--accent);
   box-shadow: var(--shadow-focus);
 }

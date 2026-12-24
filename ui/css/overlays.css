@@ -1114,7 +1114,7 @@ input[data-time-input]::-webkit-calendar-picker-indicator {
 }
 
 .vision-inline-title:hover,
-.vision-inline-title:focus {
+:where(html:not([data-pointer-focus])) .vision-inline-title:focus {
   border-color: var(--border);
   background-color: var(--surface);
 }

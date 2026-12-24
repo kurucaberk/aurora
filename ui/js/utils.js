@@ -54,6 +54,8 @@ function escapeHtml(str) {
 }
 
 const DateUtils = {
+  _fullDate: new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", year: "numeric" }),
+  _weekday: new Intl.DateTimeFormat("tr-TR", { weekday: "long" }),
   pad: (n) => String(n).padStart(2, "0"),
 
   toLocalDateStr(d = new Date()) {
@@ -102,8 +104,8 @@ const DateUtils = {
   formatLongTurkish(dateOrStr) {
     const dt = typeof dateOrStr === "string" ? this.parseLocalDate(dateOrStr) : dateOrStr;
     if (!dt) return "";
-    const datePart = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", year: "numeric" }).format(dt);
-    const dayPart = new Intl.DateTimeFormat("tr-TR", { weekday: "long" }).format(dt);
+    const datePart = this._fullDate.format(dt);
+    const dayPart = this._weekday.format(dt);
     return `${datePart}, ${dayPart.charAt(0).toLocaleUpperCase("tr-TR")}${dayPart.slice(1)}`;
   },
 

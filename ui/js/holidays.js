@@ -430,15 +430,37 @@ const HolidayEngine = {
     return Math.round(ms / 86400000);
   },
 
+  // A year's holiday groups are immutable. Leave costs depend on the role and schedule.
+  _bridges: new WeakMap(),
+  _bridgeProfile: "",
   computeBridge(group) {
+    const settings = DataStore.getUserSettings();
+    const profile = JSON.stringify([settings.role, settings.roleConfig]);
+    if (profile !== this._bridgeProfile) {
+      this._bridgeProfile = profile;
+      this._bridges = new WeakMap();
+    }
+    if (this._bridges.has(group)) return this._bridges.get(group);
+    const bridge = this._computeBridge(group);
+    this._bridges.set(group, bridge);
+    return bridge;
+  },
+
+  _computeBridge(group) {
     if (!this.dayMap.size) this._buildDayMap();
 
     const firstDt = DateUtils.parseLocalDate(group.days[0].date);
     const lastDt = DateUtils.parseLocalDate(group.days[group.days.length - 1].date);
 
+    const costs = new Map();
+    const costOn = dt => {
+      const key = dt.getTime();
+      if (!costs.has(key)) costs.set(key, this._dayLeaveCost(dt));
+      return costs.get(key);
+    };
     const expandFreeBack = (dt) => {
       let cur = dt;
-      while (this._dayLeaveCost(DateUtils.addDays(cur, -1)) === 0) {
+      for (let i = 0; i < 366 && costOn(DateUtils.addDays(cur, -1)) === 0; i++) {
         cur = DateUtils.addDays(cur, -1);
       }
       return cur;
@@ -446,7 +468,7 @@ const HolidayEngine = {
 
     const expandFreeForward = (dt) => {
       let cur = dt;
-      while (this._dayLeaveCost(DateUtils.addDays(cur, 1)) === 0) {
+      for (let i = 0; i < 366 && costOn(DateUtils.addDays(cur, 1)) === 0; i++) {
         cur = DateUtils.addDays(cur, 1);
       }
       return cur;
@@ -477,7 +499,7 @@ const HolidayEngine = {
       let leaveTotal = 0;
       for (let i = 0; i < totalDays; i++) {
         const cur = DateUtils.addDays(ws, i);
-        const cost = this._dayLeaveCost(cur);
+        const cost = costOn(cur);
         if (cost > 0) {
           leaveTotal += cost;
           leaveDays.push({ date: DateUtils.toLocalDateStr(cur), amount: cost });

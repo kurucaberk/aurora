@@ -863,7 +863,7 @@ html.perf-lite .ai-daily-card {
 :is(button, a, input, select, textarea, [tabindex]):focus-visible {
   outline: 2px solid var(--accent, #229892); outline-offset: 2px;
 }
-.search-box:focus-within { box-shadow: 0 0 0 3px #887af044; border-radius: 14px; }
+:where(html:not([data-pointer-focus])) .search-box:focus-within { box-shadow: 0 0 0 3px #887af044; border-radius: 14px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
 }

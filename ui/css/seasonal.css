@@ -600,7 +600,7 @@ body.season-newyear .aurora-mascot-btn:hover .snowglobe-svg {
   outline: none;
 }
 
-.aurora-chat-input:focus {
+:where(html:not([data-pointer-focus])) .aurora-chat-input:focus {
   border-color: var(--accent);
   box-shadow: var(--shadow-focus);
 }
@@ -728,15 +728,6 @@ body.season-newyear .aurora-mascot-btn:hover .snowglobe-svg {
 /* ==========================================================================
    Adaptif Performans & Sekme Geçiş Koruması (GPU Yok / Düşük Güçlü PC)
    ========================================================================== */
-html.is-switching-view #seasonalAuroraTopGlow,
-html.is-switching-view #seasonalAuroraTopGlow::before,
-html.is-switching-view #seasonalAuroraTopGlow::after,
-html.is-switching-view #seasonalStarfield,
-html.is-switching-view .seasonal-led,
-html.is-switching-view .globe-flake,
-html.is-switching-view .aurora-star-ring {
-  animation-play-state: paused !important;
-}
 
 html.perf-lite #seasonalAuroraTopGlow,
 html.perf-lite #seasonalStarfield,

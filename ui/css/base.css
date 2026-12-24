@@ -162,7 +162,7 @@ button {
   transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color var(--transition-theme);
 }
 
-.field-input:focus {
+:where(html:not([data-pointer-focus])) .field-input:focus {
   border-color: var(--accent);
   box-shadow: var(--shadow-focus);
 }
@@ -526,7 +526,7 @@ select.field-input {
   transition: background-color var(--transition-theme), border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
-.plan-bubble:focus-within {
+:where(html:not([data-pointer-focus])) .plan-bubble:focus-within {
   border-color: var(--accent);
   box-shadow: var(--shadow-md), var(--shadow-focus);
 }

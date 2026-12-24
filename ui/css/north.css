@@ -587,7 +587,6 @@ html.desktop-app body #auroraTitlebar{
 }
 html.desktop-app:root{--glass-opacity:.56;--glass-blur:blur(9px) saturate(128%)}
 
-html.desktop-app:root body .view.is-active>.view-container{animation:none!important;transition:none!important}
 @media(prefers-reduced-motion:no-preference){
 
 }
@@ -1060,9 +1059,8 @@ html body #aiHubInput::placeholder{opacity:1;color:var(--muted)}
 html:not([data-pointer-focus]) body #view-calendar[data-mode=month] #calendarGrid .cal-day-cell:focus-visible{
   outline:2px solid var(--accent)!important;outline-offset:1px
 }
-@media(hover:hover) and (prefers-reduced-motion:no-preference){
- #view-calendar[data-mode=month] #calendarGrid .cal-day-cell{transition:border-color .16s ease,box-shadow .16s ease,background-color .16s ease}
-}
+/* Day hover is immediate, including when moving rapidly across a row. */
+#view-calendar #calendarGrid .cal-day-cell { transition: none !important; }
 @media(max-width:768px){
  #view-calendar[data-mode=month] .calendar-weekdays{gap:4px}
  html body #view-calendar[data-mode=month] #calendarGrid .cal-day-cell{border-radius:clamp(8px,2.6vw,12px)}
@@ -1610,11 +1608,6 @@ html:root:root body :is(.note-editor-card, .note-card, .holiday-card, .summary-c
   transition: border-color 0.18s ease, box-shadow 0.18s ease !important;
 }
 
-html.is-switching-view :is(.note-editor-card, .note-card, .holiday-card, .summary-card, .settings-card, .calendar-board, .day-detail-panel, .ai-daily-card, .plan-bubble, .ai-hub-shell) {
-  animation: none !important;
-  transition: none !important;
-  opacity: 1 !important;
-}
 /* ==========================================================================
    AURORA — FULL AUDIT POLISH v3 (CHECKS, NO SOLID BLACK, CHAT ALIGN/FONT, HEADER PARITY)
    ========================================================================== */
@@ -1912,11 +1905,6 @@ html:root:root body .view.is-active > .view-container {
   will-change: auto !important;
 }
 
-html.is-switching-view body .view {
-  transform: none !important;
-  filter: none !important;
-  will-change: auto !important;
-}
 
 /* 3. Clean full-green hover & checked fill on .note-check-btn (no pale fill or white top bar) */
 html:root:root body .note-check-btn {
@@ -2401,7 +2389,7 @@ html:root:root:not(.desktop-sleeping) #seasonalGarland .starlight {
 html:root:root {
   --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-fast: 140ms;
-  --dur-base: 220ms;
+  --dur-base: 95ms;
   --dur-view: 240ms;
 }
 
@@ -2586,7 +2574,7 @@ html[data-glass="off"] body .search-box .search-input {
     .ai-hub-attach-btn,
     .theme-toggle-btn
   ):is(:hover, :focus-visible) {
-    transform: translateY(-1px);
+    transform: none;
   }
 
   /* Tactile smooth click press (:active) */
@@ -2612,8 +2600,8 @@ html[data-glass="off"] body .search-box .search-input {
     .icon-action-btn:not(#aiHubClosePrefsBtn),
     .sidebar .nav-item
   ):active {
-    transform: scale(0.97) !important;
-    transition-duration: 95ms !important;
+    transform: none !important;
+    transition-duration: 55ms !important;
   }
 
   /* Smooth hover illumination on calendar day cells & tone cards */
@@ -2649,13 +2637,6 @@ html[data-glass="off"] body .search-box .search-input {
 
 
 
-  /* During the 160ms tab switch, suppress all view-child animations & transitions so glass pills/cards
-     render in their exact final translucent state on frame 1 (zero opaque->translucent snap or stutter) */
-  html:root:root.is-switching-view body .view,
-  html:root:root.is-switching-view body .view * {
-    animation: none !important;
-    transition: none !important;
-  }
 
   /* Preserve CI-required invariants */
   html:root:root body #sidebarBrandBtn,
@@ -2913,4 +2894,35 @@ html:root:root:not([data-theme="dark"]) body .sidebar .nav-item.is-active {
   color: var(--muted);
   background: var(--lg-pill-fill);
   border: 1px solid var(--line);
+}
+
+/* Web-parity theme checkmark badge on #themeSelector */
+#themeSelector .theme-option {
+  min-width: 0;
+  color: var(--text);
+  border-color: var(--lg-field-edge);
+  background-color: var(--lg-subsurface);
+}
+#themeSelector .theme-option-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#themeSelector .theme-option::after {
+  content: "✓";
+  visibility: hidden;
+  display: grid;
+  place-items: center;
+  margin-inline-start: auto;
+  flex: 0 0 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--on-accent);
+  background: var(--accent);
+  font-weight: 700;
+}
+#themeSelector .theme-option[aria-checked="true"]::after { visibility: visible; }
+#themeSelector .theme-option[aria-checked="true"] {
+  border-color: var(--accent);
+  background-color: color-mix(in srgb, var(--accent) 14%, var(--lg-subsurface));
+  box-shadow: inset 0 0 0 1px var(--accent);
 }

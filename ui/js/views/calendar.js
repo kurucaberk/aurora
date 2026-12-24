@@ -59,14 +59,12 @@ const CalendarView = {
     });
     this.bindForm();
 
-    let resizeTimer = null;
-    window.addEventListener("resize", () => {
-      if (Router.currentView !== "calendar") return;
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => {
-        if (Router.currentView === "calendar" && window.innerWidth <= 768) this.renderMobileUpcoming();
-      }, 180);
-    }, { passive: true });
+    // Browser chrome changes the viewport height during touch scrolling.
+    window.matchMedia("(max-width: 768px)").addEventListener("change", ({ matches }) => {
+      if (!matches) return;
+      if (Router.currentView === "calendar") this.renderMobileUpcoming();
+      else ViewScheduler.markDirty("calendar");
+    });
 
     if (Router.currentView === "calendar") {
       ViewScheduler.dirty.calendar = false;
@@ -608,6 +606,7 @@ const CalendarView = {
         prevSelected?.setAttribute("aria-pressed","false");
         cell.setAttribute("aria-pressed","true");
         cell.classList.add("is-selected");
+        this._renderedDate = null;
         this.selectedDate = str;
         this.resetForm();
         this.renderDetail();
@@ -945,8 +944,7 @@ const CalendarView = {
       frag.appendChild(btn);
     });
 
-    listEl.innerHTML = "";
-    listEl.appendChild(frag);
+    listEl.replaceChildren(frag);
   },
 
   weekStart() {
@@ -991,7 +989,7 @@ const CalendarView = {
     for (let i=0; i<7; i++) {
       const date = DateUtils.addDays(start,i), key = DateUtils.toLocalDateStr(date);
       const list = items.get(key) || [];
-      const name = date.toLocaleDateString("tr-TR",{weekday:"long"});
+      const name = DateUtils._weekday.format(date);
       const button = node("button");
       button.type = "button";
       button.dataset.date = key;
@@ -1058,13 +1056,21 @@ const CalendarView = {
               this.resetForm();
             }
           }
+          const reuseDay = this._renderedDate === this.selectedDate && !ViewScheduler.dirty.calendar;
           this.viewMode = m;
           sw.querySelectorAll("[data-cal-mode]").forEach((b) => {
             const act = b.dataset.calMode === m;
             b.classList.toggle("is-active", act);
             b.setAttribute("aria-selected", String(act));
           });
-          this.render();
+          if (!reuseDay) return this.render();
+          // Keep the selected day's list, draft form and schedule. Only mount the newly visible panel.
+          this.syncCalendarModeUi();
+          if (m === "timeline") this.renderTimeline(this._lastScheduleData);
+          if (m === "month" && this._gridDirty) {
+            this.renderGrid();
+            this._gridDirty = false;
+          }
         });
       });
     }
@@ -1171,7 +1177,7 @@ const CalendarView = {
     const isTl = this.viewMode === "timeline";
     if (this.viewMode === "week") {
       const start = this.weekStart(), end = DateUtils.addDays(start,6);
-      const label = date => date.toLocaleDateString("tr-TR",{day:"numeric",month:"short"});
+      const label = date => date.getDate()+" "+TR_MONTHS[date.getMonth()].slice(0,3);
       labelEl.textContent = label(start) + " – " + label(end);
       labelEl.classList.remove("is-timeline-date");
       for (const [button,title] of [[prevBtn,"Önceki hafta"],[nextBtn,"Sonraki hafta"]]) {

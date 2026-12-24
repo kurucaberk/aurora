@@ -40,8 +40,8 @@ html body #aiHubSessionList .ai-hub-session-row{
  }
  :is(.sidebar-brand,.site-nav .brand) img{transition:filter .2s ease}
  :is(.sidebar-brand,.site-nav .brand):hover img{filter:drop-shadow(0 0 5px #5fdad380)}
- html body :is(.nav-item,.nav-links a,.btn,.icon-btn,.tb-tool-btn,.icon-action-btn,.download-card,.ai-hub-session-row,.ai-hub-session-del,.cal-mode-btn,.btn-ghost,.btn-soft,.btn-primary){
-   transition:box-shadow .18s ease,background-color .18s ease,color .15s ease,border-color .18s ease,opacity .15s ease
+ html body :is(.nav-item,.nav-links a,.btn,.icon-btn,.tb-tool-btn,.tb-win-btn,.icon-action-btn,.download-card,.ai-hub-session-row,.ai-hub-session-del,.cal-mode-btn,.btn-ghost,.btn-soft,.btn-primary){
+   transition:box-shadow 80ms ease-out,background-color 90ms ease-out,color 90ms ease-out,border-color 80ms ease-out,opacity 90ms ease-out
  }
  html body [data-glint]:hover{transform:none!important;
 
@@ -63,7 +63,7 @@ html body :is(.btn,.nav-item,.cal-mode-btn,.icon-action-btn,.tb-tool-btn,#aiHubT
 }
 @media(hover:hover) and (pointer:fine){
  html body :is(#aiHubToggleSbBtn,#aiHubSendBtn,#cmdPaletteBtn,#aiHubAttachBtn,.ai-hub-session-del,.aurora-ambient-refresh){
-  transition:box-shadow .16s ease-out,background-color .16s ease-out,opacity .15s ease
+  transition:box-shadow 80ms ease-out,background-color 90ms ease-out,opacity 90ms ease-out
  }
  html body [data-glint="round"]:hover{border-radius:50%;box-shadow:inset 0 0 0 1px #88ddce80,inset 0 0 12px #83edd447,0 0 0 3px #73d8c71c}
 }
@@ -1281,4 +1281,99 @@ html:not([data-glass="off"]) #view-calendar #northWeek button { -webkit-backdrop
 /* Avoid double hover rim on already-active track items while keeping data-glint active for CI */
 html body [data-lg-track] > :is(.segment-btn, .cal-mode-btn, .nav-item, .filter-pill):is(.is-active, [aria-checked="true"], [aria-selected="true"], [aria-pressed="true"])[data-glint]:hover {
   box-shadow: none !important;
+}
+
+/* ==========================================================================
+   DESKTOP <-> WEB FULL PARITY OVERRIDES (HIGH SPECIFICITY)
+   ========================================================================== */
+html body .tb-win-btn { border-radius: 12px; }
+
+html:root:root:root[data-theme="dark"]:not([data-glass="off"]) {
+  --lg-field: rgba(6, 26, 40, 0.42);
+}
+html:root:root:root:not([data-theme="dark"]):not([data-glass="off"]) {
+  --lg-field: rgba(255, 255, 255, 0.44);
+}
+html:root:root:root[data-theme="dark"]:not([data-glass="off"]) body :is(
+  input[type="text"], input[type="search"], input[type="password"], input[type="email"],
+  input[type="number"], input[type="date"], input[type="time"], textarea, select,
+  .field-input, .text-input, .search-input, .drawer-search-input, .ai-hub-input,
+  .ai-hub-search-input, .quick-input, #quickPlanInput, #aiHubInput,
+  #dayDetailPanel input, #dayDetailPanel select, #dayDetailPanel textarea,
+  #noteForm input, #noteForm select, #noteForm textarea,
+  #aiHubPrefsBody input, #aiHubPrefsBody select, #aiHubPrefsBody textarea
+) {
+  background-color: rgba(6, 26, 40, 0.42) !important;
+  border-color: rgba(200, 236, 255, 0.22) !important;
+}
+html:root:root:root:not([data-theme="dark"]):not([data-glass="off"]) body :is(
+  input[type="text"], input[type="search"], input[type="password"], input[type="email"],
+  input[type="number"], input[type="date"], input[type="time"], textarea, select,
+  .field-input, .text-input, .search-input, .drawer-search-input, .ai-hub-input,
+  .ai-hub-search-input, .quick-input, #quickPlanInput, #aiHubInput,
+  #dayDetailPanel input, #dayDetailPanel select, #dayDetailPanel textarea,
+  #noteForm input, #noteForm select, #noteForm textarea,
+  #aiHubPrefsBody input, #aiHubPrefsBody select, #aiHubPrefsBody textarea
+) {
+  background-color: rgba(255, 255, 255, 0.44) !important;
+  border-color: rgba(255, 255, 255, 0.76) !important;
+}
+
+html:root:root:root:not([data-glass="off"]) body :is(.sidebar #northAdd, #northAdd, .demo-bar-btn.is-primary) {
+  background-color: var(--accent) !important;
+  background-image: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.46) 0%,
+    rgba(255, 255, 255, 0.12) 44%,
+    rgba(0, 0, 0, 0.05) 76%,
+    rgba(255, 255, 255, 0.24) 100%
+  ) !important;
+  border: 1px solid rgba(255, 255, 255, 0.42) !important;
+  box-shadow:
+    inset 0 1.5px 0.75px rgba(255, 255, 255, 0.82),
+    inset 1.5px 0 3px rgba(160, 255, 236, 0.38),
+    inset -1.5px 0 3px rgba(170, 200, 255, 0.32),
+    inset 0 -1.5px 3px rgba(0, 48, 42, 0.18),
+    0 6px 18px -4px rgba(0, 68, 56, 0.34) !important;
+}
+
+html:root:root:root[data-theme="dark"] body :is(.sidebar, .sidebar-footer) .nav-item[data-view="settings"].is-active {
+  box-shadow:
+    0 0 0 2.5px rgba(104, 248, 218, 0.92),
+    0 0 16px rgba(104, 248, 218, 0.48),
+    inset 0 1px 1px rgba(255, 255, 255, 0.65) !important;
+  transform: scale(1.06);
+}
+html:root:root:root:not([data-theme="dark"]) body :is(.sidebar, .sidebar-footer) .nav-item[data-view="settings"].is-active {
+  box-shadow:
+    0 0 0 2.5px #007d6a,
+    0 0 14px rgba(0, 125, 106, 0.38),
+    inset 0 1px 1px rgba(255, 255, 255, 0.90) !important;
+  transform: scale(1.06);
+}
+
+@media (min-width: 769px) and (prefers-reduced-motion: no-preference) {
+  html:root:root body #aiHubSidebar {
+    display: flex !important;
+    overflow: hidden;
+    transform: translateX(0);
+    opacity: 1;
+    transition:
+      width 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      padding 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 220ms ease,
+      transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 220ms ease !important;
+  }
+  html:root:root body #aiHubSidebar.is-collapsed {
+    display: flex !important;
+    width: 0 !important;
+    min-width: 0 !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+    opacity: 0 !important;
+    transform: translateX(-14px) !important;
+    border-right-width: 0 !important;
+    pointer-events: none !important;
+  }
 }

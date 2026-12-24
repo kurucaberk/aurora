@@ -83,7 +83,7 @@
   outline: none;
 }
 
-.ai-hub-search-input:focus {
+:where(html:not([data-pointer-focus])) .ai-hub-search-input:focus {
   border-color: var(--accent);
 }
 
@@ -450,7 +450,7 @@
   transition: border-color 0.15s ease;
 }
 
-.ai-hub-composer:focus-within {
+:where(html:not([data-pointer-focus])) .ai-hub-composer:focus-within {
   border-color: var(--accent);
 }
 
@@ -712,12 +712,6 @@ html.web-app .notes-past-section {
   contain: layout style;
 }
 
-html.web-app.is-switching-view #view-notes,
-html.web-app.is-switching-view #seasonalAuroraTopGlow,
-html.web-app.is-switching-view #seasonalStarfield {
-  animation-play-state: paused !important;
-  transition: none !important;
-}
 
 @media (max-width: 768px) {
   html.web-app.is-aurora-ai-view .main-content {

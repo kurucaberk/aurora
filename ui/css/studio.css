@@ -64,7 +64,7 @@ body :is(.settings-card,.holiday-card,.summary-card,.note-card,.note-editor-card
 }
 body :is(.summary-card,.settings-card,.note-editor-card,.calendar-board,.day-detail-panel,.plan-bubble) {background:var(--surface)}
 body .plan-bubble {padding:clamp(14px,2vw,24px);border-color:var(--border);border-color:color-mix(in srgb,var(--accent) 33%,var(--border));box-shadow:var(--shadow-md)}
-body .plan-bubble:focus-within {box-shadow:var(--shadow-focus);border-color:var(--accent)}
+:where(html:not([data-pointer-focus])) body .plan-bubble:focus-within {box-shadow:var(--shadow-focus);border-color:var(--accent)}
 body .plan-input {letter-spacing:-.02em;font-size:clamp(16px,1.35vw,20px);line-height:1.55}
 body .plan-bubble-actions {padding-top:var(--space-3);border-top:1px solid var(--border)}
 body .summary-card .card-dot {width:10px;height:10px;border-radius:3px;transform:rotate(45deg)}
@@ -125,7 +125,6 @@ html.web-app #view-aurora-ai {width:100%;max-width:none}
   html.demo-app.is-aurora-ai-view .main-content {height:calc(100dvh - var(--mobile-bar-height))!important}
 }
 .calendar-grid .cal-day-cell {contain:layout paint}
-#dayDetailPanel.awaiting-grid {content-visibility:hidden;visibility:hidden;contain-intrinsic-block-size:480px}
 @media(max-width:768px) {
   .plan-action-buttons {flex-wrap:wrap;max-width:100%;justify-content:flex-end}
   body .seasonal-sidebar-garland {display:none}

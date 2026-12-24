@@ -299,10 +299,13 @@ const SeasonalAtmosphere = (() => {
     }
 
     // Seeded, non-tiling botanical illustration. Only the two light layers animate.
+    let painted = "";
     function renderGarland() {
       const w=wrap.clientWidth, h=wrap.clientHeight;
       if(!w || !h) return;
       const dpr=Math.min(_isPerfLite()?1:1.5,window.devicePixelRatio || 1);
+      const key = [w, h, dpr, document.documentElement.dataset.theme].join("/");
+      if (painted === key) return;
       const layers=Array.from({length:3},(_,i)=>{
         const c=document.createElement("canvas");
         if(i) c.className="starlight";
@@ -413,6 +416,7 @@ const SeasonalAtmosphere = (() => {
         }
       }
       wrap.replaceChildren(...layers.map(g=>g.canvas));
+      painted = key;
       wrap.dataset.foliage = frost ? "frost" : "pine";
     }
 

@@ -1022,13 +1022,15 @@ const AuroraAiHub = {
         frame = requestAnimationFrame(() => {
           frame = 0;
           const root = document.documentElement;
-          if (viewport.scale !== 1 || !this.compact.matches) {
+          if (!root.classList.contains("is-aurora-ai-view") || viewport.scale !== 1 || !this.compact.matches) {
             root.style.removeProperty("--chat-height");
             return;
           }
-          root.style.setProperty("--chat-height", Math.round(viewport.height) + "px");
+          const height = Math.round(viewport.height) + "px";
+          if (root.style.getPropertyValue("--chat-height") !== height) root.style.setProperty("--chat-height", height);
         });
       };
+      window.addEventListener("aurora:viewchange", resize);
       viewport.addEventListener("resize", resize, {passive:true});
       window.addEventListener("resize", resize, {passive:true});
       resize();

@@ -56,6 +56,7 @@ Object.assign(CalendarView, {
       for (let j = i + 1; j < activeBlocks.length; j++) {
         const a = activeBlocks[i];
         const b = activeBlocks[j];
+        if (b.startMin >= a.endMin) break; // Sorted by start time.
         if (a.startMin < b.endMin && b.startMin < a.endMin) {
           const sameName = DateTimeParser.normalize(a.title) === DateTimeParser.normalize(b.title);
           if (sameName && Math.abs(a.startMin - b.startMin) <= 30) {
@@ -1235,6 +1236,7 @@ Object.assign(CalendarView, {
     ViewScheduler.dirty.calendar = false;
     this.mountSmartControls();
     const localSched = this.computeLocalDaySchedule(this.selectedDate);
+    this._renderedDate = this.selectedDate;
     this._lastScheduleData = localSched;
     this.syncCalendarModeUi();
     if (this.viewMode === "month") {

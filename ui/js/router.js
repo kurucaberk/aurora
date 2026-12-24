@@ -67,7 +67,12 @@ const ThemeManager = {
   },
 
   apply(theme) {
-    const choice = theme === "dark" || theme === "system" ? theme : "light";
+    const raw =
+      theme !== undefined && theme !== null
+        ? theme
+        : (typeof DataStore !== "undefined" ? DataStore.getUserSettings?.()?.theme : undefined) ??
+          (typeof window !== "undefined" && window.AuroraWebTheme ? window.AuroraWebTheme.choice : undefined);
+    const choice = raw === "dark" || raw === "system" ? raw : "light";
     const effective = this.resolve(choice);
     const root = document.documentElement;
     root.dataset.themeChoice = choice;

@@ -82,6 +82,7 @@ const HabitChains = (() => {
     return card;
   }
 
+  let previousView;
   function render() {
     const card = $("habitChains") || mount();
     if (!card) return;
@@ -89,6 +90,7 @@ const HabitChains = (() => {
     let list;
     try { list = read(); }
     catch {
+      previousView = null;
       host.textContent = "Zincir ayarları okunamadı.";
       card.querySelector("button").disabled = true;
       card.querySelector("form").hidden = true;
@@ -96,10 +98,17 @@ const HabitChains = (() => {
     }
     card.querySelector("button").disabled = false;
     if (!list.length) {
+      previousView = null;
       host.textContent = "Her gün ya da seçtiğin günlerde bir alışkanlığı takip et.";
       return;
     }
     const date = DateUtils.toLocalDateStr();
+    // Keep keyboard focus and animation state across home clock ticks.
+    const definitions = JSON.stringify(list);
+    const revision = DataStore._revision;
+    const source = DataStore.state.items;
+    if (previousView && previousView.source === source && previousView.date === date &&
+        previousView.revision === revision && previousView.definitions === definitions) return;
     const today = day(date);
     const groups = new Map(list.map(h=>[nameKey(h.title),[]]));
     for (const item of DataStore.getAllItems()) {
@@ -155,12 +164,13 @@ const HabitChains = (() => {
         } else {
           remove.dataset.confirm = "1";
           remove.textContent = "Takibi bitir · Kayıtlar kalsın";
-          remove.onblur = () => { delete remove.dataset.confirm; remove.textContent="Takibi bırak"; };
+          setTimeout(() => { delete remove.dataset.confirm; remove.textContent="Takibi bırak"; }, 5000);
         }
       };
       fragment.append(row);
     }
     host.replaceChildren(fragment);
+    previousView = {source,date,revision,definitions};
   }
   return {render,score};
 })();

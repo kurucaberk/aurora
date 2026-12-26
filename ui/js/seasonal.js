@@ -616,7 +616,10 @@ const SeasonalAtmosphere = (() => {
     // WKWebView can reuse a handful of immutable image textures for the whole
     // field instead of keeping a separate drawing context for every particle.
     const shared = document.documentElement.classList.contains("platform-macos");
-    const budget = Math.min(lite ? 48 : 80, Math.max(30, Math.round(innerWidth/19)));
+    // Bound concurrent Core Animation layers on Retina displays even at
+    // wide window sizes. Never rebuild the field during a momentum scroll.
+    const limit = shared ? (lite ? 36 : 56) : (lite ? 48 : 80);
+    const budget = Math.min(limit, Math.max(30, Math.round(innerWidth/19)));
     const between = (low,high) => low + Math.random()*(high-low);
     const flakes = [];
     let remaining = budget;
@@ -652,8 +655,11 @@ const SeasonalAtmosphere = (() => {
         flakes.push({flake,variant:i%3});
       }
     }
+    let lastNight;
     function tint() {
       const night = document.documentElement.dataset.theme==="dark";
+      if (night === lastNight) return;
+      lastNight = night;
       const sprites = new Map();
       for (const {flake,variant} of flakes) {
         const depth = flake.dataset.depth;

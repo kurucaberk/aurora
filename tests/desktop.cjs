@@ -422,6 +422,27 @@ async function run(browser) {
   await media.send("Emulation.setEmulatedMedia", {features: []});
   await page.evaluate(()=>Router.navigate("aurora-ai"));
   await checkWeekInChat(page);
+  await page.evaluate(()=>Router.navigate("home"));
+  await page.click("#habitChains button[aria-controls]");
+  await page.fill("#chainForm input[placeholder]", "Kitap oku");
+  await page.click("#chainForm button");
+  await page.click("#chainList .chain-actions button:first-child");
+  await page.waitForSelector('#chainList [data-state="Tamamlandı"][aria-current]');
+  assert.deepEqual(await page.evaluate(()=>{
+    const events = DataStore.getItemsByDate(DateUtils.toLocalDateStr()).filter(i=>i.title==="Kitap oku");
+    const result = [events.length,events[0].completed];
+    DataStore.updateItem(events[0].id,{completed:false});
+    HomeView.renderTodayPlans();
+    return [...result,document.querySelector("#chainList [aria-current]").dataset.state];
+  }),[1,true,"Bugün"]);
+  await page.click("#chainList .chain-actions button:first-child");
+  assert.equal(await page.evaluate(()=>DataStore.getAllItems().filter(i=>i.title==="Kitap oku").length),1);
+  assert.deepEqual(await page.evaluate(()=>[
+    HabitChains.score(127,[0,1,1,2,5],3),
+    HabitChains.score(127,[0,1,2],4),
+    HabitChains.score(31,[1,4],5)
+  ]),[{current:3,best:3},{current:0,best:3},{current:2,best:2}]);
+
   await page.evaluate(() => document.getElementById("desktopPrefGlass").click());
   await page.waitForTimeout(350);
   assert.ok((await surfaces()).every(([,filter]) => filter === "none"));

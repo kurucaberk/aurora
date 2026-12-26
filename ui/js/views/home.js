@@ -9,7 +9,7 @@ const HabitChains = (() => {
   const scheduled = (mask,n) => Boolean(mask & (1 << weekday(n)));
 
   function score(mask, dates, today) {
-    const days = [...new Set(dates)].filter(n => n <= today && scheduled(mask,n)).sort((a,b)=>a-b);
+    const days = [...(dates instanceof Set ? dates : new Set(dates))].filter(n => n <= today && scheduled(mask,n)).sort((a,b)=>a-b);
     const previous = n => {
       for (let i=1;i<=7;i++) if (scheduled(mask,n-i)) return n-i;
     };
@@ -82,6 +82,7 @@ const HabitChains = (() => {
     return card;
   }
 
+  const pending = new Set();
   let previousView;
   function render() {
     const card = $("habitChains") || mount();
@@ -111,7 +112,7 @@ const HabitChains = (() => {
         previousView.revision === revision && previousView.definitions === definitions) return;
     const today = day(date);
     const groups = new Map(list.map(h=>[nameKey(h.title),[]]));
-    for (const item of DataStore.getAllItems()) {
+    for (const item of source) {
       if (item.type === "event" && item.date && item.date <= date && (item.completed || item.date===date))
         groups.get(nameKey(item.title))?.push(item);
     }
@@ -142,10 +143,11 @@ const HabitChains = (() => {
       const [action,remove] = row.querySelectorAll("button");
       const due = scheduled(mask,today);
       const matches = items.filter(i=>i.date===date);
-      action.disabled = !due;
+      const habitKey = nameKey(title);
+      action.disabled = !due || pending.has(habitKey);
       action.textContent = !due ? "Dinlenme günü" : done.has(today) ? "Tamamlandı · Takvimde aç" :
         matches.length>1 ? "Takvimden seç" : "Bugünü tamamla";
-      action.onclick = () => {
+      action.onclick = async () => {
         if (date!==DateUtils.toLocalDateStr()) return render();
         const now = DataStore.getItemsByDate(date).filter(i=>i.type==="event" && nameKey(i.title)===nameKey(title));
         if (now.length>1 || now[0]?.completed) {
@@ -153,10 +155,20 @@ const HabitChains = (() => {
           CalendarView.focusDate(date);
           return;
         }
-        if (now.length) DataStore.updateItem(now[0].id,{completed:true});
-        else DataStore.createItem({type:"event",title,date,completed:true,tags:["Zincir"]});
-        render();
-        Toast.show("Bugün tamamlandı. Takvimden geri alabilirsin.");
+        if (pending.has(habitKey)) return;
+        pending.add(habitKey);
+        action.disabled = true;
+        action.setAttribute("aria-busy","true");
+        try {
+          const result = await DataStore.completeHabit(date,title,t=>nameKey(t)===habitKey);
+          if (result?.ok) Toast.show("Bugün tamamlandı. Takvimden geri alabilirsin.");
+          else if (result) Toast.show("Plan değişti. Takvimini kontrol et.");
+          else Toast.show("Kaydedilemedi. Tekrar deneyebilirsin.");
+        } finally {
+          pending.delete(habitKey);
+          previousView = null;
+          render();
+        }
       };
       remove.onclick = () => {
         if (remove.dataset.confirm) {

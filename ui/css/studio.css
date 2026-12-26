@@ -243,12 +243,14 @@ body .ai-hub-msg,body .summary-card {height:auto}
 #habitChains .card-header { padding:0; gap:10px; flex-wrap:wrap; }
 #chainForm:not([hidden]), #chainList { display:grid; gap:14px; margin-top:14px; }
 #chainForm[hidden] { display:none; }
+#chainForm, #chainForm > label, #chainForm input[placeholder], .chain-actions, #habitChains button { min-width:0; }
+#chainForm input[placeholder] { box-sizing:border-box; }
 #chainForm fieldset { min-width:0; border:0; margin:0; padding:0; }
 #chainForm legend { margin-bottom:8px; }
 #chainForm input[placeholder] { display:block; width:100%; margin-top:8px; border-radius:12px; padding:12px; color:inherit; border:1px solid var(--glass-edge,currentColor); background:var(--panel-tint,transparent); }
 #chainList { grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); }
 #chainForm p, #chainList { font-size:.9rem; line-height:1.5; }
-.chain-row { min-width:0; display:grid; gap:10px; padding:14px; border:1px solid var(--glass-edge,currentColor); border-radius:16px; background:var(--panel-tint,transparent); }
+.chain-row { min-width:0; display:grid; grid-template-columns:minmax(0,1fr); gap:10px; padding:14px; border:1px solid var(--glass-edge,currentColor); border-radius:16px; background:var(--panel-tint,transparent); }
 .chain-row strong { font-size:1rem; overflow-wrap:anywhere; }
 .chain-week { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; }
 .chain-week > * { display:grid; justify-items:center; align-content:center; gap:5px; border-radius:10px; min-height:36px; font-size:.74rem; font-weight:600; background:rgba(130,165,182,.15); }
@@ -258,7 +260,15 @@ body .ai-hub-msg,body .summary-card {height:auto}
 .chain-week [data-state="Dinlenme"] { opacity:.62; background:transparent; }
 .chain-week [aria-current] { box-shadow:inset 0 0 0 2px var(--accent); }
 .chain-actions { display:flex; gap:8px; flex-wrap:wrap; }
-#habitChains button { max-width:100%; height:auto; min-height:38px; white-space:normal; }
+#habitChains button { overflow-wrap:anywhere; max-width:100%; height:auto; min-height:38px; white-space:normal; }
+@media (max-width:480px) {
+  #habitChains { padding:12px; }
+  .chain-row { padding:10px; }
+  .chain-week { gap:2px; }
+  .chain-week > * { font-size:.69rem; }
+  .chain-week label, #habitChains button { min-height:44px; }
+  .chain-actions > button { flex:1 1 100%; }
+}
 @media (prefers-reduced-motion:no-preference) {
   .chain-week [data-state="Tamamlandı"][aria-current] { animation:chainLinkIn .28s ease-out; }
   @keyframes chainLinkIn { from {transform:scale(.9)} to {transform:scale(1)} }

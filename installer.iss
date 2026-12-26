@@ -1,6 +1,7 @@
 [Setup]
 AppId=com.kurucaberk.aurora
 AppName=Aurora
+UninstallDisplayName=Aurora
 AppVersion=3.5.3
 DefaultDirName={localappdata}\Programs\Aurora
 DisableDirPage=no

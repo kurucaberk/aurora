@@ -72,7 +72,7 @@
     next.dataset.glint = next.matches(round) ? "round" : next.matches(pill) ? "pill" : "soft";
   }
   function enter(event) {
-    if (!fine.matches || event.pointerType === "touch") return;
+    if (!fine.matches || event.pointerType === "touch" || moving?.contains(event.target)) return;
     illuminate(event.target.closest?.(controls));
   }
 
@@ -260,7 +260,7 @@
     track.addEventListener("pointercancel", endPress, { passive: true });
     const setReflection = (cx) => {
       const active = lastActive;
-      if (!active) return;
+      if (!active || track.closest("[data-mac-scrolling]")) return;
       const r = cachedActiveBox || active.getBoundingClientRect();
       if (r.width > 0) {
         const pct = Math.max(8, Math.min(92, ((cx - r.left) / r.width) * 100));
@@ -333,12 +333,18 @@
     setTimeout(() => schedule(true), 140);
   }
 
+  const trackSelector = TRACKS.map(cfg => cfg.sel).join(",");
   function scanNewTracks() {
-    for (const cfg of TRACKS) {
-      document.querySelectorAll(cfg.sel).forEach(track => {
-        if (!mounted.has(track)) setupTrack(track, cfg);
-      });
+    for (const track of mountedSet) {
+      if (!track.isConnected) mountedSet.delete(track);
     }
+    document.querySelectorAll(trackSelector).forEach(track => {
+      if (!mounted.has(track)) setupTrack(track, TRACKS.find(cfg => track.matches(cfg.sel)));
+      else if (!mountedSet.has(track)) {
+        mountedSet.add(track);
+        mounted.get(track).schedule(true);
+      }
+    });
   }
 
   function refreshAll(instant) {
@@ -358,20 +364,22 @@
     scanNewTracks();
     let scanTimer = 0;
     const bodyObs = new MutationObserver(records => {
+      if (scanTimer) return;
       let hasNewEl = false;
       for (let i = 0; i < records.length; i++) {
         const added = records[i].addedNodes;
         if (!added || !added.length) continue;
         for (let j = 0; j < added.length; j++) {
           const n = added[j];
-          if (n.nodeType === 1 && !n.classList.contains("lg-lens")) {
+          if (n.nodeType === 1 && !n.classList.contains("lg-lens") &&
+              (n.matches(trackSelector) || (n.childElementCount && n.querySelector(trackSelector)))) {
             hasNewEl = true;
             break;
           }
         }
         if (hasNewEl) break;
       }
-      if (!hasNewEl || scanTimer) return;
+      if (!hasNewEl) return;
       scanTimer = setTimeout(() => {
         scanTimer = 0;
         scanNewTracks();

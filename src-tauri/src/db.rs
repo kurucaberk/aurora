@@ -471,7 +471,33 @@ impl Database {
         Ok(item)
     }
 
+    // The home card can be stale after an AI move or a calendar edit.
+    // Only the completion flag belongs to the chain. Never rewrite other fields.
+    fn complete_habit(&self, id: &str, expected: &Value) -> Result<Item, String> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let mut item = tx.query_row(
+            "SELECT id,type,title,content,date,time,tags,source,updated_at,priority,completed,short_label,COALESCE(duration_min,60)
+             FROM items WHERE id=?1", [id], row_to_item
+        ).optional().map_err(|e| e.to_string())?.ok_or("Etkinlik bulunamadı.")?;
+        if item.item_type != "event" || expected["date"] != item.date || expected["title"] != item.title {
+            return Err("Etkinlik değişti. Takvimi kontrol et.".into());
+        }
+        if !item.completed {
+            item.updated_at = utc_now_iso();
+            let count = tx.execute("UPDATE items SET completed = 1, updated_at = ?1 WHERE id = ?2",
+                params![item.updated_at, id]).map_err(|e| e.to_string())?;
+            if count != 1 { return Err("Etkinlik güncellenemedi.".into()); }
+            tx.execute("DELETE FROM ai_cache WHERE cache_date IN (?1, 'ambient_v4')",
+                [Local::now().date_naive().to_string()]).map_err(|e| e.to_string())?;
+            item.completed = true;
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(item)
+    }
+
     pub fn update_item(&self, id: &str, partial: &Value) -> Result<Item, String> {
+        if let Some(expected) = partial.get("completeHabit") { return self.complete_habit(id, expected); }
         if partial.get("moveFrom").is_some() { return self.move_event(id, partial); }
         let Some(existing) = self.get_item(id) else {
             return Err("Kayıt bulunamadı".to_string());
@@ -1397,6 +1423,31 @@ mod tests {
         let secrets = SecretStore::new(paths.clone());
         let db = Database::open(paths, &secrets).unwrap();
         (dir, db)
+    }
+
+    #[test]
+    fn habit_completion_checks_identity_preserves_edits_and_rolls_back() {
+        let (_dir, db) = setup();
+        let base = json!({"title":"Koşu","date":"2030-01-01","time":"17:15","type":"event","durationMin":45});
+        db.upsert_item(&base, Some("run")).unwrap();
+        let patch = json!({"completeHabit":{"title":"Koşu","date":"2030-01-01"}});
+        db.update_item("run", &json!({"date":"2030-01-02"})).unwrap();
+        assert!(db.update_item("run", &patch).is_err());
+        db.update_item("run", &json!({"date":"2030-01-01","content":"Yeni parkur"})).unwrap();
+        db.conn.lock().unwrap().execute_batch(
+            "CREATE TRIGGER block_chain BEFORE UPDATE OF completed ON items
+             BEGIN SELECT RAISE(ABORT,'write failed'); END;"
+        ).unwrap();
+        assert!(db.update_item("run", &patch).is_err());
+        assert!(!db.get_item("run").unwrap().completed);
+        db.conn.lock().unwrap().execute_batch("DROP TRIGGER block_chain").unwrap();
+        let saved = db.update_item("run", &patch).unwrap();
+        assert!(saved.completed);
+        assert_eq!(saved.content, "Yeni parkur");
+        assert_eq!(saved.time, "17:15");
+        assert_eq!(saved.duration_min, 45);
+        assert_eq!(db.update_item("run", &patch).unwrap().updated_at, saved.updated_at);
+        assert_eq!(db.list_items().len(), 1);
     }
 
     #[test]

@@ -1550,8 +1550,8 @@ html:not([data-theme="dark"]):not([data-glass="off"]) #view-calendar #northWeek 
   }
 }
 
-html[data-mac-scrolling] #dayDetailPanel.is-day-swapping .detail-panel-header,
-html[data-mac-scrolling] #dayDetailPanel.is-day-swapping #calDayItemsList > * {
+:is([data-mac-scrolling] #dayDetailPanel, #dayDetailPanel[data-mac-scrolling]).is-day-swapping .detail-panel-header,
+:is([data-mac-scrolling] #dayDetailPanel, #dayDetailPanel[data-mac-scrolling]).is-day-swapping #calDayItemsList > * {
   animation: none !important;
 }
 

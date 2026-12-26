@@ -21,7 +21,7 @@ async function checkMacSnow(page) {
       if (lite !== (localStorage.getItem("auroraPerfMode")==="lite")) throw Error("Preference did not persist");
       const field = document.getElementById("seasonalStarfield");
       const sprites = [...field.querySelectorAll("img")];
-      if (lite && sprites.length>48) throw Error("Snow budget was not applied");
+      if (sprites.length > (lite ? 36 : 56)) throw Error("Snow budget was not applied");
       await Promise.all(sprites.map(img=>img.decode()));
       const samples = ["far","mid","near","front"].map(d=>field.querySelector('[data-depth="'+d+'"]'));
       await Promise.all(samples.map(el=>el.getAnimations()[0].ready));
@@ -180,6 +180,14 @@ async function checkTurkishPlans(page) {
     }
   }
   await page.evaluate(()=>{ Router.navigate("calendar"); CalendarView.focusDate("2026-12-22"); });
+  const suppressed = await page.evaluate(() => {
+    const panel = document.getElementById("dayDetailPanel");
+    panel.classList.remove("is-day-swapping");
+    document.getElementById("mainContent").dispatchEvent(new Event("scroll"));
+    CalendarView.animateDetailTransition("2026-12-21");
+    return !panel.classList.contains("is-day-swapping");
+  });
+  assert(suppressed, "Calendar transition during momentum scroll");
   await page.click("#calFormSubmitBtn");
   assert.equal(await page.locator("#calItemTitle").evaluate(el=>el.validationMessage),"Lütfen bir başlık girin.");
   assert.equal(await page.textContent("#toast"),"Lütfen bir başlık girin.");

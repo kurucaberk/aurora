@@ -126,6 +126,54 @@ async function checkPanorama(page, dark) {
   }
 }
 
+async function checkChainLayout(browser) {
+  const page = await browser.newPage({locale:"tr-TR",reducedMotion:"reduce",isMobile:true,hasTouch:true});
+  const errors = [];
+  page.on("pageerror", e=>errors.push(e.message));
+  await page.route("**/*", route=>{
+    const url = new URL(route.request().url());
+    if (url.origin !== "http://127.0.0.1:4173") return route.abort();
+    return url.pathname==="/index.html" ? route.fulfill({path:"ui/index.html"}) : route.continue();
+  });
+  await page.addInitScript(()=>{
+    window.__AURORA_PRELOAD__={userSettings:{lastView:"home"},items:[]};
+    localStorage.setItem("aurora.habitChains.v1", JSON.stringify([
+      {title:"İ".repeat(70),mask:127}, {title:"Akşam yürüyüşü",mask:31}
+    ]));
+  });
+  await page.goto("http://127.0.0.1:4173/index.html#home");
+  await page.waitForSelector("#chainList .chain-row",{timeout:6000});
+  await page.click("#habitChains button[aria-controls]");
+  await page.evaluate(()=>document.fonts.ready);
+  for (const theme of ["light","dark"]) {
+    await page.evaluate(t=>ThemeManager.apply(t),theme);
+    for (const width of [320,390,430,768,1024,1440]) {
+      await page.setViewportSize({width,height:900});
+      await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+      const issues=await page.evaluate(()=>{
+        const card=document.querySelector("#habitChains");
+        const rect=card.getBoundingClientRect();
+        const issues=[];
+        if (rect.width<1 || rect.left < -1 || rect.right > innerWidth+1)
+          issues.push(["bounds",rect.left,rect.right,innerWidth]);
+        for (const el of card.querySelectorAll(".chain-row,.chain-week,button,strong,fieldset,.chain-actions")) {
+          if (el.scrollWidth>el.clientWidth+2) issues.push([el.tagName,el.className,el.scrollWidth,el.clientWidth]);
+        }
+        for (const week of card.querySelectorAll(".chain-week")) {
+          const cells=[...week.children].map(el=>el.getBoundingClientRect());
+          if (cells.length!==7 || cells.some((b,i)=>i && b.left<cells[i-1].right-1)) issues.push(["week"]);
+        }
+        return issues;
+      });
+      console.log("Chain layout",theme,width,JSON.stringify(issues));
+      assert.deepEqual(issues,[]);
+      if (width===390) await page.locator("#habitChains").screenshot({path:"desktop-chain-"+theme+".png",animations:"disabled"});
+    }
+  }
+  assert.deepEqual(errors,[]);
+  await page.close();
+}
+
 async function run(browser) {
   const page = await browser.newPage({ viewport: { width: 1428, height: 969 }, locale: "tr-TR" });
   const media = await page.context().newCDPSession(page);
@@ -157,6 +205,15 @@ async function run(browser) {
         if (window.savedWeek) return {items:[]};
         window.savedWeek=true;
         return {items:WeekPlan.dates(args.week).map(date=>({date,id:"day_"+date,type:"event",title:args.week.title}))};
+      }
+      if (cmd === "create_item" || cmd === "update_item") {
+        if (window.rejectChain) return null;
+        if (window.delayChain) await new Promise(resolve => {window.commitChain = resolve;});
+        if (args.item.completeHabit) {
+          const original = DataStore.getItemById(args.id);
+          return {item:{...original,completed:true}};
+        }
+        return {item:args.item};
       }
       if (cmd === "desktop_quit_app") return true;
       if (cmd === "desktop_get_status") return {version:"3.2.3", autoUpdateCheck:true};
@@ -422,6 +479,38 @@ async function run(browser) {
   await media.send("Emulation.setEmulatedMedia", {features: []});
   await page.evaluate(()=>Router.navigate("aurora-ai"));
   await checkWeekInChat(page);
+  await page.evaluate(()=>Router.navigate("home"));
+  await page.click("#habitChains button[aria-controls]");
+  await page.fill("#chainForm input[placeholder]", "Kitap oku");
+  await page.click("#chainForm button");
+  const firstAction = "#chainList .chain-actions button:first-child";
+  await page.evaluate(()=>{window.rejectChain=true;});
+  await page.click(firstAction);
+  await page.waitForFunction(()=>!document.querySelector("#chainList button").disabled);
+  assert.equal(await page.evaluate(()=>DataStore.getAllItems().some(i=>i.title==="Kitap oku")),false);
+  assert.equal(await page.locator("#chainList [aria-current]").getAttribute("data-state"),"Bugün");
+  await page.evaluate(()=>{window.rejectChain=false; window.delayChain=true;});
+  await page.locator(firstAction).evaluate(el=>{el.click(); el.click();});
+  await page.waitForFunction(()=>!!window.commitChain);
+  assert.equal(await page.locator("#chainList [aria-current]").getAttribute("data-state"),"Bugün");
+  await page.evaluate(()=>{window.delayChain=false; window.commitChain();});
+  await page.waitForSelector('#chainList [data-state="Tamamlandı"][aria-current]');
+  assert.deepEqual(await page.evaluate(()=>{
+    const events = DataStore.getItemsByDate(DateUtils.toLocalDateStr()).filter(i=>i.title==="Kitap oku");
+    const result = [events.length,events[0].completed];
+    DataStore.updateItem(events[0].id,{completed:false});
+    HomeView.renderTodayPlans();
+    return [...result,document.querySelector("#chainList [aria-current]").dataset.state];
+  }),[1,true,"Bugün"]);
+  await page.click(firstAction);
+  await page.waitForSelector('#chainList [data-state="Tamamlandı"][aria-current]');
+  assert.equal(await page.evaluate(()=>DataStore.getAllItems().filter(i=>i.title==="Kitap oku").length),1);
+  assert.deepEqual(await page.evaluate(()=>[
+    HabitChains.score(127,[0,1,1,2,5],3),
+    HabitChains.score(127,[0,1,2],4),
+    HabitChains.score(31,[1,4],5)
+  ]),[{current:3,best:3},{current:0,best:3},{current:2,best:2}]);
+
   await page.evaluate(() => document.getElementById("desktopPrefGlass").click());
   await page.waitForTimeout(350);
   assert.ok((await surfaces()).every(([,filter]) => filter === "none"));
@@ -433,5 +522,5 @@ async function run(browser) {
 
 (async () => {
   const browser = await chromium.launch({channel:"chrome"});
-  try { await run(browser); } finally { await browser.close(); }
+  try { await run(browser); await checkChainLayout(browser); } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

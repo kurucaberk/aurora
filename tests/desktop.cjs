@@ -26,6 +26,28 @@ async function checkWeekInChat(page) {
     for (const text of ["Otomasyon nasıl kurulur?", "Zinciri kırma nedir?", "koşuyu yarına at", "Yarınki rutinlerim neler?", "Yarın koşu rutinimi ekleme", "Yarın koşu rutinimi ekle?"]) {
       if (WeekPlan.command(text).calendarPlan) throw Error("Unwanted calendar write: "+text);
     }
+    const prompt = WeekPlan.command("yıl dönümü eklemek istiyorum").calendarPlan;
+    if (prompt?.op !== "annualPrompt" || prompt.kind !== "anniversary") throw Error("Missing anniversary prompt");
+    const answer = WeekPlan.command("12 Haziran 11:15 Evlilik",prompt).calendarPlan;
+    if (answer?.op!=="annual" || answer.time!=="11:15" || answer.title!=="Evlilik" || !answer.date.endsWith("-06-12")) throw Error("Annual reply");
+    const birth=WeekPlan.command("15 Mayıs 10:30 Annemin doğum gününü ekle").calendarPlan;
+    if (birth?.kind!=="birthday" || birth.time!=="10:30" || birth.title!=="Annemin doğum günü") throw Error("Birthday");
+    if (WeekPlan.command("Her yıl 3 Mart sigorta yenileme ekle").calendarPlan?.time!=="09:00" ||
+        WeekPlan.command("Yıl dönümü ekleme").calendarPlan || WeekPlan.command("Doğum günü nasıl eklenir?").calendarPlan) throw Error("Annual guard");
+    const leap = {id:"b",source:"annual:birthday:leap",date:"2028-02-29",completed:true};
+    const visible = Annual.range([leap],"2031-01-01","2032-12-31");
+    if (visible.length!==2 || visible[0].date!=="2031-02-28" || visible[1].date!=="2032-02-29" || visible[0].completed || !leap.completed) throw Error("Year projection");
+    const draft = WeekPlan.command("düne bir yıl dönümü oluştur Ford Son Binişimdi diye").calendarPlan;
+    const timed = WeekPlan.command("saat 12.00",draft).calendarPlan;
+    const untimed = WeekPlan.command("saat önemli değil tüm günde olur dün tarihine Ford Son Binişim diye",draft).calendarPlan;
+    const yesterday = DateUtils.toLocalDateStr(DateUtils.addDays(new Date(),-1));
+    if (draft?.startDate!==yesterday || timed?.title!=="Ford Son Binişimdi" || timed.time!=="12:00" ||
+        untimed?.title!=="Ford Son Binişim" || !untimed.allDay || untimed.time!=="" || untimed.startDate!==yesterday ||
+        WeekPlan.command("vazgeç",draft).calendarPlan) throw Error("Lost anniversary context");
+    const quick = "yarın agalarla keyif";
+    if (TextUtils.quickType(quick,DateTimeParser.extract(quick),"note")!=="event" ||
+        TextUtils.quickType("yarın not al",DateTimeParser.extract("yarın not al"),"event")!=="note" ||
+        TextUtils.quickLabel("agalarla keyif","Geçirme")!=="Keyif") throw Error("Quick plan type or label");
     const controls = window.AuroraControls;
     const dialog = {op:"appControl",id:"drawer",label:"Çekmeceyi aç",confirm:true};
     if ((await controls.runDirect([dialog])).length !== 0) throw Error("Confirmation bypass");
@@ -36,6 +58,20 @@ async function checkWeekInChat(page) {
     if (WeekPlan.suggest("Gelecek hafta salı final sınavı ekle") ||
         WeekPlan.suggest("Öbür hafta final haftası mı?") ||
         WeekPlan.suggest("Bu hafta final haftası, işaretleme")) throw Error("Unexpected week proposal");
+  });
+  await page.evaluate(()=>{
+    const prompts = () => [...document.querySelectorAll("#aiHubSuggestions [data-starter]")].map(b=>b.dataset.starter);
+    const first = prompts();
+    document.querySelector("#aiRefreshSuggestions").click();
+    const next = prompts();
+    if (first.length!==5 || new Set([...first,...next]).size!==10) throw Error("Repeated prompts");
+    const input=document.getElementById("aiHubInput");
+    input.value="Gönderilmemiş metin";
+    document.querySelector("#aiHubSuggestions [data-starter]").click();
+    if (input.value!=="Gönderilmemiş metin" || AuroraAiHub.sending) throw Error("Lost draft");
+    input.value="";
+    AuroraAiHub.startNewChat();
+    if (new Set([...next,...prompts()]).size!==10) throw Error("New chat repeated prompts");
   });
   const count = () => page.evaluate(()=>DataStore.getAllItems().filter(i=>i.title==="Final haftası" && !i.time && i.type==="event").length);
   const before=await count();
@@ -160,6 +196,11 @@ async function checkChainLayout(browser) {
           if (el.scrollWidth>el.clientWidth+2) issues.push([el.tagName,el.className,el.scrollWidth,el.clientWidth]);
         }
         for (const week of card.querySelectorAll(".chain-week")) {
+          for (const face of week.querySelectorAll("label span")) {
+            const rect=face.getBoundingClientRect();
+            if (rect.width < week.clientWidth/7-6 || rect.height < 39 || face.scrollWidth>face.clientWidth+1)
+              issues.push(["collapsed day",face.textContent,rect.width,rect.height]);
+          }
           const cells=[...week.children].map(el=>el.getBoundingClientRect());
           if (cells.length!==7 || cells.some((b,i)=>i && b.left<cells[i-1].right-1)) issues.push(["week"]);
         }
@@ -335,9 +376,10 @@ async function run(browser) {
   await page.click("#updModalInstallBtn");
   await page.waitForFunction(() => !!window.finishPrepare, null, {timeout:5000});
   await page.evaluate(()=>window.nativeEvents["aurora:update-progress"]({payload:{percent:0,received:0}}));
-  await page.waitForTimeout(850);
-  await page.evaluate(()=>window.nativeEvents["aurora:update-progress"]({payload:{percent:25,received:2500000}}));
-  assert.match(await page.locator("#updDownloadStatus").innerText(),/%25.*kaldı/);
+  // Native time progresses while the WebView delivers these events in one batch.
+  await page.evaluate(()=>window.nativeEvents["aurora:update-progress"]({payload:{percent:25,received:2500000,elapsedMs:500}}));
+  assert.match(await page.locator("#updDownloadStatus").innerText(),/%25 · 5 MB\/sn · .*2 sn kaldı/);
+  assert.equal(await page.locator("#desktopInstallEstimate").textContent(),await page.locator("#updDownloadStatus").textContent());
   assert.equal(await page.locator("#updDownloadProgress").evaluate(el=>el.value),25);
   assert.equal(await page.locator("#tbUpdate .inline-spinner").isVisible(),false);
   assert.equal(await page.locator("#tbUpdate span").innerText(),"%25");
@@ -354,6 +396,9 @@ async function run(browser) {
   // Edits may begin after approval, even on a tab that is now hidden.
   await page.evaluate(() => {
     document.getElementById("noteContentInput").value = "Taslak";
+    window.nativeEvents["aurora:update-progress"]({payload:{percent:99,received:10000000,elapsedMs:2000}});
+    window.nativeEvents["aurora:update-progress"]({payload:{percent:100,received:10000000,elapsedMs:3000}});
+    if(JSON.parse(localStorage.getItem("aurora_transfer_v1")).rate!==40) throw Error("Measured rate includes verification");
     window.finishPrepare();
   });
   await page.waitForFunction(()=>document.querySelector("#tbUpdate").getAttribute("aria-busy")==="false");
@@ -421,6 +466,58 @@ async function run(browser) {
   await media.send("Emulation.setEmulatedMedia", {features: []});
   await page.waitForFunction(() => getComputedStyle(document.querySelector(".cal-today-ring")).animationName === "auroraToday");
   await checkSnow(page,false);
+  await page.evaluate(async()=>{
+    const button=document.querySelector("#tbPomoBtn");
+    const pop=document.querySelector("#tbPomoPopover");
+    for (const open of [true,false,true,false]) {
+      button.click();
+      if (!pop.getAnimations().length || pop.classList.contains("is-hidden") ||
+          button.getAttribute("aria-expanded")!==String(open)) throw Error("Focus motion "+open);
+    }
+    await Promise.all(pop.getAnimations().map(a=>a.finished));
+    if (!pop.classList.contains("is-hidden")) throw Error("Focus did not close");
+    const originalDay=CalendarView.selectedDate;
+    CalendarView.focusDate("2020-12-26");
+    if ($("calItemType").value!=="anniversary" || !$("calItemType").querySelector('[value="event"]').disabled) throw Error("Past day guard");
+    $("calItemTitle").value="Ford Son Binişim";
+    $("calItemForm").requestSubmit();
+    const instance = year=>DataStore.getItemsByDate(year+"-12-26").find(i=>i.title==="Ford Son Binişim");
+    if (instance(2019) || Annual.displayTitle(instance(2021))!=="Ford Son Binişim · 1. senesi" ||
+        Annual.displayTitle(instance(2022))!=="Ford Son Binişim · 2. senesi" || instance(2020).id!==instance(2021).id) throw Error("Past anniversary");
+    DataStore.deleteItem(instance(2020).id);
+    CalendarView.focusDate(originalDay);
+    const kind=document.querySelector("#calItemType");
+    for (const type of ["birthday","anniversary","reminder","event"]) {
+      kind.value=type;
+      kind.dispatchEvent(new Event("change",{bubbles:true}));
+      const annual=type!=="event";
+      if (kind.value!==type || document.querySelector("#calAnnualHint").hidden===annual ||
+          Boolean(document.querySelector("#calItemDate").min)===annual) throw Error("Annual form "+type);
+    }
+    const logo=getComputedStyle(document.querySelector(".tb-logo"));
+    if (logo.boxShadow!=="none" || logo.borderTopWidth!=="0px") throw Error("Framed logo");
+  });
+  await page.locator("#calItemType").click();
+  await page.locator("#auroraPicker[role=listbox]").waitFor();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  assert.equal(await page.inputValue("#calItemType"),"reminder");
+  await page.locator("#calItemType").press("Space");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Enter");
+  assert.equal(await page.inputValue("#calItemType"),"event");
+  await page.click("#calItemTime");
+  await page.locator(".pastel-picker-time").waitFor();
+  await page.evaluate(()=>{
+    const picker=document.querySelector("#auroraPicker");
+    const p=picker.getBoundingClientRect(), anchor=document.querySelector("#calItemTime").getBoundingClientRect();
+    const top=Math.max(...["#auroraTitlebar",".sidebar"].map(s=>document.querySelector(s).getBoundingClientRect().bottom));
+    if (p.top<top || p.bottom>innerHeight || p.right>innerWidth || p.left<0 || (p.top<anchor.bottom && p.bottom>anchor.top))
+      throw Error("Clipped picker "+JSON.stringify([top,p,anchor]));
+    if (getComputedStyle(picker).backdropFilter==="none") throw Error("No glass on time picker");
+  });
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".pastel-picker-time",{state:"hidden"});
   // Exercise the packaged search UI with motion enabled, including the first frame.
   await page.locator("#cmdPaletteBtn").click({trial:true});
   await page.evaluate(()=>{
@@ -506,6 +603,17 @@ async function run(browser) {
   await checkSnow(page,true);
   await page.screenshot({path:"desktop-morning.png"});
   await media.send("Emulation.setEmulatedMedia", {features: []});
+  await page.evaluate(()=>Router.navigate("holidays"));
+  await page.waitForSelector(".holiday-toggle");
+  await page.evaluate(()=>{
+    const card=document.querySelector(".holiday-card");
+    const glass=getComputedStyle(card);
+    if (glass.backgroundColor!==getComputedStyle(document.querySelector(".settings-card")).backgroundColor ||
+        glass.backdropFilter==="none" || !glass.backgroundColor.includes("0.68")) throw Error("Holiday glass "+glass.backgroundColor+" "+glass.backdropFilter);
+    const toggle=card.querySelector(".holiday-toggle");
+    toggle.click();
+    if(toggle.getAttribute("aria-expanded")!=="true" || !card.classList.contains("is-expanded")) throw Error("Holiday disclosure");
+  });
   await page.evaluate(()=>Router.navigate("aurora-ai"));
   await checkWeekInChat(page);
   assert.deepEqual(await page.evaluate(()=>AuroraControls.runDirect([

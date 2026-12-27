@@ -607,6 +607,61 @@ const SeasonalAtmosphere = (() => {
     return tile;
   }
 
+  // On Retina WKWebView, independently animated layers behind moving glass
+  // are costly. Bake distant flakes once, then move a few seamless strips via
+  // Core Animation. No wheel callbacks, per-frame drawing or layout reads.
+  function addSnowStrips(snow, plane, count, lite, strips) {
+    const lanes = Math.min(count, lite ? 3 : 4);
+    const phase = Math.random();
+    for (let lane=0; lane<lanes; lane++) {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.draggable = false;
+      img.dataset.depth = plane.depth;
+      img.className = "mac-snow-strip";
+      const crystals = [];
+      for (let i=lane; i<count; i+=lanes) {
+        crystals.push({x:Math.random(),y:(phase+i*.618034+Math.random()*.07)%1,
+          variant:i%3,size:Math.random(),alpha:Math.random()});
+      }
+      img.dataset.flakes = String(crystals.length);
+      const seconds = plane.fall[0]+(plane.fall[1]-plane.fall[0])*(lane+Math.random())/lanes;
+      const sway = plane.sway[1]*(lane%2 ? 1 : -1);
+      img.style.cssText = `left:${lane*100/lanes}%;width:${100/lanes}%;--fall:${seconds}s;
+        --offset:-${seconds*Math.random()}s;--sway:${sway}px`;
+      snow.append(img);
+      strips.push({img,plane,crystals,lanes});
+    }
+  }
+
+  function paintSnowStrips(strips,night) {
+    const sprites = new Map();
+    const sheet = document.createElement("canvas");
+    // A single backing pixel per CSS pixel is enough for soft, distant ice.
+    const scale = Math.min(1, 1680/innerWidth, 1100/innerHeight);
+    for (const {img,plane,crystals,lanes} of strips) {
+      const w = Math.max(1,Math.ceil(innerWidth*scale/lanes));
+      const h = Math.max(1,Math.ceil(innerHeight*scale));
+      sheet.width = w;
+      sheet.height = h*2;
+      const c = sheet.getContext("2d");
+      if (!c) break;
+      for (const flake of crystals) {
+        const key = plane.depth+flake.variant;
+        if (!sprites.has(key)) sprites.set(key,snowSprite(plane.depth,flake.variant,night));
+        const size = scale*(plane.size[0]+flake.size*(plane.size[1]-plane.size[0]));
+        const x = (w-size)*flake.x;
+        const y = (h-size)*flake.y;
+        c.globalAlpha = plane.alpha[0]+flake.alpha*(plane.alpha[1]-plane.alpha[0]);
+        c.drawImage(sprites.get(key),x,y,size,size);
+      }
+      c.globalAlpha = 1;
+      c.drawImage(sheet,0,0,w,h,0,h,w,h);
+      img.src = sheet.toDataURL();
+    }
+    sheet.width = sheet.height = 0;
+  }
+
   function mountSnowLayers() {
     if (_snowCleanup) return;
     const snow = document.createElement("div");
@@ -622,10 +677,15 @@ const SeasonalAtmosphere = (() => {
     const budget = Math.min(limit, Math.max(30, Math.round(innerWidth/19)));
     const between = (low,high) => low + Math.random()*(high-low);
     const flakes = [];
+    const strips = [];
     let remaining = budget;
     for (const plane of planes) {
       const count = plane.depth==="front" ? remaining : Math.round(budget*plane.share);
       remaining -= count;
+      if (shared && (plane.depth==="far" || plane.depth==="mid")) {
+        addSnowStrips(snow,plane,count,lite,strips);
+        continue;
+      }
       const start = Math.random();
       const phase = Math.random();
       for (let i=0; i<count; i++) {
@@ -655,11 +715,23 @@ const SeasonalAtmosphere = (() => {
         flakes.push({flake,variant:i%3});
       }
     }
-    let lastNight;
+    let lastNight, resizeTimer, paintedWidth, paintedHeight;
+    function repaint() {
+      if (!strips.length || !innerWidth || !innerHeight) return;
+      paintedWidth = innerWidth;
+      paintedHeight = innerHeight;
+      paintSnowStrips(strips,lastNight);
+    }
+    function resize() {
+      clearTimeout(resizeTimer);
+      if (innerWidth!==paintedWidth || innerHeight!==paintedHeight) resizeTimer=setTimeout(repaint,220);
+    }
+    if (strips.length) window.addEventListener("resize",resize,{passive:true});
     function tint() {
       const night = document.documentElement.dataset.theme==="dark";
       if (night === lastNight) return;
       lastNight = night;
+      repaint();
       const sprites = new Map();
       for (const {flake,variant} of flakes) {
         const depth = flake.dataset.depth;
@@ -682,7 +754,12 @@ const SeasonalAtmosphere = (() => {
     const observer = new MutationObserver(tint);
     observer.observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
     document.getElementById("seasonalAuroraTopGlow").after(snow);
-    _snowCleanup = () => { observer.disconnect(); snow.remove(); };
+    _snowCleanup = () => {
+      window.removeEventListener("resize",resize);
+      clearTimeout(resizeTimer);
+      observer.disconnect();
+      snow.remove();
+    };
   }
 
   // Keep snowfall through February without extending New Year decorations.

@@ -320,6 +320,7 @@
   }
 
 
+  const LAST_TRANSFER_KEY = "aurora_transfer_v1";
   const INSTALL_SECONDS_KEY = "aurora_install_seconds_v1";
   const RESUME_STATE_KEY = "aurora_update_resume_v1";
 
@@ -464,10 +465,16 @@
   function installationPreview(bytes) {
     const size = bytes > 0 ? (bytes / 1e6).toLocaleString("tr-TR", { maximumFractionDigits: 1 }) + " MB · " : "";
     const seconds = previousInstallSeconds();
-    const estimate = downloadEstimate(bytes, navigator.connection?.downlink, seconds);
-    const duration = estimate ? (seconds ? "yaklaşık " : "en az ") + estimate + " (indirme dahil)" :
-      "bağlantı hızı ölçülünce hesaplanacak.";
-    return size + "Tahmini kurulum süresi " + duration;
+    // A browser downlink hint is often capped and may describe another network.
+    // Preview only recent, completed Aurora downloads, never synthetic probes.
+    let previous;
+    try { previous = JSON.parse(localStorage.getItem(LAST_TRANSFER_KEY)); } catch (_) {}
+    const age = Date.now() - previous?.at;
+    const estimate = age >= 0 && age < 14 * 86400000 &&
+      downloadEstimate(bytes, previous.rate, seconds);
+    const duration = estimate ? " · " + estimate + " (önceki indirme hızına göre)" :
+      " indirme başlayınca hesaplanacak.";
+    return size + (estimate && !seconds ? "Tahmini indirme süresi" : "Tahmini kurulum süresi") + duration;
   }
 
   function syncInstallEstimate(info) {
@@ -483,11 +490,18 @@
     if (!transfer) return;
     const { total, received, percent, rate, lastByte } = transfer;
     const eta = downloadEstimate(total - received, rate, transfer.installSeconds);
+    const waiting = performance.now() - lastByte > 5000;
+    const finished = percent === 100 || (total > 0 && received >= total);
+    const speed = rate > 0 ? (rate < .8
+      ? Math.max(1, Math.round(rate * 125)) + " KB/sn"
+      : (rate / 8).toLocaleString("tr-TR", {maximumFractionDigits:1}) + " MB/sn") : "";
     const status = percent == null ? "GitHub’a bağlanılıyor…" :
-      percent === 100 || received === total ? "Paket doğrulanıyor…" :
-      performance.now() - lastByte > 10000 ? "Veri bekleniyor…" :
-      eta ? (transfer.installSeconds ? "Yaklaşık " : "En az ") + eta + " kaldı" : "Hız ölçülüyor…";
-    const label = percent == null ? status : "%" + percent + " · " + status;
+      percent === 100 ? "Paket hazır, kurulum hazırlanıyor…" :
+      finished ? "Paket doğrulanıyor…" :
+      waiting ? "Veri bekleniyor…" :
+      eta ? (transfer.installSeconds ? "Toplam yaklaşık " : "İndirmede yaklaşık ") + eta + " kaldı" :
+      rate ? "İndiriliyor…" : "Hız ölçülüyor…";
+    const label = [percent == null ? "" : "%" + percent, !waiting && speed, status].filter(Boolean).join(" · ");
     if (transfer.label === label) return;
     transfer.label = label;
     const el = document.getElementById("updDownloadStatus");
@@ -497,25 +511,34 @@
     syncDeferredUpdateButton();
   }
 
-  function onUpdateProgress({ percent, received } = {}) {
+  function onUpdateProgress({ percent, received, elapsedMs } = {}) {
     if (!transfer || !Number.isInteger(percent) || percent < 0 || percent > 100 ||
-        !Number.isFinite(received) || received < transfer.received) return;
+        percent < transfer.percent || !Number.isFinite(received) || received < transfer.received) return;
     const now = performance.now();
-    if (transfer.percent == null) transfer.sampleTime = now;
-    const ms = now - transfer.sampleTime;
-    // Exclude the initial connection and smooth out bursts of data.
-    if (ms >= 700 && received > transfer.sampleBytes) {
+    if (transfer.percent == null) transfer.started = now;
+    const elapsed = Number.isFinite(elapsedMs) ? elapsedMs : now - transfer.started;
+    const ms = elapsed - transfer.sampleTime;
+    // First meaningful sample, then a time-weighted moving average. Include
+    // the final partial window on fast links. Ignore the disk verification time.
+    const last = percent === 100 || (transfer.total > 0 && received >= transfer.total);
+    if (received > transfer.sampleBytes && ms > 0 && (ms >= 200 || last)) {
       const rate = (received - transfer.sampleBytes) * 8 / (ms * 1000);
-      transfer.rate = transfer.rate ? transfer.rate * .65 + rate * .35 : rate;
-      transfer.sampleTime = now;
+      const weight = transfer.rate ? 1 - Math.exp(-ms / 1100) : 1;
+      transfer.rate += weight * (rate - transfer.rate);
+      transfer.sampleTime = elapsed;
       transfer.sampleBytes = received;
     }
-    Object.assign(transfer, { percent, received, lastByte: now });
+    if (received > transfer.received || transfer.percent == null) transfer.lastByte = now;
+    Object.assign(transfer, {percent, received});
+    if (percent === 100 && transfer.sampleTime >= 200 && transfer.sampleBytes > 0) {
+      const rate = transfer.sampleBytes * 8 / (transfer.sampleTime * 1000);
+      try { localStorage.setItem(LAST_TRANSFER_KEY, JSON.stringify({rate,at:Date.now()})); } catch (_) {}
+    }
     updateTransferLabel();
   }
 
   async function preparePackage(info, closeProgress) {
-    transfer = { total: info.assetSize, installSeconds: previousInstallSeconds(), sampleBytes: 0, received: 0, percent: null, rate: 0 };
+    transfer = { total: info.assetSize, installSeconds: previousInstallSeconds(), sampleTime: 0, sampleBytes: 0, received: 0, percent: null, rate: 0 };
     updateTransferLabel();
     const timer = setInterval(updateTransferLabel, 2000);
     try {
@@ -886,16 +909,18 @@
       <div class="desktop-danger-row">
         <div class="desktop-toggle-info">
           <strong class="desktop-danger-title">Aurora’yı kaldır</strong>
-          <small>Windows’ta Yüklü uygulamalar açıldığında Aurora’yı seç. Kasan ve yedeklerin korunur.</small>
+          <small id="desktopUninstallHint">${isMac
+            ? "Onayladığında Aurora kapanır ve bu uygulama Çöp Sepeti’ne taşınır. Planların, notların, yedeklerin ve Anahtar Zinciri’ndeki API anahtarın korunur."
+            : "Yüklü uygulamalar’da Aurora’yı seç. Verilerini saklamak için kaldırma sırasında AuroraKasa’yı korumayı seç."}</small>
         </div>
-        <button type="button" class="btn-soft" id="desktopUninstallBtn">Kaldır…</button>
+        <button type="button" class="btn-danger-solid" id="desktopUninstallBtn" aria-describedby="desktopUninstallHint">Kaldır…</button>
       </div>
-      <div class="desktop-danger-row">
+      <div class="desktop-toggle-row desktop-quit-row">
         <div class="desktop-toggle-info">
-          <strong class="desktop-danger-title">Uygulamadan Çık</strong>
+          <strong>Uygulamadan Çık</strong>
           <small>Aurora’yı ve arka plandaki hatırlatmaları kapat.</small>
         </div>
-        <button type="button" class="btn-danger-solid" id="desktopQuitAppBtn">Uygulamadan Çık</button>
+        <button type="button" class="btn-soft" id="desktopQuitAppBtn">Uygulamadan Çık</button>
       </div>
     `;
 
@@ -973,9 +998,9 @@
         return showToast("Önce Masaüstü Bildirimleri seçeneğini aç.");
       }
       try {
-        const ok = await desktopBridge()?.sendNotification("Aurora Bildirim Testi", "Masaüstü bildirimleri sorunsuz çalışıyor.");
+        const ok = await desktopBridge()?.sendNotification("Aurora Bildirim Testi", "Bu, Aurora’dan bir deneme bildirimi.");
         const isMac = document.documentElement.classList.contains("platform-macos");
-        showToast(ok ? "Test bildirimi gönderildi." : (isMac ? "Bildirim gönderilemedi; Sistem Ayarları → Bildirimler → Aurora ve Odak modunu kontrol et." : "Bildirim gönderilemedi; Windows bildirim/Odaklanma Yardımı ayarlarını kontrol et."));
+        showToast(ok ? (isMac ? "Bildirim macOS’a iletildi. Ses veya başlık yoksa Bildirimler → Aurora ve Odak ayarlarını kontrol et." : "Test bildirimi gönderildi.") : (isMac ? "Bildirim gönderilemedi; Sistem Ayarları → Bildirimler → Aurora ve Odak modunu kontrol et." : "Bildirim gönderilemedi; Windows bildirim/Odaklanma Yardımı ayarlarını kontrol et."));
       } catch (err) {
         showToast("Bildirim hatası: " + String(err?.message || err));
       }
@@ -1213,7 +1238,6 @@
           <li>Listeden <strong>Aurora</strong> uygulamasını etkinleştir.</li>
           <li>Değişikliğin geçerli olması için Aurora'yı kapatıp yeniden aç.</li>
         </ol>
-        <p class="upd-modal-desc">Bu sürümde yayıncı imzası yok. Aurora’yı kapat. Windows’ta kurulum sırasında mevcut AuroraKasa klasörünü seç. Mac’te uygulamayı değiştir.</p>
         <div class="upd-modal-actions">
           <button type="button" class="btn-soft" id="permModalLaterBtn">Kapat</button>
           <button type="button" class="btn-primary" id="permModalOpenBtn">Sistem Ayarlarını Aç</button>
@@ -1368,8 +1392,8 @@
         </div>
         <p class="upd-modal-meta">${current ? "Mevcut sürüm v" + esc(current) : ""}${date ? " · " + esc(date) : ""}</p>
         <div class="desktop-update-notes">Hata düzeltmeleri ve iyileştirmeler. Daha fazla detay için <a id="updModalGithubBtn" href="${releaseUrl}">v${esc(info.latestVersion)} sürüm notlarına bak</a>.</div>
-        <div id="updDownloadStatus">${esc(installationPreview(info.assetSize))}</div>
-        <progress id="updDownloadProgress" max="100" aria-label="Güncelleme indiriliyor" hidden></progress>
+        <div id="updDownloadStatus" aria-live="off">${esc(installationPreview(info.assetSize))}</div>
+        <progress id="updDownloadProgress" aria-describedby="updDownloadStatus" max="100" aria-label="Güncelleme indiriliyor" hidden></progress>
         <p class="upd-modal-desc" id="updModalDesc">İndirme ve doğrulama bitince Aurora yeniden açılır. Paket yayıncı imzası taşımıyor.</p>
         <div class="upd-modal-actions">
           <button type="button" class="btn-soft" id="updModalLaterBtn" autofocus>Daha sonra</button>

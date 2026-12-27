@@ -486,12 +486,20 @@ pub fn desktop_notify_app_ready(app: AppHandle, state: State<'_, AppState>) -> b
         if op < 100 {
             platform::set_window_opacity(&w, op);
         }
+        #[cfg(target_os = "macos")]
+        if std::env::args_os().skip(1).any(|arg| arg == "--minimized") {
+            // LaunchAgent starts silently. A subsequent Dock click uses Reopen.
+            crate::cleanup::after_ready(state.paths.clone(), app.clone());
+            return true;
+        }
         if w.show().is_ok() {
+            let _ = w.set_focus();
+            #[cfg(target_os = "macos")]
+            platform::bring_forward(&w);
             #[cfg(target_os = "macos")]
             crate::macos_update::window_ready();
             crate::cleanup::after_ready(state.paths.clone(), app.clone());
         }
-        let _ = w.set_focus();
     }
     true
 }
@@ -797,11 +805,13 @@ pub fn desktop_capture_clipboard_image() -> Value {
 }
 
 #[tauri::command]
-pub fn desktop_send_notification(title: String, message: String, app: AppHandle, state: State<'_, AppState>) -> bool {
+pub async fn desktop_send_notification(title: String, message: String, app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
     if !state.config.lock().unwrap_or_else(|e| e.into_inner()).notify_enabled {
-        return false;
+        return Ok(false);
     }
-    crate::platform::send_native_notification(&app, &title, &message)
+    tauri::async_runtime::spawn_blocking(move ||
+        crate::platform::send_native_notification(&app, &title, &message)
+    ).await.map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -824,8 +834,14 @@ pub async fn desktop_prepare_update(
     state: State<'_, AppState>,
 ) -> Result<Value, String> {
     let want_relaunch = relaunch.unwrap_or(false);
+    // Start the monotonic transfer clock after redirects and manifest checks.
+    // WebView event delivery can be delayed or batched by the window manager.
+    let started = std::sync::OnceLock::new();
     let progress = |percent: u8, received: u64| {
-        let _ = app.emit("aurora:update-progress", json!({ "percent": percent, "received": received }));
+        let elapsed = started.get_or_init(std::time::Instant::now).elapsed();
+        let _ = app.emit("aurora:update-progress", json!({
+            "percent": percent, "received": received, "elapsedMs": elapsed.as_secs_f64() * 1000.0
+        }));
     };
     #[cfg(windows)]
     {

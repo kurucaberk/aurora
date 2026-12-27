@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::sync::Mutex;
 
-const KEYRING_SERVICE: &str = "aurora-planner";
+pub(crate) const KEYRING_SERVICE: &str = "aurora-planner";
 const KEYRING_ACCOUNT: &str = "nvidia-api-key";
 pub const MASK_SENTINEL: &str = "••••";
 

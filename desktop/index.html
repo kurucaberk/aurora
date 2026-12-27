@@ -32,13 +32,13 @@
   <link rel="stylesheet" href="ui/css/components.css" />
   <link rel="stylesheet" href="ui/css/timeline.css?v=macScroll1" />
   <link rel="stylesheet" href="ui/css/ai-hub.css" />
-  <link rel="stylesheet" href="desktop/shell.css?v=macScroll1" />
+  <link rel="stylesheet" href="desktop/shell.css?v=remove3" />
   <link rel="stylesheet" href="desktop/focus.css" />
   <link rel="stylesheet" href="desktop/drawer.css" />
   <link rel="stylesheet" href="ui/css/studio.css?v=macScroll1" />
   <link rel="stylesheet" href="ui/css/north.css?v=ai342" />
   <link rel="stylesheet" href="ui/css/glass.css?v=ai342" />
-  <link rel="stylesheet" href="desktop/macos.css?v=macScroll1" />
+  <link rel="stylesheet" href="desktop/macos.css?v=macInput3" />
   <link id="opaqueSurfaces" rel="stylesheet" href="desktop/opaque.css" media="(prefers-contrast: more), (forced-colors: active)" />
   <script>
     function setAuroraGlass(enabled) {
@@ -304,9 +304,13 @@
                   <select id="calItemType" class="field-input" aria-label="Kayıt türü">
                     <option value="event">Etkinlik</option>
                     <option value="note">Not</option>
+                    <option value="birthday">Doğum günü</option>
+                    <option value="anniversary">Yıl dönümü</option>
+                    <option value="reminder">Yıllık hatırlatıcı</option>
                   </select>
                   <input type="text" id="calItemTime" class="field-input" aria-label="Saat" readonly placeholder="Tüm Gün" data-time-input />
                 </div>
+                <small id="calAnnualHint" hidden>Her yıl tekrarlanır. Saat seçmezsen 09.00’da hatırlatılır. 29 Şubat, artık olmayan yıllarda 28 Şubat’a denk gelir. Düzenleme ve silme tüm seriyi etkiler.</small>
 
                 <input
                   type="text"
@@ -735,10 +739,11 @@
   <script src="ui/js/holidays.js" defer></script>
   <script src="ui/js/picker.js" defer></script>
   <script src="ui/js/ai.js?v=ai342" defer></script>
-  <script src="ui/js/seasonal.js?v=ai342" defer></script>
+  <script src="ui/js/seasonal.js?v=macSnow2" defer></script>
   <script src="desktop/core.js?v=ai342" defer></script>
+  <script src="desktop/mac-scroll.js?v=macInput3" defer></script>
   <script src="desktop/focus.js" defer></script>
   <script src="desktop/drawer.js" defer></script>
-  <script src="desktop/shell.js?v=ai342" defer></script>
+  <script src="desktop/shell.js?v=remove3" defer></script>
 </body>
 </html>

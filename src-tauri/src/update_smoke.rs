@@ -82,6 +82,10 @@ fn prepare_child(package_path: &Path) {
 #[ignore = "needs a disposable hosted runner and test-only installer"]
 fn installed_auto_update() {
     assert_eq!(env::var("RUNNER_ENVIRONMENT").as_deref(),Ok("github-hosted"));
+    #[cfg(target_os = "macos")]
+    if env::var_os("AURORA_REMOVE_FIXTURE").is_some() {
+        return crate::maintenance::remove_running_fixture();
+    }
     let name = if cfg!(windows) { "test.exe" } else { "test.dmg" };
     if let Some(root) = env::var_os("AURORA_TEST_INSTALL") {
         let root = PathBuf::from(root);
@@ -114,7 +118,23 @@ fn installed_auto_update() {
         }
         assert!(finished(), "LaunchServices did not open the new window and finish cleanup");
         assert_eq!(fs::read(&exe).unwrap(), fs::read(root.join("image/Aurora.app/Contents/MacOS/Aurora")).unwrap());
+        eprintln!("AppKit foreground after update verified");
+        assert!(Command::new("/usr/bin/open").args(["-n","-W"]).arg(root.join("Applications/Aurora.app"))
+            .args(["--args","--test-cold"]).status().unwrap().success());
+        assert_eq!(fs::read(root.join("cold-and-reopen")).unwrap(),b"active");
+        eprintln!("AppKit foreground on cold start and reopen verified");
         check_rejected_launch(&root);
+        // Exercise the same Trash API from inside the temporary installed bundle.
+        // Never use the runner's home for login items or the developer's application.
+        fs::write(root.join("fixture-only"),b"disposable").unwrap();
+        fs::write(vault.join("backup.json"),b"keep-backup").unwrap();
+        fs::copy(env::current_exe().unwrap(),&exe).unwrap();
+        assert!(Command::new(&exe).env("HOME",&root).env("AURORA_REMOVE_FIXTURE",&root)
+            .args(["--ignored","installed_auto_update","--nocapture"]).status().unwrap().success());
+        assert!(!root.join("Applications/Aurora.app").exists());
+        assert!(root.join("image/Aurora.app/Contents/MacOS/Aurora").is_file());
+        assert_eq!(fs::read(vault.join("backup.json")).unwrap(),b"keep-backup");
+        eprintln!("trash_fixture: app removed, own login item cleared, second copy, vault and backup preserved");
     }
     #[cfg(windows)]
     {

@@ -64,6 +64,19 @@ fn stage_desktop_frontend() {
 }
 
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=src/platform/notifications.m");
+        println!("cargo:rerun-if-changed=src/platform/foreground.m");
+        println!("cargo:rustc-link-lib=framework=AppKit");
+        cc::Build::new()
+            .file("src/platform/foreground.m")
+            .file("src/platform/notifications.m")
+            .flag("-fobjc-arc")
+            .flag("-fblocks")
+            .compile("aurora_notifications");
+        println!("cargo:rustc-link-lib=framework=Foundation");
+        println!("cargo:rustc-link-lib=framework=UserNotifications");
+    }
     stage_desktop_frontend();
     tauri_build::build();
 }

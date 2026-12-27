@@ -275,22 +275,40 @@
    ========================================================================== */
 .pastel-picker {
   position: fixed;
-  z-index: 480;
-  background-color: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
-  padding: 14px;
+  z-index: 650;
+  --glass-radius: var(--radius-md);
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 12px;
   color: var(--text);
-  animation: viewFadeIn 0.16s ease;
+  font-variant-numeric: tabular-nums;
 }
 
+.pastel-picker-options { padding: 6px; }
+.pp-option {
+  display:flex; gap:8px; align-items:center; justify-content:space-between;
+  padding:8px 12px; min-height:38px; border-radius:var(--radius-sm);
+  font-size:13px; font-weight:600; cursor:pointer; overflow-wrap:anywhere;
+}
+.pp-option[aria-selected=true] { background:var(--accent-soft); color:var(--accent); }
+.pp-option[aria-selected=true]::after {
+  content:""; width:6px; height:11px; flex:none;
+  border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg);
+}
+.pp-option[aria-disabled=true] { opacity:.55; cursor:default; }
+.pp-option:not([aria-disabled=true]):hover, .pp-option:focus { background:var(--accent-soft-hover); }
+html:not([data-pointer-focus]) .pp-option:focus { outline:2px solid var(--accent); outline-offset:-2px; }
+@media(prefers-reduced-motion:no-preference) {
+  .pastel-picker > .pp-header, .pastel-picker > .pp-option { animation:pickerContent .12s ease-out; }
+  @keyframes pickerContent { from { opacity:0; transform:translateY(3px); } }
+}
 .pastel-picker-date {
   width: 286px;
 }
 
 .pastel-picker-time {
-  width: 268px;
+  width: 310px;
 }
 
 .pp-header {
@@ -387,14 +405,15 @@
 }
 
 .pp-presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(48px,1fr));
+  gap: 4px;
   margin-bottom: 10px;
 }
 
 .pp-preset-chip {
-  padding: 4px 9px;
+  padding: 5px 3px;
+  min-height: 32px;
   border-radius: var(--radius-pill);
   font-size: 11.5px;
   font-weight: 600;
@@ -443,7 +462,8 @@
 }
 
 .pp-time-list {
-  height: 156px;
+  height: clamp(88px,calc(var(--picker-room, 400px) - 178px),156px);
+  overscroll-behavior: contain;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -455,6 +475,8 @@
 }
 
 .pp-time-opt {
+  flex: none;
+  min-height: 32px;
   padding: 6px 0;
   border-radius: 7px;
   font-size: 13px;
@@ -505,6 +527,15 @@
   color: var(--accent);
 }
 
+.pastel-picker :is(.pp-preset-chip:not(.is-selected),.pp-time-list,.pp-nav-btn) {
+  background-color:var(--lg-field);
+  border-color:var(--lg-field-edge);
+}
+.pastel-picker .pp-all-day-btn { padding-inline:10px }
+.pastel-picker .pp-foot-btn { min-height:34px }
+@media (pointer:coarse) {
+  .pastel-picker :is(.pp-option,.pp-foot-btn,.pp-time-opt,.pp-preset-chip) { min-height:44px }
+}
 input[type="date"],
 input[type="time"],
 input[data-time-input] {

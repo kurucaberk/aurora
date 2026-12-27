@@ -2,7 +2,7 @@
 AppId=com.kurucaberk.aurora
 AppName=Aurora
 UninstallDisplayName=Aurora
-AppVersion=3.5.3
+AppVersion=3.5.8
 DefaultDirName={localappdata}\Programs\Aurora
 DisableDirPage=no
 PrivilegesRequired=lowest
@@ -186,9 +186,11 @@ begin
      (CompareText(ExpandFileName(Dir), Dir) <> 0) or
      (Length(Dir) < 4) or (Copy(Dir, 2, 2) <> ':\') or
      (not DirExists(Dir)) then exit;
-  if SuppressibleMsgBox('Not ve planlarınızın bulunduğu klasör korunsun mu?' + #13#10 +
-      Dir + #13#10 + #13#10 + 'Evet: Verileri koru (önerilen).' + #13#10 +
-      'Hayır: Silme seçeneklerini aç.', mbConfirmation, MB_YESNO, IDYES) <> IDNO then exit;
+  if SuppressibleMsgBox('AuroraKasa klasörünü korumak istiyor musun?' + #13#10 + Dir + #13#10 + #13#10 +
+      'Evet’i seçersen etkinliklerin, notların, çekmecen, karalamaların ve ayarların bu klasörde kalır.' + #13#10 +
+      'Yedeklerin ' + Dir + '\Yedekler içinde saklanır.' + #13#10 +
+      'Windows Kimlik Bilgisi Yöneticisi’ndeki API anahtarın silinmez.' + #13#10 + #13#10 +
+      'Hayır’ı seçersen silme seçenekleri açılır.', mbConfirmation, MB_YESNO, IDYES) <> IDNO then exit;
   if not FileExists(Dir + '\.aurora\planner.db') then
   begin
     MsgBox('Kasa doğrulanamadı. Dosyalarınız korundu.', mbInformation, MB_OK);

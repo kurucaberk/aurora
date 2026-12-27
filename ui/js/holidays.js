@@ -838,14 +838,24 @@ const HolidayEngine = {
 
       const title = document.createElement("h3");
       title.className = "holiday-card-title";
-      title.textContent = h.name;
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "holiday-toggle";
+      toggle.textContent = h.name;
+      toggle.setAttribute("aria-expanded","false");
+      toggle.addEventListener("click", () => {
+        toggle.setAttribute("aria-expanded", String(card.classList.toggle("is-expanded")));
+      });
+      title.appendChild(toggle);
 
       const dates = document.createElement("p");
       dates.className = "holiday-dates";
-      dates.textContent = `Resmi Tatil: ${this._formatRange(h.startDate, h.endDate)}`;
+      dates.textContent = `Resmî tatil · ${this._formatRange(h.startDate, h.endDate)}`;
 
       const leaveInfo = document.createElement("p");
       leaveInfo.className = "holiday-leave-info";
+      leaveInfo.id = "holiday-detail-" + grid.childElementCount;
+      toggle.setAttribute("aria-controls",leaveInfo.id);
 
       if (h.isExamClash) {
         leaveInfo.textContent = "Sınav döneminizle çakışması sebebiyle bu tarihte izin / mola önerilmez.";

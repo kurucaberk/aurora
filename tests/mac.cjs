@@ -8,7 +8,7 @@ async function checkMacSnow(page) {
   await page.evaluate(async () => {
     const sprites = [...document.querySelectorAll("#seasonalStarfield img")];
     await Promise.all(sprites.map(img=>img.decode()));
-    if (new Set(sprites.map(img=>img.src)).size > 10 || new Set(sprites.map(img=>img.dataset.depth)).size !== 4)
+    if (new Set(sprites.map(img=>img.src)).size > 14 || new Set(sprites.map(img=>img.dataset.depth)).size !== 4)
       throw Error("Missing depth or unshared textures");
     if (sprites.some(img=>img.getAnimations().length)) throw Error("Reduced motion ignored");
   });
@@ -21,7 +21,8 @@ async function checkMacSnow(page) {
       if (lite !== (localStorage.getItem("auroraPerfMode")==="lite")) throw Error("Preference did not persist");
       const field = document.getElementById("seasonalStarfield");
       const sprites = [...field.querySelectorAll("img")];
-      if (sprites.length > (lite ? 36 : 56)) throw Error("Snow budget was not applied");
+      const visible = sprites.reduce((n,img)=>n+Number(img.dataset.flakes || 1),0);
+      if (visible !== (lite ? 36 : 56) || sprites.length > (lite ? 15 : 22)) throw Error("Snow budget "+[visible,sprites.length]);
       await Promise.all(sprites.map(img=>img.decode()));
       const samples = ["far","mid","near","front"].map(d=>field.querySelector('[data-depth="'+d+'"]'));
       await Promise.all(samples.map(el=>el.getAnimations()[0].ready));
@@ -35,7 +36,7 @@ async function checkMacSnow(page) {
       }
       const displacement = samples.map((el,i)=>Math.abs(el.getBoundingClientRect().top-start[i]));
       if (displacement.some(d=>d<1)) throw Error("Static snow plane "+displacement);
-      return {forceLite:lite,activeLite:window.AuroraPerf.isLite,count:sprites.length,
+      return {forceLite:lite,activeLite:window.AuroraPerf.isLite,count:visible,layers:sprites.length,
         medianFrameMs:deltas.sort((a,b)=>a-b)[20],p95FrameMs:deltas[37],displacement};
     },forceLite);
     console.log("Snow performance",JSON.stringify(metrics));
@@ -75,6 +76,20 @@ async function checkMacWheel(page) {
   await page.evaluate(() => { Router.navigate("settings"); });
   await page.waitForSelector("#view-settings.is-active .settings-card");
   await page.waitForFunction(()=>!document.documentElement.classList.contains("is-switching-view"));
+  const uninstall = page.locator("#desktopUninstallBtn");
+  const hint = await page.locator("#desktopUninstallHint").innerText();
+  assert(hint.includes("Çöp Sepeti") && !hint.includes("Windows"),hint);
+  const styles=await page.evaluate(()=>{
+    const remove=document.querySelector("#desktopUninstallBtn"), quit=document.querySelector("#desktopQuitAppBtn");
+    return {remove:getComputedStyle(remove).backgroundColor, quit:getComputedStyle(quit).backgroundColor,
+      danger:remove.classList.contains("btn-danger-solid") && !!remove.closest(".desktop-danger-row"),
+      glass:quit.classList.contains("btn-soft") && !quit.closest(".desktop-danger-row")};
+  });
+  assert(styles.danger && styles.glass && styles.remove!==styles.quit,JSON.stringify(styles));
+  await uninstall.click();
+  await page.waitForFunction(()=>window.uninstallRequests===1 && !document.querySelector("#desktopUninstallBtn").disabled);
+  await page.evaluate(()=>document.getElementById("mainContent").scrollTo({top:0,behavior:"instant"}));
+  await page.waitForTimeout(320);
   const pos = await page.evaluate(() => {
     const scroller = document.getElementById("mainContent");
     scroller.scrollTop = 0;
@@ -82,6 +97,28 @@ async function checkMacWheel(page) {
     return {x:target.left+target.width*.72,y:innerHeight*.55,range:scroller.scrollHeight-scroller.clientHeight};
   });
   assert(pos.range>250, "Settings must overflow the actual main scroller");
+  await page.evaluate(()=>{
+    const main=document.querySelector("#mainContent");
+    const nested=document.createElement("div");
+    nested.style.cssText="height:36px;overflow-y:auto";
+    nested.innerHTML='<div style="height:400px"><textarea></textarea></div>';
+    main.prepend(nested);
+    const dispatch=(target,options)=>!target.dispatchEvent(new WheelEvent("wheel",
+      {bubbles:true,cancelable:true,deltaY:1,...options}));
+    for(const opts of [{deltaMode:1},{ctrlKey:true},{metaKey:true},{shiftKey:true},{deltaX:3},{cancelable:false}]) {
+      if(dispatch(nested,opts)) throw Error("Modified/horizontal/native wheel intercepted");
+    }
+    if(dispatch(nested.querySelector("textarea"),{})) throw Error("Editor scrolled outside itself");
+    for (let i=0; i<8; i++) if (!dispatch(nested.firstChild,{deltaY:.375})) throw Error("Unrouted precision delta");
+    if (nested.scrollTop!==3 || main.scrollTop!==0) throw Error("Fractional delta or nested panel lost");
+    nested.dispatchEvent(new Event("pointerdown",{bubbles:true}));
+    if (nested.hasAttribute("data-mac-scroll-input")) throw Error("Scrollbar gesture did not release");
+    nested.scrollTop=400;
+    if (!dispatch(nested,{deltaY:12}) || main.scrollTop!==12) throw Error("Gesture trapped in nested list");
+    main.scrollTop=0;
+    main.dispatchEvent(new Event("pointerdown",{bubbles:true}));
+    nested.remove();
+  });
   await page.mouse.move(pos.x,pos.y);
   await page.evaluate(async () => {
     const field = document.getElementById("seasonalStarfield");
@@ -92,12 +129,22 @@ async function checkMacWheel(page) {
     await Promise.all(motion.map(a=>a.ready));
     const start = motion.map(a=>a.currentTime);
     const frames = [];
-    let guarded=0;
-    let prev=0, raf, peak=0, events=0, stalled=0, glints=0;
+    let guarded=0, lastMove=0, longestStill=0, previousY=null, measuredFrames=0;
+    const positions=()=>samples.slice(0,4).map(el=>el.getBoundingClientRect().top);
+    let prev=0, raf, peak=0, events=0, stalled=0, glints=0, routed=0;
+    const onWheel=e=>{ if(e.defaultPrevented && scroller.hasAttribute("data-mac-scroll-input")) routed++; };
+    scroller.addEventListener("wheel",onWheel,{passive:true});
     const watch = new MutationObserver(records=>{glints+=records.length;});
     watch.observe(scroller,{attributes:true,subtree:true,attributeFilter:["data-glint"]});
     const measure = time => {
       if (prev) frames.push(time-prev);
+      if (events>0) {
+        const current=positions();
+        if (!previousY || current.some((y,i)=>Math.abs(y-previousY[i])>.04)) lastMove=time;
+        longestStill=Math.max(longestStill,time-lastMove);
+        previousY=current;
+        measuredFrames++;
+      }
       prev=time;
       raf=requestAnimationFrame(measure);
     };
@@ -112,9 +159,10 @@ async function checkMacWheel(page) {
     window.finishWheelTest=()=>{
       cancelAnimationFrame(raf);
       scroller.removeEventListener("scroll",onScroll);
+      scroller.removeEventListener("wheel",onWheel);
       watch.disconnect();
       frames.sort((a,b)=>a-b);
-      return {peak,events,guarded,glints,stalled,top:scroller.scrollTop,skyTop:field.getBoundingClientRect().top,
+      return {peak,events,routed,guarded,glints,stalled,measuredFrames,longestStill,top:scroller.scrollTop,skyTop:field.getBoundingClientRect().top,
         medianMs:frames[Math.floor(frames.length*.5)],p95Ms:frames[Math.floor(frames.length*.95)],
         continuous:motion.every((a,i)=>samples[i].getAnimations()[0]===a && a.currentTime>start[i])};
     };
@@ -122,15 +170,19 @@ async function checkMacWheel(page) {
   for (const direction of [1,-1]) {
     for (const dy of [4,8,16,24,32,42,48,54,60,60,58,54,48,42,36,30,24,20,16,12,10,8,6,4,3,2,1]) {
       await page.mouse.wheel(0,direction*dy);
+      // Spread the gesture and decaying tail over multiple display frames.
+      await page.waitForTimeout(10);
     }
   }
   await page.waitForTimeout(100);
   const result=await page.evaluate(()=>window.finishWheelTest());
   console.log("WebKit wheel",JSON.stringify(result));
+  assert(result.routed>0,"WebKit did not use the Mac pixel input route");
   assert(result.events>=2 && result.peak>120 && result.top<result.peak, "Wheel did not move both ways");
   assert(result.continuous && !result.stalled && Math.abs(result.skyTop)<=1);
+  assert(result.measuredFrames>=10 && result.longestStill<120,"Stationary snow during momentum "+JSON.stringify(result));
   assert.equal(result.guarded,result.events);
-  await page.waitForFunction(()=>!document.querySelector("[data-mac-scrolling]"));
+  await page.waitForFunction(()=>!document.querySelector("[data-mac-scrolling],[data-mac-scroll-input]"));
   // While a scroll is in progress, hover alone must not start a new highlight
   // or interfere with a click. After settling, the same button lights up again.
   const check = await page.evaluate(async () => {
@@ -193,7 +245,16 @@ async function checkTurkishPlans(page) {
   assert.equal(await page.textContent("#toast"),"Lütfen bir başlık girin.");
   assert.deepEqual(await saved(),expected);
   await page.fill("#calItemTitle","Manuel seçim");
+  await page.click("#calItemType");
+  await page.waitForSelector("#auroraPicker[role=listbox]");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.inputValue("#calItemType"), "event");
   await page.click("#calItemTime");
+  assert(await page.locator(".pastel-picker-time").evaluate(el=>{
+    const rect=el.getBoundingClientRect();
+    return rect.top>=document.querySelector("#auroraTitlebar").getBoundingClientRect().bottom &&
+      rect.bottom<=innerHeight && rect.right<=innerWidth;
+  }));
   await page.locator(".pp-time-col").first().getByText("14",{exact:true}).click();
   await page.locator(".pp-time-col").last().getByText("30",{exact:true}).click();
   await page.click("#calFormSubmitBtn");
@@ -222,7 +283,7 @@ async function checkTurkishPlans(page) {
 }
 
 async function check(browser) {
-  const page = await browser.newPage({viewport:{width:1380,height:920},locale:"tr-TR",timezoneId:"Europe/Istanbul",reducedMotion:"reduce"});
+  const page = await browser.newPage({viewport:{width:1380,height:920},deviceScaleFactor:2,locale:"tr-TR",timezoneId:"Europe/Istanbul",reducedMotion:"reduce"});
   await page.clock.setFixedTime(new Date("2026-12-16T10:00:00+03:00"));
   page.on("pageerror", error=>console.error(error.message));
   await page.route("**/*", async route => {
@@ -237,6 +298,7 @@ async function check(browser) {
     window.__AURORA_PRELOAD__ = { userSettings:{theme:"dark",lastView:"calendar"}, items:[] };
     window.savedPlans=[];
     window.__TAURI__ = {event:{listen:async()=>{}},core:{invoke:async (cmd,args)=>{
+      if (cmd==="desktop_uninstall") { window.uninstallRequests=(window.uninstallRequests||0)+1; return false; }
       if (cmd==="desktop_get_status") return {version:"3.4.0",autoUpdateCheck:false};
       if (cmd==="create_item") { window.savedPlans.push(args.item); return args.item; }
       if (cmd==="create_chat_session") return {ok:true,session:{id:"summary",title:args.title}};

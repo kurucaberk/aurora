@@ -1,6 +1,6 @@
 [package]
 name = "aurora"
-version = "3.5.3"
+version = "3.5.8"
 description = "Aurora — Kişisel Planlama, Takvim ve Yerel AI"
 authors = ["Berk Kuruca"]
 license = "MIT"
@@ -16,6 +16,7 @@ name = "Aurora"
 path = "src/main.rs"
 
 [build-dependencies]
+cc = "1"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]

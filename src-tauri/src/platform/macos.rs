@@ -14,6 +14,19 @@ extern "C" {
     fn CGRequestScreenCaptureAccess() -> bool;
 }
 
+pub fn bring_forward(window: &WebviewWindow) {
+    let main = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        extern "C" {
+            fn aurora_bring_forward(window: *mut std::ffi::c_void);
+        }
+        if let Ok(native) = main.ns_window() {
+            // The main window is alive for the duration of this main-thread call.
+            unsafe { aurora_bring_forward(native) };
+        }
+    });
+}
+
 pub fn platform_name() -> &'static str {
     "macos"
 }

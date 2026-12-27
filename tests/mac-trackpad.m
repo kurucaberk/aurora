@@ -61,6 +61,11 @@ int main(void) {
         window.contentView=web;
         [window makeKeyAndOrderFront:nil];
         [NSApp activateIgnoringOtherApps:YES];
+        // Hosted Macs enable Reduce Motion. Exercise the existing motion rules
+        // in this test document only. tests/mac.cjs covers the reduced mode.
+        NSString *snowCSS = [readSource(@"desktop/macos.css")
+            stringByReplacingOccurrencesOfString:@"@media (prefers-reduced-motion:no-preference)"
+            withString:@"@media all"];
         NSString *html=[NSString stringWithFormat:
             @"<!doctype html><html class='platform-macos'><style>%@"
             "body{padding:0;margin:0}#mainContent{height:440px;overflow:auto;scroll-behavior:smooth}"
@@ -80,8 +85,8 @@ int main(void) {
             "function report(){const top=panel.scrollTop;return {before,after,frames,wheels,routed,top,moves,longest,topY,"
               "motion:getComputedStyle(ice).animation,trans:getComputedStyle(ice).transform,h:ice.offsetHeight,"
               "reduced:matchMedia('(prefers-reduced-motion:reduce)').matches,"
-              "ok:top>150&&routed>0&&moves>5&&longest<150&&!panel.hasAttribute('data-mac-scroll-input')}}"
-            "</script>",readSource(@"desktop/macos.css"),readSource(@"desktop/mac-scroll.js")];
+              "ok:before>1&&after>0&&top>150&&routed>0&&moves>5&&longest<150&&!panel.hasAttribute('data-mac-scroll-input')}}"
+            "</script>",snowCSS,readSource(@"desktop/mac-scroll.js")];
         [web loadHTMLString:html baseURL:nil];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20*NSEC_PER_SEC),dispatch_get_main_queue(),^{ exit(5); });
         [NSApp run];

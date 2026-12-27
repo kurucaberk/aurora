@@ -136,6 +136,11 @@ html.platform-macos :is(.day-detail-panel, .cal-tl-scroll, .notes-list, .drawer-
   scrollbar-color: auto;
   scrollbar-width: auto;
 }
+/* Do not restart a smooth-scroll animation for every trackpad delta. */
+html.platform-macos #mainContent[data-mac-scroll-input],
+html.platform-macos #mainContent [data-mac-scroll-input] {
+  scroll-behavior: auto !important;
+}
 html.platform-macos #mainContent {
   will-change: scroll-position;
   overscroll-behavior-y: none;

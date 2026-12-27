@@ -106,8 +106,22 @@ fn remove_bundle(bundle: &Path, exe: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn removal_notice(paths: &crate::paths::AppPaths, app_path: &Path, installed_windows: bool) -> String {
+    let action = if installed_windows {
+        "Aurora kapanacak. Yüklü uygulamalar’da Aurora’yı seç. Kaldırıcı klasörün korunsun mu diye sorduğunda “Evet”i seç.".to_owned()
+    } else {
+        let destination = if cfg!(target_os = "macos") { "Çöp Sepeti’ne" } else { "Geri Dönüşüm Kutusu’na" };
+        format!("Aurora kapanacak. Bu kopya {destination} taşınacak ve otomatik başlatma kaydı kaldırılacak.\n{}", app_path.display())
+    };
+    let storage = if cfg!(target_os = "macos") { "macOS Anahtar Zinciri" } else { "Windows Kimlik Bilgisi Yöneticisi" };
+    let heading = if installed_windows { "Klasörü koruduğunda saklanacak veriler" } else { "Korunacak veriler" };
+    format!("{action}\n\n{heading}\n{}\n\nEtkinlikler, notlar, çekmece ve karalamalar bu klasörde kalır. Ayarlar ve veritabanı gizli .aurora klasöründedir.\n\nYedeklerin\n{}\n\nKayıtlı API anahtarın varsa {storage} içinde “{}” adıyla saklanır.",
+        paths.vault_dir.display(), paths.backup_dir.display(), crate::secrets::KEYRING_SERVICE)
+}
+
 #[tauri::command]
-pub async fn desktop_uninstall(app: tauri::AppHandle) -> Result<bool, String> {
+pub async fn desktop_uninstall(app: tauri::AppHandle, state: tauri::State<'_, crate::AppState>) -> Result<bool, String> {
+    let paths = state.paths.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let path = target(&exe, cfg!(target_os="macos"))
@@ -118,25 +132,22 @@ pub async fn desktop_uninstall(app: tauri::AppHandle) -> Result<bool, String> {
         if meta.is_symlink() || cfg!(debug_assertions) {
             return Err("Bağlantılar ve geliştirme kopyaları kaldırılamaz.".to_string());
         }
-        #[cfg(windows)]
-        if let Some(dir) = exe.parent() {
-            if dir.join("vault.path").is_file() {
-                let root = std::env::var_os("SystemRoot").ok_or("Windows klasörü bulunamadı.")?;
-                std::process::Command::new(PathBuf::from(root).join("explorer.exe"))
-                    .arg("ms-settings:appsfeatures").spawn().map_err(|e| e.to_string())?;
-                crate::installed_update::uninstalling();
-                app.exit(0);
-                return Ok(true);
-            }
-        }
-        let question = format!("{}\n\nAurora kapanacak ve bu kopya {} taşınacak. Bu kopyanın otomatik başlatma kaydı kaldırılacak. Planlar, notlar, yedekler ve kayıtlı API anahtarları korunacak.", path.display(),
-            if cfg!(target_os="macos") { "Çöp Sepeti’ne" } else { "Geri Dönüşüm Kutusu’na" });
+        let installed_windows = cfg!(windows) && exe.parent().is_some_and(|dir| dir.join("vault.path").is_file());
+        let question = removal_notice(&paths, &path, installed_windows);
+        let confirm = if installed_windows { "Yüklü uygulamaları aç" } else { "Kaldır" };
         if !app.dialog().message(question).title("Aurora kaldırılsın mı?")
-            .buttons(MessageDialogButtons::OkCancelCustom("Kaldır".into(),"Vazgeç".into())).blocking_show() {
+            .buttons(MessageDialogButtons::OkCancelCustom(confirm.into(),"Vazgeç".into())).blocking_show() {
             return Ok(false);
         }
         #[cfg(windows)]
-        windows_job(&exe,None)?;
+        if installed_windows {
+            let root = std::env::var_os("SystemRoot").ok_or("Windows klasörü bulunamadı.")?;
+            std::process::Command::new(PathBuf::from(root).join("explorer.exe"))
+                .arg("ms-settings:appsfeatures").spawn().map_err(|e| e.to_string())?;
+            crate::installed_update::uninstalling();
+        } else {
+            windows_job(&exe,None)?;
+        }
         #[cfg(target_os="macos")]
         {
             remove_bundle(&path,&exe)?;
@@ -169,6 +180,26 @@ pub(crate) fn remove_running_fixture() {
     remove_bundle(&bundle,&exe).unwrap();
     assert!(!bundle.exists());
     assert!(!crate::platform::get_autostart_enabled());
+}
+
+#[test]
+fn removal_notice_uses_active_vault_and_keeps_secrets_private() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = crate::paths::AppPaths::test_paths(&tmp.path().join("Özel Konum"));
+    let exe = tmp.path().join("Aurora.app");
+    for windows_setup in [false,true] {
+        let message = removal_notice(&paths,&exe,windows_setup);
+        for path in [&paths.vault_dir, &paths.backup_dir] {
+            assert!(message.contains(path.to_str().unwrap()));
+        }
+        assert!(message.contains(".aurora") && message.contains(crate::secrets::KEYRING_SERVICE));
+        assert!(!message.contains("secrets.json"));
+        assert_eq!(message.contains("“Evet”"),windows_setup);
+        if cfg!(target_os = "macos") && !windows_setup {
+            assert!(message.contains("Çöp Sepeti") && message.contains("Anahtar Zinciri"));
+            assert!(!message.contains("Windows"));
+        }
+    }
 }
 
 #[test]

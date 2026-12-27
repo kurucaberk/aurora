@@ -911,16 +911,16 @@
           <strong class="desktop-danger-title">Aurora’yı kaldır</strong>
           <small id="desktopUninstallHint">${isMac
             ? "Onayladığında Aurora kapanır ve bu uygulama Çöp Sepeti’ne taşınır. Planların, notların, yedeklerin ve Anahtar Zinciri’ndeki API anahtarın korunur."
-            : "Windows’ta Yüklü uygulamalar açıldığında Aurora’yı seç. Kasan ve yedeklerin korunur."}</small>
+            : "Yüklü uygulamalar’da Aurora’yı seç. Verilerini saklamak için kaldırma sırasında AuroraKasa’yı korumayı seç."}</small>
         </div>
-        <button type="button" class="btn-soft" id="desktopUninstallBtn" aria-describedby="desktopUninstallHint">Kaldır…</button>
+        <button type="button" class="btn-danger-solid" id="desktopUninstallBtn" aria-describedby="desktopUninstallHint">Kaldır…</button>
       </div>
-      <div class="desktop-danger-row">
+      <div class="desktop-toggle-row desktop-quit-row">
         <div class="desktop-toggle-info">
-          <strong class="desktop-danger-title">Uygulamadan Çık</strong>
+          <strong>Uygulamadan Çık</strong>
           <small>Aurora’yı ve arka plandaki hatırlatmaları kapat.</small>
         </div>
-        <button type="button" class="btn-danger-solid" id="desktopQuitAppBtn">Uygulamadan Çık</button>
+        <button type="button" class="btn-soft" id="desktopQuitAppBtn">Uygulamadan Çık</button>
       </div>
     `;
 

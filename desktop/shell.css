@@ -765,7 +765,9 @@ html.desktop-app:where(:not(.platform-macos)) .aurora-chat-messages::-webkit-scr
   -webkit-user-select: text !important;
 }
 
-/* Danger zone quit row */
+/* Keep removal distinct from quitting the running app. */
+.desktop-quit-row { margin-top: 6px; }
+.desktop-quit-row .btn-soft { flex-shrink: 0; }
 .desktop-danger-row {
   display: flex;
   align-items: center;
@@ -804,7 +806,7 @@ html.desktop-app:where(:not(.platform-macos)) .aurora-chat-messages::-webkit-scr
 }
 
 @media (max-width: 600px) {
-  .desktop-danger-row {
+  .desktop-danger-row, .desktop-quit-row {
     flex-direction: column;
     align-items: stretch;
   }

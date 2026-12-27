@@ -1600,6 +1600,8 @@ const AuroraAiHub = {
       const send = () => AuroraApi.ai.chat({
         message: text,
         ...intent,
+        ...(AuroraApi.isDesktop() && !imgs.length && typeof HabitChains !== "undefined"
+          ? {chainSummary: HabitChains.summary()} : {}),
         sessionId: targetSessionId,
         history: histSnapshot,
         imageDataUrls: imgs,

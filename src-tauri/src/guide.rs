@@ -92,15 +92,33 @@ fn words(s: &str) -> String {
 }
 
 fn topic(text: &str) -> Option<&'static Topic> {
-    let padded = format!(" {text}");
-    TOPICS.iter().find(|t| t.aliases.split('|').any(|a| padded.contains(&format!(" {a}"))))
+    // Match stems at word boundaries, preferring the most specific name.
+    // Borrow the original text instead of allocating a copy per alias.
+    let starts = std::iter::once(text).chain(text.match_indices(' ').map(|(i,_)| &text[i+1..]));
+    TOPICS.iter().filter_map(|t| {
+        t.aliases.split('|').filter(|a| starts.clone().any(|word| word.starts_with(*a)))
+            .map(str::len).max().map(|score| (score,t))
+    }).max_by_key(|(score,_)| *score).map(|(_,t)| t)
 }
 
 fn includes(text: &str, choices: &[&str]) -> bool {
     choices.iter().any(|part| text.contains(*part))
 }
 
-pub(crate) fn route(message: &str, history: &[Value]) -> Response {
+fn habit_tip(summary: &Value) -> Option<&'static str> {
+    if summary["date"] != chrono::Local::now().date_naive().to_string() { return None; }
+    let due = summary["due"].as_u64()?;
+    let remaining = summary["remaining"].as_u64()?;
+    if remaining > due { return None; }
+    Some(match (due,remaining) {
+        (0,_) => "Bugün zincirlerinde dinlenme günü. Serin korunur. Bir sonraki alışkanlığın için küçük bir hazırlık yapabilirsin.",
+        (_,0) => "Bugüne düşen alışkanlıklarını bitirmişsin. Yeni bir hedef eklemeden önce bu tempoyu bir hafta sürdürmeyi dene.",
+        (_,1) => "Bugünkü zincirlerinde tek bir alışkanlık kaldı. İlk iki dakikasına şimdi başla, bitirdiğinde Bugünü tamamla’yı seç.",
+        _ => "Bugün birden fazla alışkanlığın bekliyor. En kısa sürenle başla, sonra sıradakine geç. Seçmediğin günleri telafi etmen gerekmiyor.",
+    })
+}
+
+pub(crate) fn route(message: &str, history: &[Value], summary: &Value) -> Response {
     use Response::*;
     let text = words(message);
     let q = text.as_str();
@@ -115,22 +133,42 @@ pub(crate) fn route(message: &str, history: &[Value]) -> Response {
         return Local(format!("Aurora’da şu konularda yardımcı olabilirim: {names}.\n\nÖrneğin “Zinciri kırma nasıl çalışır?” diye sorabilir veya “Ders modunu başlat” yazabilirsin."),None);
     }
 
+    if includes(q,&["beni ne kadar taniyorsun", "benim hakkimda ne", "neler ogrendin", "profilimde ne var", "hafizanda ne var"])
+        || q.starts_with("unutma ") || q.starts_with("hafizamdan ") {
+        return Planner;
+    }
     let advice = includes(q, &["onerin", "onerirsin", "oneri ver", "tavsiye", "ornek ver", "ornek goster", "onerir misin"]);
     let how = includes(q, &["nasil kullan", "nasil calis", "nasil yap", "nasil basla", "nasil ac", "nasil ekle", "nasil kur", "nasil ayarla", "nasil olustur", "nerede", "nerden", "nereden", "ne ise yara", "nedir", "ne demek", "hakkinda bilgi", "anlatir misin", "aciklar misin", "ne oluyor"]);
-    let follow = matches!(q, "onerin var mi" | "bir onerin var mi" | "peki onerin var mi" | "ornek verir misin" | "nasil kullanirim" | "peki nasil" | "nasil baslarim" | "peki nasil kullanirim" | "ne onerirsin" | "bunu nasil kullanirim");
+    let missed = includes(q,&["kacirirsam", "gun atlarsam", "aksatirsam", "bozulur mu", "kirilir mi"]);
+    let follow = missed || matches!(q, "onerin var mi" | "bir onerin var mi" | "peki onerin var mi" | "ornek verir misin" | "nasil kullanirim" | "peki nasil" | "nasil baslarim" | "peki nasil kullanirim" | "ne onerirsin" | "bunu nasil kullanirim");
     let direct = topic(q);
-    let previous = || history.iter().rev().take(6).filter(|h| h["role"] == "user")
-        .filter_map(|h| h["content"].as_str()).map(words).find_map(|p| topic(&p));
+    let previous = || {
+        for turn in history.iter().rev().take(6) {
+            if turn["role"] != "user" { continue; }
+            let prior = words(turn["content"].as_str()?);
+            if let Some(found) = topic(&prior) { return Some(found); }
+            // Do not resurrect an unrelated topic after a subject change.
+            if !includes(&prior,&["nasil", "oneri", "ornek", "peki", "tavsiye"]) { break; }
+        }
+        None
+    };
     let subject = direct.or_else(|| if follow {previous()} else {None});
     if let Some(t) = subject {
         let chain = t.destination == "chains";
-        if chain && includes(q,&["kacirirsam", "gun atlarsam", "aksatirsam", "bozulur mu", "kirilir mi"]) {
+        if chain && missed {
             return Local("Seçtiğin bir günü boş geçirirsen seri kesilir. Bugün henüz bitmediyse hâlâ tamamlayabilirsin. Dinlenme günleri seriyi etkilemez.".into(),Some(t.destination));
         }
+        if chain && includes(q,&["takibi birak", "takipten cikar", "zinciri sil", "zincirimi sil"]) {
+            return Local("Zinciri kırma kartında Takibi bırak’a basıp seçimini doğrula. Takvimdeki etkinliklerin korunur.".into(),Some(t.destination));
+        }
         if how || follow || (advice && (chain || q.contains("kullan"))) || (chain && matches!(q,"zinciri kirma"|"zincir kirma")) {
-            let mut reply = if advice && !how {t.tip.to_owned()} else {format!("{}\n\n{}",t.intro,t.steps)};
-            if advice && how { reply.push_str("\n\n"); reply.push_str(t.tip); }
+            let tip = if chain && advice {habit_tip(summary).unwrap_or(t.tip)} else {t.tip};
+            let mut reply = if advice && !how {tip.to_owned()} else {format!("{}\n\n{}",t.intro,t.steps)};
+            if advice && how { reply.push_str("\n\n"); reply.push_str(tip); }
             return Local(reply, Some(t.destination));
+        }
+        if chain || (message.ends_with('?') && includes(q,&["ozelligi", "kullansam", "kullanabilir", "hakkinda", "farki", "mumkun mu"])) {
+            return Discuss(t.steps);
         }
     }
 
@@ -163,6 +201,20 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn route(q: &str, history: &[Value]) -> Response {
+        super::route(q,history,&Value::Null)
+    }
+
+    #[test]
+    fn suggestions_follow_today_only() {
+        let mut summary = json!({"date":chrono::Local::now().date_naive().to_string(),"due":3,"remaining":1});
+        assert!(habit_tip(&summary).unwrap().contains("tek bir"));
+        summary["remaining"] = json!(0);
+        assert!(habit_tip(&summary).unwrap().contains("bitirmişsin"));
+        summary["date"] = json!("2001-01-01");
+        assert!(habit_tip(&summary).is_none());
+    }
+
     #[test]
     fn followups_and_controls() {
         let history = [json!({"role":"user","content":"Zinciri kırma nedir?"}),
@@ -171,6 +223,8 @@ mod tests {
             let Response::Local(answer,Some("chains")) = route(q,&history) else {panic!("{q}")};
             assert!(answer.contains(if q.contains("nerin") {"10 dakika"} else {"Zincir ekle"}));
         }
+        let Response::Local(tip,Some("chains")) = route("Bir gün kaçırırsam ne olur?",&history) else {panic!()};
+        assert!(tip.contains("Dinlenme"));
         for t in TOPICS {
             assert_eq!(crate::assistant::proposal(t.destination).unwrap()["confirm"],true);
         }
@@ -181,7 +235,7 @@ mod tests {
 
     #[test]
     fn personal_requests_keep_their_tools() {
-        for q in ["Bugünkü planımı özetle","Yarınki rutinlerim neler?","Hafızamdan koşuyu unut",
+        for q in ["Bugünkü planımı özetle","Yarınki rutinlerim neler?","Hafızamdan koşuyu unut","Beni ne kadar tanıyorsun?",
                   "Haftaya tüm etkinliklerimi sil","Yarına koşu ekle","Haftalık analiz","Saat kaçta müsaitim?"] {
             assert!(matches!(route(q,&[]),Response::Planner),"{q}");
         }

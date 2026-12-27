@@ -515,6 +515,7 @@ async function run(browser) {
   await page.click("#habitChains button[aria-controls]");
   await page.fill("#chainForm input[placeholder]", "Kitap oku");
   await page.click("#chainForm button");
+  assert.equal(await page.evaluate(()=>HabitChains.summary().remaining),1);
   const firstAction = "#chainList .chain-actions button:first-child";
   await page.evaluate(()=>{window.rejectChain=true;});
   await page.click(firstAction);
@@ -529,11 +530,11 @@ async function run(browser) {
   await page.waitForSelector('#chainList [data-state="Tamamlandı"][aria-current]');
   assert.deepEqual(await page.evaluate(()=>{
     const events = DataStore.getItemsByDate(DateUtils.toLocalDateStr()).filter(i=>i.title==="Kitap oku");
-    const result = [events.length,events[0].completed];
+    const result = [events.length,events[0].completed,HabitChains.summary().remaining];
     DataStore.updateItem(events[0].id,{completed:false});
     HomeView.renderTodayPlans();
     return [...result,document.querySelector("#chainList [aria-current]").dataset.state];
-  }),[1,true,"Bugün"]);
+  }),[1,true,0,"Bugün"]);
   await page.click(firstAction);
   await page.waitForSelector('#chainList [data-state="Tamamlandı"][aria-current]');
   assert.equal(await page.evaluate(()=>DataStore.getAllItems().filter(i=>i.title==="Kitap oku").length),1);

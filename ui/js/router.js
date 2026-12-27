@@ -199,11 +199,14 @@ const AuroraMotion = (() => {
     }));
     const group = {animations,finish};
     running.set(owner,group);
-    Promise.all(animations.map(a=>a.finished)).then(()=>{
+    // External cancellation (e.g. hiding the containing view) must settle the
+    // UI. A newer request for this owner has already replaced the group.
+    const complete = () => {
       if (running.get(owner) !== group) return;
       cancel(owner);
       finish?.();
-    },()=>{}); // cancelled by a newer open/close request
+    };
+    Promise.all(animations.map(a=>a.finished)).then(complete,complete);
   }
   function settle() {
     for (const [owner,group] of running) {

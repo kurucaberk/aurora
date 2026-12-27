@@ -1280,7 +1280,7 @@ impl AiClient {
         let history = payload["history"].as_array().map(|v| v.as_slice()).unwrap_or(&[]);
         if images.is_empty() {
             use crate::guide::Response;
-            let answer = match crate::guide::route(message, history) {
+            let answer = match crate::guide::route(message, history, &payload["chainSummary"]) {
                 Response::Local(reply, id) => Some((reply,id,false)),
                 Response::Discuss(offline) => {
                     let (reply,fallback) = self.dialogue(message,history,secrets,offline).await;

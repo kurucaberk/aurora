@@ -187,7 +187,26 @@ const HabitChains = (() => {
     host.replaceChildren(fragment);
     previousView = {source,date,revision,definitions};
   }
-  return {render,score};
+  // Share counts only with the local guide. Use the same calendar semantics as
+  // the card, without rendering a hidden view or exposing titles in chat.
+  function summary() {
+    let list;
+    try { list = read(); } catch { return null; }
+    if (!list.length) return null;
+    const date = DateUtils.toLocalDateStr();
+    const today = day(date);
+    const due = new Set(list.filter(h=>scheduled(h.mask,today)).map(h=>nameKey(h.title)));
+    const count = due.size;
+    if (count) {
+      for (const item of DataStore.state.items) {
+        if (item.date===date && item.type==="event" && item.completed) due.delete(nameKey(item.title));
+        if (!due.size) break;
+      }
+    }
+    return {date,due:count,remaining:due.size};
+  }
+
+  return {render,score,summary};
 })();
 
 const HomeView = {

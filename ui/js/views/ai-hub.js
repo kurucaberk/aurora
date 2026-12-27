@@ -1723,11 +1723,18 @@ const AuroraAiHub = {
     }
 
     const targetSessionId = this.activeSessionId;
-    const last = this.messages[this.messages.length-1];
-    let pendingAnnual = last?.role === "assistant" ? last.actions?.[0] : null;
+    // A failed follow-up on an older build may sit between a draft and its correction.
+    let draftIndex = this.messages.length - 1;
+    const last = this.messages[draftIndex];
+    if (last?.role === "assistant" && !last.actions?.length &&
+        (!last.content?.trim() || last.content === "Yanıt alamadım. Tekrar dener misin?") &&
+        this.messages[draftIndex-1]?.role === "user" &&
+        this.messages[draftIndex-2]?.actions?.[0]?.op === "annualPrompt") draftIndex -= 2;
+    const draftTurn = this.messages[draftIndex];
+    let pendingAnnual = draftTurn?.role === "assistant" ? draftTurn.actions?.[0] : null;
     // Earlier releases kept only the kind. Recover the user's preceding draft.
     if (pendingAnnual?.op === "annualPrompt" && !pendingAnnual.startDate && !pendingAnnual.title) {
-      const prior = this.messages[this.messages.length-2];
+      const prior = this.messages[draftIndex-1];
       if (prior?.role === "user") {
         const recovered = WeekPlan.command(prior.content).calendarPlan;
         if (recovered?.op === "annualPrompt" && recovered.kind === pendingAnnual.kind) pendingAnnual = recovered;
@@ -1776,10 +1783,10 @@ const AuroraAiHub = {
         this.messages = this.messages.filter((m) => !m._pending);
         this.messages.push({
           role: "assistant",
-          _failed: !d?.reply,
-          content: d?.reply || (intent.calendarPlan || intent.undoLast
+          _failed: !d?.reply?.trim(),
+          content: d?.reply?.trim() || (intent.calendarPlan || intent.undoLast
             ? "Takvim değişikliğini doğrulayamadım. Tekrar denemeden önce takvimini kontrol et."
-            : "Yanıt alamadım. Tekrar dener misin?"),
+            : "Yanıt tamamlanmadı. Mesajını yeniden gönderebilirsin."),
           actions: Array.isArray(d?.actions) ? d.actions : [],
         });
         if (d?.session?.title && $("aiHubChatTitle")) {

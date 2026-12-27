@@ -517,6 +517,13 @@ fn guard_chat_reply(reply: String, actions: &[Value]) -> String {
     if actions.iter().any(|a| a["op"] == "appControl") {
         return "Aşağıdaki işlemlerden uygulamak istediğini seç.".into();
     }
+    if reply.trim().is_empty() {
+        return if actions.is_empty() {
+            "İsteğini netleştirebilir misin? Takvime bir şey eklemek istiyorsan başlığı ve tarihi birlikte yazabilirsin.".into()
+        } else {
+            "Önerileri hazırladım. Uygulamak istediğin işlemi aşağıdan seç.".into()
+        };
+    }
     let reply = proposal_reply(reply, actions);
     if !actions.is_empty() { return reply; }
     let folded = tr_fold(&reply);
@@ -1006,7 +1013,12 @@ impl AiClient {
             if tool_calls.is_empty() {
                 let text = visible_answer(&choice);
                 let final_actions = sanitize_chat_actions(proposed, all_items, db, received);
-                let reply = if text.is_empty() && !final_actions.is_empty() {
+                // A model may finish with only private reasoning or no content.
+                // Reuse the JSON fallback once, without committing an empty turn.
+                if text.is_empty() && final_actions.is_empty() {
+                    return Err("EMPTY_MODEL_REPLY".into());
+                }
+                let reply = if text.is_empty() {
                     "Önerileri hazırladım. Uygulamak istediğin işlemi aşağıdan seç.".to_string()
                 } else {
                     text
@@ -2420,6 +2432,14 @@ mod nvidia_tests {
         assert!("Tüm kayıtları sildim.".to_string() != proposal_reply("Tüm kayıtları sildim.".into(), &[]));
         assert!(proposal_reply("Ekledim.".into(), &[json!({"op":"add"})]).contains("Önerileri"));
         assert_eq!(proposal_reply("Bugün toplantın var.".into(), &[]), "Bugün toplantın var.");
+    }
+
+    #[test]
+    fn empty_visible_chat_turns_keep_action_context() {
+        let empty = visible_answer(&json!({"message":{"content":"<think>...</think>"}}));
+        assert!(empty.is_empty());
+        assert!(!guard_chat_reply(empty.clone(), &[]).trim().is_empty());
+        assert!(guard_chat_reply(empty, &[json!({"op":"add"})]).contains("Önerileri"));
     }
 
     #[test]

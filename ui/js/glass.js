@@ -64,7 +64,7 @@
   }
   let moving = null;
   function illuminate(next) {
-    if (moving?.contains(next)) return;
+    if (moving?.contains(next) || root.hasAttribute("data-aurora-gesture")) return;
     if (current === next) return;
     clear();
     if (!next || next.matches(skip)) return;
@@ -79,6 +79,34 @@
   // desktop/core.js sets the platform class after this deferred script runs.
   document.addEventListener("DOMContentLoaded", () => {
     if (!root.classList.contains("platform-macos")) return;
+    // A trackpad can dispatch pointer crossings before the first scroll, at
+    // a scroll limit, or during a pinch. Isolate only decorative pointer work.
+    let quietTimer = 0;
+    function resumePointer() {
+      clearTimeout(quietTimer);
+      root.removeAttribute("data-aurora-gesture");
+      if (!moving && fine.matches && document.hasFocus()) {
+        const nodes = document.querySelectorAll(":hover");
+        illuminate(nodes[nodes.length-1]?.closest(controls));
+      }
+    }
+    function onGesture() {
+      if (!root.hasAttribute("data-aurora-gesture")) {
+        root.setAttribute("data-aurora-gesture","");
+        clear();
+      }
+      clearTimeout(quietTimer);
+      quietTimer = setTimeout(resumePointer,160);
+    }
+    for (const type of ["wheel","gesturestart","gesturechange","gestureend"]) {
+      window.addEventListener(type,onGesture,{passive:true,capture:true});
+    }
+    for (const type of ["blur","pagehide","aurora:viewchange"]) {
+      window.addEventListener(type,()=>{
+        clearTimeout(quietTimer);
+        root.removeAttribute("data-aurora-gesture");
+      });
+    }
     const idle = 160;
     let timer = 0;
     let last = 0;
@@ -260,7 +288,7 @@
     track.addEventListener("pointercancel", endPress, { passive: true });
     const setReflection = (cx) => {
       const active = lastActive;
-      if (!active || track.closest("[data-mac-scrolling]")) return;
+      if (!active || track.closest("[data-mac-scrolling],[data-aurora-gesture]")) return;
       const r = cachedActiveBox || active.getBoundingClientRect();
       if (r.width > 0) {
         const pct = Math.max(8, Math.min(92, ((cx - r.left) / r.width) * 100));
@@ -274,7 +302,7 @@
     }, { passive: true });
 
     track.addEventListener("pointermove", e => {
-      if (e.pointerType === "touch" || reducedMotion() || moveRaf) return;
+      if (moveRaf || e.pointerType === "touch" || document.documentElement.hasAttribute("data-aurora-gesture") || reducedMotion()) return;
       const cx = e.clientX;
       const target = e.target;
       moveRaf = requestAnimationFrame(() => {

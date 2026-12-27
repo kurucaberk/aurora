@@ -76,6 +76,16 @@ async function checkMacWheel(page) {
   await page.evaluate(() => { Router.navigate("settings"); });
   await page.waitForSelector("#view-settings.is-active .settings-card");
   await page.waitForFunction(()=>!document.documentElement.classList.contains("is-switching-view"));
+  await page.evaluate(async()=>{
+    const b=document.querySelector("#desktopUninstallBtn");
+    const gesture=new Event("gesturestart",{bubbles:true,cancelable:true});
+    b.dispatchEvent(gesture);
+    b.dispatchEvent(new PointerEvent("pointerover",{bubbles:true,pointerType:"mouse"}));
+    if (gesture.defaultPrevented || b.hasAttribute("data-glint") || !document.documentElement.hasAttribute("data-aurora-gesture")) throw Error("Trackpad gesture leaked into highlight");
+    b.dispatchEvent(new Event("gestureend",{bubbles:true}));
+    await new Promise(r=>setTimeout(r,240));
+    if (document.documentElement.hasAttribute("data-aurora-gesture")) throw Error("Gesture did not settle");
+  });
   const uninstall = page.locator("#desktopUninstallBtn");
   const hint = await page.locator("#desktopUninstallHint").innerText();
   assert(hint.includes("Çöp Sepeti") && !hint.includes("Windows"),hint);

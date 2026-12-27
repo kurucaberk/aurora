@@ -1,0 +1,27 @@
+name: Queue Aurora 3.5.5
+on:
+  push:
+    branches: ['queue/aurora-3.5.5']
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  dispatch:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Verify tested revision and queue Windows and macOS builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: "bd2d09f604ad88cbe267bb411c9fdba115e1b814558e4bdc95e86e7ff57af440"
+          CHECKS: "52030366091"
+        run: |
+          set -euo pipefail
+          test "$(gh run view "$CHECKS" --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = "$SOURCE"
+          gh run watch "$CHECKS" --repo "$GITHUB_REPOSITORY" --exit-status --interval 15
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/3.5.5" --jq .object.sha)" = "$SOURCE"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v3.5.5" --silent 2>/dev/null; then exit 1; fi
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref release/3.5.5 -f tag=v3.5.5 -f create_tag=true -f windows_only=false -f use_intel_runner=true

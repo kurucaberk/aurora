@@ -8,7 +8,7 @@ async function checkMacSnow(page) {
   await page.evaluate(async () => {
     const sprites = [...document.querySelectorAll("#seasonalStarfield img")];
     await Promise.all(sprites.map(img=>img.decode()));
-    if (new Set(sprites.map(img=>img.src)).size > 10 || new Set(sprites.map(img=>img.dataset.depth)).size !== 4)
+    if (new Set(sprites.map(img=>img.src)).size > 14 || new Set(sprites.map(img=>img.dataset.depth)).size !== 4)
       throw Error("Missing depth or unshared textures");
     if (sprites.some(img=>img.getAnimations().length)) throw Error("Reduced motion ignored");
   });
@@ -21,7 +21,8 @@ async function checkMacSnow(page) {
       if (lite !== (localStorage.getItem("auroraPerfMode")==="lite")) throw Error("Preference did not persist");
       const field = document.getElementById("seasonalStarfield");
       const sprites = [...field.querySelectorAll("img")];
-      if (sprites.length > (lite ? 36 : 56)) throw Error("Snow budget was not applied");
+      const visible = sprites.reduce((n,img)=>n+Number(img.dataset.flakes || 1),0);
+      if (visible !== (lite ? 36 : 56) || sprites.length > (lite ? 15 : 22)) throw Error("Snow budget "+[visible,sprites.length]);
       await Promise.all(sprites.map(img=>img.decode()));
       const samples = ["far","mid","near","front"].map(d=>field.querySelector('[data-depth="'+d+'"]'));
       await Promise.all(samples.map(el=>el.getAnimations()[0].ready));
@@ -35,7 +36,7 @@ async function checkMacSnow(page) {
       }
       const displacement = samples.map((el,i)=>Math.abs(el.getBoundingClientRect().top-start[i]));
       if (displacement.some(d=>d<1)) throw Error("Static snow plane "+displacement);
-      return {forceLite:lite,activeLite:window.AuroraPerf.isLite,count:sprites.length,
+      return {forceLite:lite,activeLite:window.AuroraPerf.isLite,count:visible,layers:sprites.length,
         medianFrameMs:deltas.sort((a,b)=>a-b)[20],p95FrameMs:deltas[37],displacement};
     },forceLite);
     console.log("Snow performance",JSON.stringify(metrics));
@@ -99,12 +100,20 @@ async function checkMacWheel(page) {
     await Promise.all(motion.map(a=>a.ready));
     const start = motion.map(a=>a.currentTime);
     const frames = [];
-    let guarded=0;
+    let guarded=0, lastMove=0, longestStill=0, previousY=null, measuredFrames=0;
+    const positions=()=>samples.slice(0,4).map(el=>el.getBoundingClientRect().top);
     let prev=0, raf, peak=0, events=0, stalled=0, glints=0;
     const watch = new MutationObserver(records=>{glints+=records.length;});
     watch.observe(scroller,{attributes:true,subtree:true,attributeFilter:["data-glint"]});
     const measure = time => {
       if (prev) frames.push(time-prev);
+      if (events>0) {
+        const current=positions();
+        if (!previousY || current.some((y,i)=>Math.abs(y-previousY[i])>.04)) lastMove=time;
+        longestStill=Math.max(longestStill,time-lastMove);
+        previousY=current;
+        measuredFrames++;
+      }
       prev=time;
       raf=requestAnimationFrame(measure);
     };
@@ -121,7 +130,7 @@ async function checkMacWheel(page) {
       scroller.removeEventListener("scroll",onScroll);
       watch.disconnect();
       frames.sort((a,b)=>a-b);
-      return {peak,events,guarded,glints,stalled,top:scroller.scrollTop,skyTop:field.getBoundingClientRect().top,
+      return {peak,events,guarded,glints,stalled,measuredFrames,longestStill,top:scroller.scrollTop,skyTop:field.getBoundingClientRect().top,
         medianMs:frames[Math.floor(frames.length*.5)],p95Ms:frames[Math.floor(frames.length*.95)],
         continuous:motion.every((a,i)=>samples[i].getAnimations()[0]===a && a.currentTime>start[i])};
     };
@@ -129,6 +138,8 @@ async function checkMacWheel(page) {
   for (const direction of [1,-1]) {
     for (const dy of [4,8,16,24,32,42,48,54,60,60,58,54,48,42,36,30,24,20,16,12,10,8,6,4,3,2,1]) {
       await page.mouse.wheel(0,direction*dy);
+      // Spread the gesture and decaying tail over multiple display frames.
+      await page.waitForTimeout(10);
     }
   }
   await page.waitForTimeout(100);
@@ -136,6 +147,7 @@ async function checkMacWheel(page) {
   console.log("WebKit wheel",JSON.stringify(result));
   assert(result.events>=2 && result.peak>120 && result.top<result.peak, "Wheel did not move both ways");
   assert(result.continuous && !result.stalled && Math.abs(result.skyTop)<=1);
+  assert(result.measuredFrames>=10 && result.longestStill<120,"Stationary snow during momentum "+JSON.stringify(result));
   assert.equal(result.guarded,result.events);
   await page.waitForFunction(()=>!document.querySelector("[data-mac-scrolling]"));
   // While a scroll is in progress, hover alone must not start a new highlight
@@ -238,7 +250,7 @@ async function checkTurkishPlans(page) {
 }
 
 async function check(browser) {
-  const page = await browser.newPage({viewport:{width:1380,height:920},locale:"tr-TR",timezoneId:"Europe/Istanbul",reducedMotion:"reduce"});
+  const page = await browser.newPage({viewport:{width:1380,height:920},deviceScaleFactor:2,locale:"tr-TR",timezoneId:"Europe/Istanbul",reducedMotion:"reduce"});
   await page.clock.setFixedTime(new Date("2026-12-16T10:00:00+03:00"));
   page.on("pageerror", error=>console.error(error.message));
   await page.route("**/*", async route => {

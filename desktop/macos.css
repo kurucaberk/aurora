@@ -102,16 +102,29 @@ html.platform-macos #seasonalStarfield img {
   82%  {transform:translate3d(calc(.35 * var(--sway)), calc(82vh + 25.6px), 0) rotate(calc(.84 * var(--turn))) scaleX(1)}
   100% {transform:translate3d(calc(.5 * var(--carry)), calc(100vh + 40px), 0) rotate(var(--turn)) scaleX(.92)}
 }
+html.platform-macos #seasonalStarfield img.mac-snow-strip {
+  top:-100%;
+  height:200%;
+  max-width:none;
+  max-height:none;
+  opacity:1;
+}
 @keyframes macDistantSnow {
-  from {transform:translate3d(0,-40px,0)}
-  to {transform:translate3d(var(--carry),calc(100vh + 40px),0)}
+  0% {transform:translate3d(0,0,0)}
+  25% {transform:translate3d(var(--sway),12.5%,0)}
+  50% {transform:translate3d(0,25%,0)}
+  75% {transform:translate3d(calc(-1 * var(--sway)),37.5%,0)}
+  100% {transform:translate3d(0,50%,0)}
 }
 @media (prefers-reduced-motion:no-preference) {
   html.platform-macos #seasonalStarfield img {
     top:0;
     animation:macSnowfall var(--fall) linear var(--offset) infinite;
   }
-  html.platform-macos #seasonalStarfield img[data-depth=far] {animation-name:macDistantSnow}
+  html.platform-macos #seasonalStarfield img.mac-snow-strip {
+    animation-name:macDistantSnow;
+    will-change:transform;
+  }
   html.platform-macos.desktop-sleeping #seasonalStarfield img {animation-play-state:paused}
 }
 

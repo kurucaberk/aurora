@@ -71,49 +71,26 @@ pub fn read_clipboard_smart() -> Value {
     json!({ "ok": false, "error": "Pano boş" })
 }
 
-/// Sends a native OS notification.
-/// On macOS, requests notification permission if not yet granted and falls back
-/// to `/usr/bin/osascript` (using `on run argv` so special characters are safe)
-/// when ad-hoc signed bundles or pending permissions prevent UNUserNotificationCenter delivery.
+/// Call on a worker thread. macOS asks for permission asynchronously.
 pub fn send_native_notification(app: &tauri::AppHandle, title: &str, body: &str) -> bool {
-    use tauri_plugin_notification::NotificationExt;
-
     #[cfg(target_os = "macos")]
     {
-        let granted = app
-            .notification()
-            .permission_state()
-            .map(|s| format!("{s:?}").eq_ignore_ascii_case("granted"))
-            .unwrap_or(false);
-        if !granted {
-            let _ = app.notification().request_permission();
+        use std::ffi::{c_char, CString};
+        extern "C" {
+            fn aurora_notify(title: *const c_char, body: *const c_char) -> i32;
         }
-        let ok = app
-            .notification()
-            .builder()
-            .title(title)
-            .body(body)
-            .sound("Ping")
-            .show()
-            .is_ok();
-        if granted && ok {
-            return true;
-        }
-        return std::process::Command::new("/usr/bin/osascript")
-            .args([
-                "-e",
-                "on run argv\n  display notification (item 2 of argv) with title (item 1 of argv) sound name \"Ping\"\nend run",
-                "--",
-                title,
-                body,
-            ])
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(ok);
+        let _ = app;
+        let (Ok(title), Ok(body)) = (CString::new(title), CString::new(body)) else {
+            return false;
+        };
+        // SAFETY: both strings live through the call; the native side copies
+        // them into NSStrings before scheduling any asynchronous work.
+        unsafe { aurora_notify(title.as_ptr(), body.as_ptr()) == 1 }
     }
 
     #[cfg(not(target_os = "macos"))]
     {
+        use tauri_plugin_notification::NotificationExt;
         ensure_notification_aumid();
         let mut builder = app.notification().builder().title(title).body(body);
         #[cfg(target_os = "windows")]

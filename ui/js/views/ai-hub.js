@@ -721,7 +721,41 @@ const AmbientAiManager = {
 // Resolve explicit marking requests before a model can collapse them to one date.
 const WeekPlan = {
   // Only interpret direct user instructions. Never pass a model action into this path.
-  command(message) {
+  annual(message, text, pending) {
+    const kind = /\bdogum gun/.test(text) ? "birthday" :
+      /\byil ?donum/.test(text) ? "anniversary" :
+      /\b(?:her yil|her sene|yillik hatirlat)/.test(text) ? "reminder" : "";
+    const follow = (!kind || pending?.kind === kind) && pending?.op === "annualPrompt" &&
+      /^(?:birthday|anniversary|reminder)$/.test(pending.kind);
+    if (!kind && !follow) return null;
+    const type = kind || pending.kind;
+    if (/\b(?:sil|kaldir|iptal|vazgec|degistir|goster|degil|yapma|hatirlatma|kaydetme|eklemeyelim|istemem|ve|ya da)\b/.test(text)) return {};
+    const verb = /(?:^|\s)(?:ekle|eklesene|kaydet|olustur|hatirlat|(?:eklemek|kaydetmek|olusturmak) istiyorum)$/;
+    const command = text.match(verb);
+    if (!command && !follow) return kind ? {calendarPlan:{op:"annualPrompt",kind:type}} : null;
+    const raw = message.trim().replace(/[.!]+$/, "").trim();
+    let body = (command ? raw.slice(0,command.index) : raw).trim();
+    // Resolve a yearless leap day even when this year has no February 29.
+    const leap = /\b29 subat\b(?!\s+\d{4})/.test(DateTimeParser.normalize(body));
+    if (leap) body = body.replace(/29 [şs]ubat/iu, "29 Şubat 2000");
+    const d = DateTimeParser.extract(body);
+    if (follow && (!d.date || (!command && !/^\d{1,2}(?:[./]|\s)/.test(body)))) return null;
+    const title = d.cleanText.replace(/(?:^|\s)(?:her y[ıi]l|her sene|takvime|takvimime|y[ıi]ll[ıi]k hat[ıi]rlat[ıi]c[ıi])(?=\s|$)/giu," ")
+      .replace(/do[ğg]um g[üu]n[üu]n[üu]$/iu,"doğum günü")
+      .replace(/y[ıi]l\s*d[öo]n[üu]m[üu]n[üu]$/iu,"yıl dönümü")
+      .replace(/\s+/g," ").trim();
+    if (!d.date || !title || title.length>160 || /\d{1,2}[:./]\d{1,2}|\bsaat\b/.test(title) ||
+        DateTimeParser.extract(title).date || DateTimeParser.extract(title).time) {
+      return {calendarPlan:{op:"annualPrompt",kind:type}};
+    }
+    const now = new Date(), time = d.time || "09:00";
+    const source = Annual.source(type,d.date);
+    const date = Annual.next({date:d.date,source,time},DateUtils.toLocalDateStr(now),
+      DateUtils.pad(now.getHours())+":"+DateUtils.pad(now.getMinutes()));
+    return {calendarPlan:{op:"annual",kind:type,date,time,title,leap:source.endsWith(":leap")}};
+  },
+
+  command(message, pending) {
     const text = DateTimeParser.normalize(message).trim().replace(/[.!]+$/, "").trim();
     // Help must reach the conversational router before calendar shortcuts.
     if (/\b(?:nedir|nasil|ne ise yarar|ne demek|anlatir misin|ornek verir misin)\b/.test(text)) return {};
@@ -735,6 +769,8 @@ const WeekPlan = {
     if (/^(?:bugunku|yarinki) .+ eklesene$/.test(text) || /^(?:bugun(?:ku)?|yarin(?:ki)?) (?:.+ )?rutinimi (?:uygun saate )?ekle$/.test(text)) {
       return {calendarPlan:{op:"routine"}};
     }
+    const annual = this.annual(message,text,pending);
+    if (annual) return annual;
     const week = this.suggest(message);
     if (week) return {calendarPlan:week};
     if (!/\b(?:ekle|kaydet|olustur)$/.test(text) || /\b(?:ve|sil|kaldir|iptal|not|haric|disinda|tekrarla|her|haftalik|suresince|kadar)\b/.test(text)) return {};
@@ -1407,6 +1443,23 @@ const AuroraAiHub = {
         const actsWrap = document.createElement("div");
         actsWrap.className = "ai-hub-actions";
         m.actions.forEach((act) => {
+          if (act?.op === "annualPrompt") {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "ai-hub-act-btn";
+            button.textContent = "Takvimde doldur";
+            button.onclick = () => {
+              CalendarView.viewMode = "month";
+              CalendarView.focusDate(DateUtils.toLocalDateStr());
+              Router.navigate("calendar");
+              CalendarView.resetForm();
+              $("calItemType").value = act.kind;
+              CalendarView.syncAnnualHint();
+              $("calItemTitle").focus();
+            };
+            actsWrap.appendChild(button);
+            return;
+          }
           if (act?.op === "appControl") {
             if (window.AuroraControls) actsWrap.appendChild(window.AuroraControls.button(act));
             return;
@@ -1568,6 +1621,8 @@ const AuroraAiHub = {
     }
 
     const targetSessionId = this.activeSessionId;
+    const last = this.messages[this.messages.length-1];
+    const pendingAnnual = last?.role === "assistant" ? last.actions?.[0] : null;
     const histSnapshot = this.messages.filter(m => !m._pending && !m._failed).slice(-10).map((m) => ({ role: m.role, content: m.content }));
     this.messages.push({ role: "user", content: text || "Görseli incele", imagesCount: imgs.length });
     this.messages.push({ role: "assistant", content: "Düşünüyor...", actions: [], _pending: true });
@@ -1596,7 +1651,7 @@ const AuroraAiHub = {
           }
         });
       }
-      const intent = imgs.length ? {} : WeekPlan.command(text);
+      const intent = imgs.length ? {} : WeekPlan.command(text,pendingAnnual);
       const send = () => AuroraApi.ai.chat({
         message: text,
         ...intent,

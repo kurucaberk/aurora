@@ -70,6 +70,10 @@ topics! {
     "Tatiller, yaklaşan resmî tatilleri ve mola fırsatlarını inceleyebileceğin bölümdür.",
     "Tatiller sekmesini aç ve istediğin tarihe bak.",
     "Bir tatil planlamadan önce aynı haftadaki teslim tarihlerini kontrol et.";
+    "calendar", "yil donum|yildonum|dogum gun|yillik hatirlat", "Yıllık hatırlatıcılar",
+    "Doğum günleri, yıl dönümleri ve diğer yıllık hatırlatıcılar her yıl aynı gün takviminde görünür.",
+    "Takvimde bir gün seç. Etkinlik menüsünden Doğum günü, Yıl dönümü veya Yıllık hatırlatıcı seçip başlık ve saat gir. Bana “15 Mayıs 10:30 Annemin doğum gününü ekle” de yazabilirsin.",
+    "Saat seçmezsen 09.00’da hatırlatılır. 29 Şubat kayıtları, artık olmayan yıllarda 28 Şubat’ta görünür.";
     "calendar", "takvim|gunluk akis|etkinlik|cakisma|haftalik gorunum|hizli plan", "Takvim",
     "Takvim planlarını ay, hafta veya gün görünümünde gösterir.",
     "Takvimde bir gün seç veya ana sayfaya “Yarın 14.30 sunum provası” yaz. Kaydetmeden önce algılanan tarih ve saati kontrol et.",

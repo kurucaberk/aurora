@@ -1,3 +1,38 @@
+// Keep one writable occurrence. Later years are calendar projections only.
+const Annual = {
+  labels: {birthday:"Doğum günü", anniversary:"Yıl dönümü", reminder:"Yıllık hatırlatıcı"},
+  kind(item) {
+    return /^annual:(birthday|anniversary|reminder)(?::leap)?$/.exec(item?.source)?.[1] || "";
+  },
+  source(kind, date, previous) {
+    const leap = date.endsWith("-02-29") || (previous?.date === date && previous.source?.endsWith(":leap"));
+    return "annual:" + kind + (leap ? ":leap" : "");
+  },
+  inYear(item, year) {
+    const md = item.source.endsWith(":leap") ? "02-29" : item.date.slice(5);
+    return year + "-" + (md === "02-29" && new Date(year,1,29).getMonth() !== 1 ? "02-28" : md);
+  },
+  next(item, today, nowTime = "") {
+    const year = Math.max(+today.slice(0,4), +item.date.slice(0,4));
+    const date = this.inYear(item, year);
+    return date < today || (date === today && item.time <= nowTime) ? this.inYear(item, year+1) : date;
+  },
+  range(items, start, end) {
+    const result = [];
+    const first = +start.slice(0,4), last = +end.slice(0,4);
+    for (const item of items) {
+      if (!item.date) continue;
+      if (item.date >= start && item.date <= end) result.push(item);
+      if (!this.kind(item)) continue;
+      for (let year=Math.max(first, +item.date.slice(0,4)+1); year<=last; year++) {
+        const date = this.inYear(item,year);
+        if (date >= start && date <= end) result.push({...item,date,completed:false,projection:true});
+      }
+    }
+    return result;
+  },
+};
+
 class DataStoreClass {
   constructor(key) {
     this.key = key;
@@ -238,8 +273,12 @@ class DataStoreClass {
     return this._ensureState().items.find((i) => i.id === id) || null;
   }
 
+  calendarRange(start, end) {
+    return Annual.range(this._ensureState().items, start, end);
+  }
+
   getItemsByDate(dateStr) {
-    return DateUtils.sortByTime(this._ensureState().items.filter((i) => i.date === dateStr));
+    return DateUtils.sortByTime(this.calendarRange(dateStr,dateStr));
   }
 
   _warnWrite(message) {

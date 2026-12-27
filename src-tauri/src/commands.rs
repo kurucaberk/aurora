@@ -797,11 +797,13 @@ pub fn desktop_capture_clipboard_image() -> Value {
 }
 
 #[tauri::command]
-pub fn desktop_send_notification(title: String, message: String, app: AppHandle, state: State<'_, AppState>) -> bool {
+pub async fn desktop_send_notification(title: String, message: String, app: AppHandle, state: State<'_, AppState>) -> bool {
     if !state.config.lock().unwrap_or_else(|e| e.into_inner()).notify_enabled {
         return false;
     }
-    crate::platform::send_native_notification(&app, &title, &message)
+    tauri::async_runtime::spawn_blocking(move ||
+        crate::platform::send_native_notification(&app, &title, &message)
+    ).await.unwrap_or(false)
 }
 
 #[tauri::command]

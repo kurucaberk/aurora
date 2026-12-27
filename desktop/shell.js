@@ -973,9 +973,9 @@
         return showToast("Önce Masaüstü Bildirimleri seçeneğini aç.");
       }
       try {
-        const ok = await desktopBridge()?.sendNotification("Aurora Bildirim Testi", "Masaüstü bildirimleri sorunsuz çalışıyor.");
+        const ok = await desktopBridge()?.sendNotification("Aurora Bildirim Testi", "Bu, Aurora’dan bir deneme bildirimi.");
         const isMac = document.documentElement.classList.contains("platform-macos");
-        showToast(ok ? "Test bildirimi gönderildi." : (isMac ? "Bildirim gönderilemedi; Sistem Ayarları → Bildirimler → Aurora ve Odak modunu kontrol et." : "Bildirim gönderilemedi; Windows bildirim/Odaklanma Yardımı ayarlarını kontrol et."));
+        showToast(ok ? (isMac ? "Bildirim macOS’a iletildi. Ses veya başlık yoksa Bildirimler → Aurora ve Odak ayarlarını kontrol et." : "Test bildirimi gönderildi.") : (isMac ? "Bildirim gönderilemedi; Sistem Ayarları → Bildirimler → Aurora ve Odak modunu kontrol et." : "Bildirim gönderilemedi; Windows bildirim/Odaklanma Yardımı ayarlarını kontrol et."));
       } catch (err) {
         showToast("Bildirim hatası: " + String(err?.message || err));
       }

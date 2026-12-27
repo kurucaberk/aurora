@@ -1,4 +1,5 @@
 mod automation;
+mod annual;
 use crate::models::{
     normalize_date, normalize_duration, normalize_priority, normalize_time, tr_fold, utc_now_iso,
     ChatMessage, ChatSessionDetail, ChatSessionSummary, Item, UserSettings, DEFAULT_MODEL,
@@ -840,7 +841,15 @@ impl Database {
         let reply = if plan.is_some_and(|p| p["op"] == "automation") {
             automation::command(&tx, message, Local::now().naive_local(), &mut added, &mut actions)
                 .map_err(|e| e.to_string())?
-        } else if let Some(plan) = plan.filter(|p| p["op"] == "addEvent") {
+        } else if let Some(plan) = plan.filter(|p| p["op"] == "annualPrompt") {
+            let (kind, example) = match plan["kind"].as_str() {
+                Some("birthday") => ("birthday","15 Mayıs 10:30 Annemin doğum günü"),
+                Some("anniversary") => ("anniversary","12 Haziran 11:00 Evlilik yıl dönümümüz"),
+                _ => ("reminder","3 Mart 09:00 Sigorta yenileme"),
+            };
+            actions.push(json!({"op":"annualPrompt","kind":kind}));
+            format!("Hangi tarihte, neyi hatırlatayım? Örneğin “{example}” yazarsan her yıl takvimine eklerim. Saat belirtmezsen 09.00’u kullanırım.")
+        } else if let Some(plan) = plan.filter(|p| p["op"] == "addEvent" || p["op"] == "annual") {
             let date = plan["date"].as_str().ok_or("Tarihi belirt.")?;
             let time = plan["time"].as_str().ok_or("Saati belirt.")?;
             let title = plan["title"].as_str().unwrap_or("").trim();
@@ -849,18 +858,22 @@ impl Database {
             if title.is_empty() || title.chars().count() > 160 || start <= Local::now().naive_local() {
                 return Err("Etkinliğin adını ve saatini kontrol et.".into());
             }
+            let yearly = plan["op"] == "annual";
+            let source = if yearly { annual::source(plan,start.date())? } else { "ai-hub".to_owned() };
             let exists: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM items WHERE type='event' AND date=?1 AND time=?2 AND title=?3)",
-                params![date,time,title], |r| r.get(0)).map_err(|e| e.to_string())?;
+                "SELECT EXISTS(SELECT 1 FROM items WHERE type='event' AND date=?1 AND time=?2 AND title=?3
+                 AND (?4='ai-hub' OR source=?4))",
+                params![date,time,title,source], |r| r.get(0)).map_err(|e| e.to_string())?;
             if !exists {
                 let id: String = tx.query_row("SELECT 'item_' || lower(hex(randomblob(16)))", [], |r| r.get(0))
                     .map_err(|e| e.to_string())?;
-                let item = sanitize_item(&json!({"type":"event","date":date,"time":time,"title":title,"durationMin":duration,"source":"ai-hub"}), Some(&id));
+                let item = sanitize_item(&json!({"type":"event","date":date,"time":time,"title":title,"durationMin":duration,"source":source}), Some(&id));
                 Self::write_item(&tx, &item)?;
                 added.push(item);
             }
             actions.push(json!({"op":"savedEvent","title":title,"date":date,"time":time,"created":added}));
             if exists { format!("“{title}” bu saatte zaten takviminde.") }
+            else if yearly { format!("“{title}” için yıllık hatırlatıcı ekledim. İlk hatırlatma {} saat {time}.", start.format("%d.%m.%Y")) }
             else { format!("“{title}” etkinliğini {} saat {time} için ekledim.{explanation}", start.format("%d.%m.%Y")) }
         } else if let Some(week) = plan {
             added = Self::insert_week(&tx, week)?;
@@ -890,7 +903,9 @@ impl Database {
                         let Some(id) = snapshot["id"].as_str() else {continue};
                         let current = tx.query_row(
                             "SELECT id,type,title,content,date,time,tags,source,updated_at,priority,completed,short_label,duration_min
-                             FROM items WHERE id=?1 AND source=?2", params![id, if automation { "automation" } else { "ai-hub" }], row_to_item)
+                             FROM items WHERE id=?1 AND source=?2", params![id, if automation { "automation" } else {
+                                 snapshot["source"].as_str().filter(|s| receipt["op"] == "savedEvent" && annual::is_annual(s)).unwrap_or("ai-hub")
+                             }], row_to_item)
                             .optional().map_err(|e| e.to_string())?;
                         if current.is_some_and(|item| json!(item) == *snapshot) {
                             let n = tx.execute("DELETE FROM items WHERE id=?1", [id]).map_err(|e| e.to_string())?;
@@ -1282,6 +1297,11 @@ pub fn build_ics_calendar(items: &[Item]) -> String {
             lines.push(format!("DTEND;VALUE=DATE:{}", d_end.format("%Y%m%d")));
         }
 
+        if annual::is_annual(&it.source) {
+            lines.push(if it.source.ends_with(":leap") {
+                "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1"
+            } else { "RRULE:FREQ=YEARLY" }.to_owned());
+        }
         lines.push(format!("SUMMARY:{}", ics_escape(&it.title)));
         if !it.content.is_empty() && it.content != it.title {
             lines.push(format!("DESCRIPTION:{}", ics_escape(&it.content)));
@@ -1565,6 +1585,32 @@ mod tests {
         assert_eq!(shifted[0].time, "19:00");
         assert!(db.calendar_turn("r", shift, Some(&plan)).unwrap().1.is_empty());
         assert_eq!(db.list_items().len(), 5);
+    }
+
+    #[test]
+    fn annual_reminders_roll_once_keep_identity_and_restore_leap_day() {
+        let (_dir,db) = setup();
+        let prompt = json!({"op":"annualPrompt","kind":"anniversary"});
+        let (reply,items,_) = db.calendar_turn("s","yıl dönümü eklemek istiyorum",Some(&prompt)).unwrap();
+        assert!(items.is_empty());
+        assert_eq!(reply["actions"][0]["op"], "annualPrompt");
+        let plan = json!({"op":"annual","kind":"birthday","date":"2096-02-29","time":"10:30","title":"Ece"});
+        let (_,items,_) = db.calendar_turn("s","ekle",Some(&plan)).unwrap();
+        assert_eq!(items.len(),1);
+        assert!(build_ics_calendar(&items).contains("RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1"));
+        assert_eq!(db.calendar_turn("s","geri al",None).unwrap().2.len(),1);
+        let (_,items,_) = db.calendar_turn("s","ekle",Some(&plan)).unwrap();
+        assert!(db.calendar_turn("s","ekle",Some(&plan)).unwrap().1.is_empty());
+        db.update_item(&items[0].id, &json!({"completed":true})).unwrap();
+        let at = |year| NaiveDate::from_ymd_opt(year,1,1).unwrap().and_hms_opt(0,0,0).unwrap();
+        let next = db.run_automations(at(2100)).unwrap();
+        assert_eq!(next[0].id,items[0].id);
+        assert_eq!(next[0].date,"2100-02-28");
+        assert!(!next[0].completed);
+        assert!(db.run_automations(at(2100)).unwrap().is_empty());
+        assert_eq!(db.reminders_at("2100-02-28","10:30").len(),1);
+        assert_eq!(db.run_automations(at(2104)).unwrap()[0].date,"2104-02-29");
+        assert_eq!(db.list_items().len(),1);
     }
 
     #[test]

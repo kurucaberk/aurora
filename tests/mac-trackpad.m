@@ -63,20 +63,23 @@ int main(void) {
         [NSApp activateIgnoringOtherApps:YES];
         NSString *html=[NSString stringWithFormat:
             @"<!doctype html><html class='platform-macos'><style>%@"
-            "body{margin:0}#mainContent{height:440px;overflow:auto;scroll-behavior:smooth}"
+            "body{padding:0;margin:0}#mainContent{height:440px;overflow:auto;scroll-behavior:smooth}"
             "#seasonalStarfield{position:fixed;inset:0;pointer-events:none;overflow:hidden}"
-            "</style><body><div id=seasonalStarfield><img class=mac-snow-strip style='--fall:32s;--offset:-4s;--sway:5px;width:25%%'></div>"
+            "</style><body><div id=seasonalStarfield><img src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRj0AAAAASUVORK5CYII=' class=mac-snow-strip style='--fall:32s;--offset:-4s;--sway:5px;width:25%%'></div>"
             "<main id=mainContent><div style='height:3000px;backdrop-filter:blur(10px)'></div></main>"
             "<script>%@\n"
             "const panel=document.querySelector('main'),ice=document.querySelector('img');"
-            "let wheels=0, routed=0, moves=0, topY=0, still=0, longest=0, last=0;"
+            "let before=0,after=0,frames=0,wheels=0, routed=0, moves=0, topY=0, still=0, longest=0, last=0;"
             "panel.addEventListener('wheel',e=>{wheels++;if(e.defaultPrevented)routed++},{passive:true});"
             "function sample(now){const y=ice.getBoundingClientRect().top;"
+            "frames++;if(Math.abs(y-topY)>.04){if(!wheels)before++;else if(!panel.hasAttribute('data-mac-scroll-input'))after++;}"
             "if(wheels && panel.hasAttribute('data-mac-scroll-input')){"
               "if(Math.abs(y-topY)>.04){moves++;still=0}else if(last)still+=now-last;"
               "longest=Math.max(longest,still)}"
             "last=now;topY=y;requestAnimationFrame(sample)}requestAnimationFrame(sample);"
-            "function report(){const top=panel.scrollTop;return {wheels,routed,top,moves,longest,"
+            "function report(){const top=panel.scrollTop;return {before,after,frames,wheels,routed,top,moves,longest,topY,"
+              "motion:getComputedStyle(ice).animation,trans:getComputedStyle(ice).transform,h:ice.offsetHeight,"
+              "reduced:matchMedia('(prefers-reduced-motion:reduce)').matches,"
               "ok:top>150&&routed>0&&moves>5&&longest<150&&!panel.hasAttribute('data-mac-scroll-input')}}"
             "</script>",readSource(@"desktop/macos.css"),readSource(@"desktop/mac-scroll.js")];
         [web loadHTMLString:html baseURL:nil];

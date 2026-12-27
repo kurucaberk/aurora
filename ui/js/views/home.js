@@ -334,7 +334,7 @@ const HomeView = {
       dot.className = `card-dot ${item.type === "event" ? "dot-accent" : "dot-secondary"}`;
       const title = document.createElement("span");
       title.className = "plan-mini-title";
-      title.textContent = item.title;
+      title.textContent = Annual.displayTitle(item);
       left.append(dot, title);
 
       const right = document.createElement("span");
@@ -515,7 +515,8 @@ const HomeView = {
               d = {
                 ...d,
                 date: d.date || p.date || "",
-                time: d.time || p.time || "",
+                time: d.time || (d.date ? "" : p.time || ""),
+                _aiLabel: p.shortLabel,
                 _aiTitle: p.title,
                 _aiType: p.type,
                 _aiPriority: p.priority,
@@ -544,13 +545,13 @@ const HomeView = {
         if (parts.length > 1) {
           multiParsed = parts.slice(0, 5).map((chunk) => {
             const pd = DateTimeParser.extract(chunk);
-            const isNoteHint = /\b(?:not\s+al|fikir|fikri|notu)\b/i.test(chunk) && !pd.date && !pd.time;
+            const type = TextUtils.quickType(chunk,pd);
             return {
               title: (pd.cleanText || chunk).slice(0, 70),
               description: pd.cleanText || chunk,
-              date: isNoteHint ? "" : (pd.date || ""),
+              date: pd.date || "",
               time: pd.time || "",
-              type: isNoteHint ? "note" : (pd.time || pd.date ? "event" : "note"),
+              type,
               priority: /\b(?:acil|kritik|önemli|onemli)\b/i.test(chunk) ? 3 : 0,
               durationMin: 60,
               tags: [],
@@ -563,12 +564,13 @@ const HomeView = {
         let evCount = 0;
         let noteCount = 0;
         multiParsed.forEach((p) => {
-          const itemType = p.type === "event" ? "event" : "note";
+          const itemType = p.type === "note" ? "note" : TextUtils.quickType(p.title,p,p.type);
           if (itemType === "event") evCount += 1;
           else noteCount += 1;
           DataStore.createItem({
             type: itemType,
             title: String(p.title || "Plan").trim().slice(0, 70),
+            shortLabel: TextUtils.quickLabel(p.title,p.shortLabel),
             content: String(p.description || p.title || "").trim(),
             date: p.date || "",
             time: p.time || "",
@@ -586,13 +588,12 @@ const HomeView = {
       }
 
       const targetDate = d.date || DateUtils.toLocalDateStr();
-      const itemType = d._aiType === "event" || d._aiType === "note"
-        ? d._aiType
-        : (d.time ? "event" : "note");
+      const itemType = TextUtils.quickType(text,DateTimeParser.extract(text),d._aiType);
       const cleanedBase = (d.cleanText && d.cleanText.trim()) || text;
-      const rawAiTitle = (d._aiTitle && d._aiTitle.trim()) || "";
+      const rawAiTitle = typeof d._aiTitle === "string" ? d._aiTitle.trim() : "";
       const cleanAiTitle = rawAiTitle ? (DateTimeParser.extract(rawAiTitle).cleanText || rawAiTitle) : "";
-      const title = cleanAiTitle || cleanedBase.split("\n")[0].slice(0, 70);
+      const title = (d.cleanText?.trim() || cleanAiTitle || cleanedBase).split("\n")[0].slice(0, 70);
+      const shortLabel = TextUtils.quickLabel(title,d._aiLabel);
       const content = (d._aiDescription && d._aiDescription.trim()) ? d._aiDescription.trim() : cleanedBase;
       const priority = (typeof d._aiPriority === "number" && [0, 1, 2, 3].includes(d._aiPriority)) ? d._aiPriority : 0;
       const tags = Array.isArray(d._aiTags) ? d._aiTags.slice(0, 2) : [];
@@ -600,6 +601,7 @@ const HomeView = {
       DataStore.createItem({
         type: itemType,
         title,
+        shortLabel,
         content,
         date: targetDate,
         time: d.time || "",
@@ -611,8 +613,8 @@ const HomeView = {
       input.value = "";
       detectState = { signature: "", mode: "apply", parsed: null };
       update();
-      const timeSuffix = d.time ? ` · ${d.time}` : "";
-      Toast.show(d.date ? `Plan ${DateUtils.formatFriendlyTurkish(targetDate)}${timeSuffix} olarak eklendi` : "Bugünkü planlara eklendi");
+      const timeSuffix = d.time ? ` · ${d.time}` : itemType === "event" ? " · Tüm gün" : "";
+      Toast.show(`${itemType === "event" ? "Etkinlik" : "Not"} eklendi · ${DateUtils.formatFriendlyTurkish(targetDate)}${timeSuffix}`);
     });
   },
 };

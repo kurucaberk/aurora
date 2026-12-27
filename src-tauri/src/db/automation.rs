@@ -127,6 +127,7 @@ impl Database {
             rows.collect::<rusqlite::Result<Vec<_>>>().map_err(|e| e.to_string())?
         };
         let mut added = Vec::new();
+        super::annual::advance(&tx, now.date(), &mut added)?;
         for (id,pattern,through) in rules {
             if let Some(rule) = parse_rule(&pattern) {
                 fill(&tx,Some(id),&rule,&through,now,&mut added).map_err(|e| e.to_string())?;

@@ -55,6 +55,7 @@ const PastelPicker = (() => {
   function ensurePopover() {
     if (popover) return popover;
     popover = document.createElement("div");
+    popover.id = "auroraPicker";
     popover.className = "pastel-picker is-hidden";
     popover.setAttribute("role", "dialog");
     popover.setAttribute("aria-modal", "false");
@@ -63,6 +64,10 @@ const PastelPicker = (() => {
   }
 
   function emitChange(input, value) {
+    if (input.id === "calItemTime") {
+      input.dataset.allDay = String(!value);
+      input.placeholder = "Tüm Gün";
+    }
     input.value = value;
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -70,38 +75,88 @@ const PastelPicker = (() => {
 
   function positionPopover() {
     if (!popover || !activeInput) return;
-    if (!document.body.contains(activeInput)) {
-      close();
-      return;
-    }
     const rect = activeInput.getBoundingClientRect();
-    if (rect.bottom < 0 || rect.top > window.innerHeight) {
-      close();
+    const viewport = window.visualViewport;
+    const gap = 8;
+    const x = viewport?.offsetLeft || 0, y = viewport?.offsetTop || 0;
+    const width = viewport?.width || innerWidth, height = viewport?.height || innerHeight;
+    let top = y + gap, bottom = y + height - gap;
+    // Desktop title bar, split navigation and mobile footer may all differ
+    // in height. Use their actual geometry after zoom or layout changes.
+    for (const bar of document.querySelectorAll("#auroraTitlebar,.sidebar,#seasonalGarland,#auroraDemoBar,.demo-bar,#auroraStatusbar")) {
+      const r = bar.getBoundingClientRect();
+      if (!r.height || r.width < width * .45 || r.height >= height * .5) continue;
+      if (r.bottom <= y + height / 2) top = Math.max(top,r.bottom + gap);
+      else if (r.top >= y + height / 2) bottom = Math.min(bottom,r.top - gap);
+    }
+    if (!rect.width || !rect.height || rect.bottom <= top || rect.top >= bottom ||
+        rect.left >= x+width || rect.right <= x || bottom <= top) {
+      close(false);
       return;
     }
-    const popRect = popover.getBoundingClientRect();
-    const gap = 8;
-
-    let top = rect.bottom + gap;
-    if (top + popRect.height > window.innerHeight - 12) {
-      top = Math.max(12, rect.top - popRect.height - gap);
-    }
-
-    let left = rect.left;
-    if (left + popRect.width > window.innerWidth - 12) {
-      left = Math.max(12, window.innerWidth - popRect.width - 12);
-    }
-
-    popover.style.top = `${Math.round(top)}px`;
-    popover.style.left = `${Math.round(left)}px`;
+    const above = Math.max(0,rect.top-gap-top);
+    const below = Math.max(0,bottom-rect.bottom-gap);
+    popover.style.maxWidth = Math.max(0,width-2*gap)+"px";
+    if (mode === "select") popover.style.width = Math.max(196, rect.width)+"px";
+    popover.style.setProperty("--picker-room", Math.max(above,below)+"px");
+    const natural = popover.scrollHeight + 2;
+    const up = below < natural && above > below;
+    const space = Math.max(above,below);
+    const overlay = space < Math.min(150,natural);
+    const room = overlay ? bottom-top : up ? above : below;
+    popover.style.maxHeight = Math.floor(room)+"px";
+    const w = popover.offsetWidth, h = popover.offsetHeight;
+    const left = Math.max(x+gap,Math.min(rect.left,x+width-w-gap));
+    const target = up ? rect.top-gap-h : rect.bottom+gap;
+    popover.style.left = Math.round(left)+"px";
+    popover.style.top = Math.round(Math.max(top,Math.min(target,bottom-h)))+"px";
+    popover.dataset.side = up ? "above" : "below";
   }
 
-  function close() {
-    if (!popover) return;
-    popover.classList.add("is-hidden");
-    popover.innerHTML = "";
+  function close(restore = true) {
+    if (!popover || !activeInput) return;
+    const anchor = activeInput;
     activeInput = null;
     mode = null;
+    anchor.setAttribute("aria-expanded","false");
+    anchor.removeAttribute("aria-controls");
+    if (restore && popover.contains(document.activeElement)) anchor.focus({preventScroll:true});
+    popover.classList.add("is-hidden");
+    popover.replaceChildren();
+    popover.removeAttribute("style");
+  }
+
+  function reveal(row, list) {
+    if (!row || !list) return;
+    const delta = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    list.scrollTop += delta - (list.clientHeight - row.offsetHeight) / 2;
+  }
+
+  function renderOptions(input) {
+    const el = ensurePopover();
+    el.className = "pastel-picker pastel-picker-options";
+    el.setAttribute("role","listbox");
+    el.removeAttribute("aria-modal");
+    for (const option of input.options) {
+      if (option.hidden) continue;
+      const row = document.createElement("div");
+      row.className = "pp-option";
+      row.tabIndex = -1;
+      row.setAttribute("role","option");
+      row.setAttribute("aria-selected",String(option.selected));
+      row.setAttribute("aria-disabled",String(option.disabled));
+      row.textContent = option.text;
+      row.addEventListener("click",()=>{
+        if (option.disabled) return;
+        close();
+        if (!option.selected) emitChange(input, option.value);
+      });
+      el.appendChild(row);
+    }
+    positionPopover();
+    const selected = el.querySelector('[aria-selected=true]') || el.firstElementChild;
+    selected?.focus({preventScroll:true});
+    reveal(selected,el);
   }
 
   function renderDatePicker() {
@@ -161,7 +216,8 @@ const PastelPicker = (() => {
     const start = new Date(viewYear, viewMonth, 1 - offset);
     const disallowPast =
       (activeInput?.id === "noteDateInput" && !document.getElementById("noteEditId")?.value) ||
-      (activeInput?.id === "calItemDate" && !document.getElementById("calEditId")?.value);
+      (activeInput?.id === "calItemDate" && !document.getElementById("calEditId")?.value &&
+       !Annual.labels[document.getElementById("calItemType")?.value]);
 
     for (let i = 0; i < total; i++) {
       const dt = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
@@ -228,13 +284,14 @@ const PastelPicker = (() => {
     header.className = "pp-header";
     const title = document.createElement("span");
     title.className = "pp-title";
-    const displayTime = selHour && selMinute ? `${selHour}:${selMinute}` : "Tüm Gün";
+    const emptyLabel = activeInput?.placeholder || "Tüm Gün";
+    const displayTime = selHour && selMinute ? `${selHour}:${selMinute}` : emptyLabel;
     title.textContent = `Saat Seç (${displayTime})`;
     header.appendChild(title);
 
     const allDayBtn = document.createElement("button");
     allDayBtn.type = "button";
-    allDayBtn.className = `pp-preset-chip pp-all-day-btn${!selHour && !selMinute ? " is-selected" : ""}`;
+    allDayBtn.className = `pp-preset-chip pp-all-day-btn${!selHour && !selMinute && emptyLabel !== "09:00" ? " is-selected" : ""}`;
     allDayBtn.textContent = "Tüm Gün";
     allDayBtn.addEventListener("click", () => {
       selHour = "";
@@ -282,8 +339,14 @@ const PastelPicker = (() => {
       b.addEventListener("click", () => {
         selHour = val;
         if (!selMinute) selMinute = "00";
-        if (activeInput) emitChange(activeInput, `${selHour}:${selMinute}`);
-        renderTimePicker();
+        // Commit only a complete time. A provisional HH:00 can be in
+        // the past even when the intended HH:45 is still ahead.
+        hourList.querySelector(".is-selected")?.classList.remove("is-selected");
+        b.classList.add("is-selected");
+        title.textContent = "Saat Seç (" + selHour + ":" + selMinute + ")";
+        if (document.activeElement === b && !document.documentElement.hasAttribute("data-pointer-focus")) {
+          (minList.querySelector(".is-selected") || minList.firstElementChild)?.focus();
+        }
       });
       hourList.appendChild(b);
     }
@@ -355,8 +418,9 @@ const PastelPicker = (() => {
     positionPopover();
 
     requestAnimationFrame(() => {
-      hourList.querySelector(".is-selected")?.scrollIntoView({ block: "center" });
-      minList.querySelector(".is-selected")?.scrollIntoView({ block: "center" });
+      if (!hourList.isConnected) return;
+      reveal(hourList.querySelector(".is-selected"),hourList);
+      reveal(minList.querySelector(".is-selected"),minList);
     });
   }
 
@@ -364,7 +428,21 @@ const PastelPicker = (() => {
     if (activeInput === input && popover && !popover.classList.contains("is-hidden")) {
       return;
     }
+    close(false);
     activeInput = input;
+    const el = ensurePopover();
+    const select = input instanceof HTMLSelectElement;
+    input.setAttribute("aria-expanded","true");
+    input.setAttribute("aria-controls",el.id);
+    el.setAttribute("aria-label",input.getAttribute("aria-label") || "Seçim");
+    el.scrollTop = 0;
+    if (select) {
+      mode = "select";
+      renderOptions(input);
+      return;
+    }
+    el.setAttribute("role","dialog");
+    el.setAttribute("aria-modal","false");
     const isTimeInput = input.type === "time" || input.hasAttribute("data-time-input");
     mode = isTimeInput ? "time" : "date";
 
@@ -395,40 +473,86 @@ const PastelPicker = (() => {
   function init() {
     enhanceInputs();
 
+    const isMenu = el => el instanceof HTMLSelectElement && !el.disabled && !el.multiple &&
+      el.matches("#calItemType,#calItemPriority,#calItemDuration,#notePriorityInput") &&
+      !matchMedia("(forced-colors: active)").matches;
     const isTarget = (el) =>
       el instanceof HTMLInputElement && (el.type === "date" || el.type === "time" || el.hasAttribute("data-time-input"));
 
     document.addEventListener("mousedown", (e) => {
-      if (isTarget(e.target)) {
+      if (e.button === 0 && (isTarget(e.target) || isMenu(e.target)) && !e.target.disabled) {
         e.preventDefault();
-        e.target.focus();
+        e.target.focus({preventScroll:true});
         openFor(e.target);
         return;
       }
-      if (popover && !popover.classList.contains("is-hidden") && !popover.contains(e.target)) {
-        close();
-      }
+      if (activeInput && !popover.contains(e.target)) close(false);
     });
-
+    // Some touch and assistive technologies dispatch click without mousedown.
+    document.addEventListener("click", e => {
+      if (!isMenu(e.target) && !isTarget(e.target)) return;
+      e.preventDefault();
+      if (!e.target.disabled && e.target !== activeInput) openFor(e.target);
+    });
+    document.addEventListener("focusin", e=>{
+      if (activeInput && e.target !== activeInput && !popover.contains(e.target)) close(false);
+    });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && activeInput) {
+        e.preventDefault();
+        e.stopPropagation();
         close();
-      } else if (isTarget(e.target) && (e.key === "Enter" || e.key === " " || e.key === "ArrowDown")) {
+        return;
+      }
+      if (activeInput && popover.contains(e.target)) {
+        if (e.key === "Tab" && mode === "select") {
+          close();
+          return;
+        }
+        const list = e.target.closest(".pp-time-list,[role=listbox]");
+        if (!list) return;
+        const rows = [...list.children].filter(row => row.getAttribute("aria-disabled")!=="true");
+        const index = rows.indexOf(e.target);
+        const moves = {Home:0,End:rows.length-1,ArrowUp:index-1,ArrowDown:index+1};
+        if (Object.prototype.hasOwnProperty.call(moves,e.key)) {
+          e.preventDefault();
+          const next = rows[Math.max(0,Math.min(rows.length-1,moves[e.key]))];
+          next?.focus({preventScroll:true});
+          reveal(next,list);
+        } else if (mode === "select" && ["Enter"," "].includes(e.key)) {
+          e.preventDefault();
+          e.target.click();
+        } else if (mode === "select" && e.key.length === 1 && !e.metaKey && !e.ctrlKey) {
+          const row = [...rows.slice(index+1),...rows.slice(0,index+1)].find(opt=>
+            opt.textContent.toLocaleLowerCase("tr-TR").startsWith(e.key.toLocaleLowerCase("tr-TR")));
+          if (row) { row.focus({preventScroll:true}); reveal(row,list); }
+        }
+        return;
+      }
+      if ((isTarget(e.target) || isMenu(e.target)) && ["Enter"," ","ArrowDown","ArrowUp"].includes(e.key)) {
         e.preventDefault();
         openFor(e.target);
+        if (activeInput && mode !== "select") {
+          const target = popover.querySelector(".pp-day.is-selected:not(:disabled),.pp-time-opt.is-selected") ||
+            popover.querySelector(".pp-day.is-today:not(:disabled),.pp-time-opt,.pp-day:not(:disabled)") ||
+            popover.querySelector("button:not(:disabled)");
+          target?.focus({preventScroll:true});
+        }
       }
-    });
+    },true);
 
     let pending = 0;
     const repositionIfOpen = (e) => {
       if (!popover || popover.classList.contains("is-hidden")) return;
-      if (e && e.target && popover.contains(e.target)) return;
+      if (e.target instanceof Node && popover.contains(e.target)) return;
       if (!pending) pending = requestAnimationFrame(() => {
         pending = 0;
         if (popover && !popover.classList.contains("is-hidden")) positionPopover();
       });
     };
 
+    window.visualViewport?.addEventListener("resize",repositionIfOpen,{passive:true});
+    window.visualViewport?.addEventListener("scroll",repositionIfOpen,{passive:true});
     window.addEventListener("resize", repositionIfOpen, { passive: true });
     window.addEventListener("scroll", repositionIfOpen, { capture: true, passive: true });
   }

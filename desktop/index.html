@@ -304,9 +304,13 @@
                   <select id="calItemType" class="field-input" aria-label="Kayıt türü">
                     <option value="event">Etkinlik</option>
                     <option value="note">Not</option>
+                    <option value="birthday">Doğum günü</option>
+                    <option value="anniversary">Yıl dönümü</option>
+                    <option value="reminder">Yıllık hatırlatıcı</option>
                   </select>
                   <input type="text" id="calItemTime" class="field-input" aria-label="Saat" readonly placeholder="Tüm Gün" data-time-input />
                 </div>
+                <small id="calAnnualHint" hidden>Her yıl tekrarlanır. Saat seçmezsen 09.00’da hatırlatılır. 29 Şubat, artık olmayan yıllarda 28 Şubat’a denk gelir. Düzenleme ve silme tüm seriyi etkiler.</small>
 
                 <input
                   type="text"

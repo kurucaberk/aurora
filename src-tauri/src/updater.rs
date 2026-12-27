@@ -183,7 +183,7 @@ async fn stage_with_progress(
     let mut writer = BufWriter::with_capacity(64 * 1024, tokio::fs::File::from_std(file));
     let mut hash = Sha256::new();
     let mut count = 0u64;
-    let mut reported = 0;
+    let mut reported = 0u64;
     let mut last_report = std::time::Instant::now();
     progress(0, 0);
     while let Some(chunk) = response.chunk().await.map_err(|err| {
@@ -198,10 +198,10 @@ async fn stage_with_progress(
             // Limit IPC volume, but keep reporting slow transfers between percentages.
             // Only report 100 after digest verification and persistence.
             let percent = (count * 100 / total).min(99) as u8;
-            if percent > reported || last_report.elapsed().as_secs() >= 1 {
+            if reported == 0 || count == total || last_report.elapsed().as_millis() >= 180 {
                 progress(percent, count);
                 last_report = std::time::Instant::now();
-                reported = percent;
+                reported = count;
             }
         }
     }

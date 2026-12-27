@@ -410,6 +410,8 @@
     if (e.target.closest("button, a, input, textarea, select, label")) return;
     const card = e.target.closest(".note-card, .holiday-card");
     if (!card) return;
-    card.classList.toggle("is-expanded");
+    const toggle = card.querySelector(".holiday-toggle");
+    if (toggle) toggle.click();
+    else card.classList.toggle("is-expanded");
   });
 })();

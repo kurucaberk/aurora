@@ -23,7 +23,7 @@ async function checkWeekInChat(page) {
     for (const text of ["yarınki koşuyu eklesene", "Yarın koşu rutinimi ekle", "Bugünkü yüzme rutinimi uygun saate ekle"]) {
       if (WeekPlan.command(text).calendarPlan?.op!=="routine") throw Error("Missing routine intent: "+text);
     }
-    for (const text of ["koşuyu yarına at", "Yarınki rutinlerim neler?", "Yarın koşu rutinimi ekleme", "Yarın koşu rutinimi ekle?"]) {
+    for (const text of ["Otomasyon nasıl kurulur?", "Zinciri kırma nedir?", "koşuyu yarına at", "Yarınki rutinlerim neler?", "Yarın koşu rutinimi ekleme", "Yarın koşu rutinimi ekle?"]) {
       if (WeekPlan.command(text).calendarPlan) throw Error("Unwanted calendar write: "+text);
     }
     const controls = window.AuroraControls;
@@ -254,6 +254,22 @@ async function run(browser) {
     assert.equal(scene.size.split(", ").at(-1), "cover");
     assert.equal(scene.position.split(", ").at(-1), "50% 54%");
     await checkPanorama(page,scene.dark);
+    const focusTest = await page.evaluate(()=>{
+      const ui = window.__AURORA_DESKTOP_CTX__;
+      const sample = () => [".sidebar",".calendar-board","#dayDetailPanel",".calendar-weekdays",".detail-panel-header"].map(selector=>{
+        const el=document.querySelector(selector);
+        const css=getComputedStyle(el);
+        return [css.background,css.backdropFilter,css.filter,css.boxShadow,css.opacity];
+      });
+      const before=sample();
+      ui.setSleepState(true);
+      const idle=ui.isSleeping && !document.documentElement.classList.contains("desktop-sleeping");
+      const after=sample();
+      ui.setSleepState(false);
+      return {before,after,idle};
+    });
+    assert(focusTest.idle);
+    assert.deepEqual(focusTest.after,focusTest.before);
     const values = await surfaces();
     console.log("Surfaces", values);
     for (const [color, filter] of values) {
@@ -264,6 +280,12 @@ async function run(browser) {
   await checkGlass();
   await checkSnow(page,true);
   assert.equal(await page.locator(".sidebar").evaluate(el => getComputedStyle(el).backgroundColor), "rgba(0, 0, 0, 0)");
+  assert(await page.evaluate(()=>{
+    CommandPalette.open();
+    CommandPalette.close();
+    const gap = parseFloat(getComputedStyle(document.querySelector(".tb-nav-history")).columnGap);
+    return gap>=8 && document.getElementById("cmdOverlay").classList.contains("is-hidden");
+  }),"History spacing and reduced motion");
   const measureButton = () => page.locator("#tbUpdate").evaluate(btn => {
     const r = btn.getBoundingClientRect();
     const icon = btn.firstElementChild.getBoundingClientRect();
@@ -429,11 +451,18 @@ async function run(browser) {
   await page.keyboard.type("Takvim");
   await page.waitForTimeout(300);
   assert.deepEqual(await search(),first);
-  await page.keyboard.press("Escape");
+  assert(await page.evaluate(()=>{
+    CommandPalette.close();
+    const overlay = document.getElementById("cmdOverlay");
+    return overlay.inert && !overlay.classList.contains("is-hidden") &&
+      document.getElementById("cmdDialog").getAnimations().length>0;
+  }),"Closing search must be inert but animate out");
   await page.keyboard.press("Control+k");
+  await page.waitForTimeout(220);
   assert.ok((await search()).active);
   assert.equal((await search()).outline,"none");
   await page.keyboard.press("Escape");
+  await page.waitForSelector("#cmdOverlay.is-hidden",{state:"attached",timeout:1000});
   await page.click("#tbDrawerBtn");
   await drawer.waitFor({state:"visible"});
   await page.waitForFunction(() => getComputedStyle(document.querySelector("#auroraWorkspaceDrawer")).opacity === "1");
@@ -479,10 +508,14 @@ async function run(browser) {
   await media.send("Emulation.setEmulatedMedia", {features: []});
   await page.evaluate(()=>Router.navigate("aurora-ai"));
   await checkWeekInChat(page);
-  await page.evaluate(()=>Router.navigate("home"));
+  assert.deepEqual(await page.evaluate(()=>AuroraControls.runDirect([
+    {op:"appControl",id:"chains",confirm:false}
+  ])),[true]);
+  assert(await page.locator("#habitChains").isVisible());
   await page.click("#habitChains button[aria-controls]");
   await page.fill("#chainForm input[placeholder]", "Kitap oku");
   await page.click("#chainForm button");
+  assert.equal(await page.evaluate(()=>HabitChains.summary().remaining),1);
   const firstAction = "#chainList .chain-actions button:first-child";
   await page.evaluate(()=>{window.rejectChain=true;});
   await page.click(firstAction);
@@ -497,11 +530,11 @@ async function run(browser) {
   await page.waitForSelector('#chainList [data-state="Tamamlandı"][aria-current]');
   assert.deepEqual(await page.evaluate(()=>{
     const events = DataStore.getItemsByDate(DateUtils.toLocalDateStr()).filter(i=>i.title==="Kitap oku");
-    const result = [events.length,events[0].completed];
+    const result = [events.length,events[0].completed,HabitChains.summary().remaining];
     DataStore.updateItem(events[0].id,{completed:false});
     HomeView.renderTodayPlans();
     return [...result,document.querySelector("#chainList [aria-current]").dataset.state];
-  }),[1,true,"Bugün"]);
+  }),[1,true,0,"Bugün"]);
   await page.click(firstAction);
   await page.waitForSelector('#chainList [data-state="Tamamlandı"][aria-current]');
   assert.equal(await page.evaluate(()=>DataStore.getAllItems().filter(i=>i.title==="Kitap oku").length),1);

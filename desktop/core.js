@@ -141,10 +141,12 @@
 
   /* Sleep & Visual Performance Management */
   function setSleepState(sleeping) {
-    const next = Boolean(sleeping);
+    // Losing keyboard focus is not the same as being invisible. Keep the
+    // compositor tree stable when another window only covers part of Aurora.
+    document.documentElement.classList.toggle("desktop-sleeping", document.hidden);
+    const next = document.hidden || Boolean(sleeping);
     if (next === _isSleeping) return;
     _isSleeping = next;
-    document.documentElement.classList.toggle("desktop-sleeping", next);
     if (!next) {
       window.dispatchEvent(new CustomEvent("aurora:wake"));
       ctx.updateStatusBar();

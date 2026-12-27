@@ -52,7 +52,7 @@ const HabitChains = (() => {
           <input maxlength="70" placeholder="Örneğin kitap oku" autocomplete="off">
         </label>
         <fieldset><legend>Hangi günler?</legend>
-          <div class="chain-week">${labels.map((l,i)=>'<label><input type="checkbox" checked value="'+i+'">'+l+'</label>').join("")}</div>
+          <div class="chain-week">${labels.map((l,i)=>'<label><input type="checkbox" checked value="'+i+'"><span>'+l+'</span></label>').join("")}</div>
         </fieldset>
         <p>Seçmediğin günler seriyi bozmaz. Aynı adlı tamamlanmış etkinlikler geçmişe dönük sayılır. Bugünü tamamladığında eşleşen etkinlik yoksa takvime bir kayıt eklenir. Zincir ayarları bu cihazda saklanır.</p>
         <button class="btn btn-primary">Takibe başla</button>
@@ -63,10 +63,13 @@ const HabitChains = (() => {
     const toggle = card.querySelector("button");
     const input = form.querySelector("input");
     toggle.onclick = () => {
-      form.hidden = !form.hidden;
-      toggle.setAttribute("aria-expanded",String(!form.hidden));
-      toggle.textContent = form.hidden ? "Zincir ekle" : "Kapat";
-      if (!form.hidden) input.focus();
+      const open = toggle.getAttribute("aria-expanded") !== "true";
+      toggle.setAttribute("aria-expanded",String(open));
+      toggle.textContent = open ? "Kapat" : "Zincir ekle";
+      form.hidden = false;
+      form.inert = !open;
+      AuroraMotion.play(form,[form],open,()=>{ form.hidden = !open; });
+      if (open) input.focus({preventScroll:true});
     };
     form.onsubmit = e => {
       e.preventDefault();
@@ -184,7 +187,26 @@ const HabitChains = (() => {
     host.replaceChildren(fragment);
     previousView = {source,date,revision,definitions};
   }
-  return {render,score};
+  // Share counts only with the local guide. Use the same calendar semantics as
+  // the card, without rendering a hidden view or exposing titles in chat.
+  function summary() {
+    let list;
+    try { list = read(); } catch { return null; }
+    if (!list.length) return null;
+    const date = DateUtils.toLocalDateStr();
+    const today = day(date);
+    const due = new Set(list.filter(h=>scheduled(h.mask,today)).map(h=>nameKey(h.title)));
+    const count = due.size;
+    if (count) {
+      for (const item of DataStore.state.items) {
+        if (item.date===date && item.type==="event" && item.completed) due.delete(nameKey(item.title));
+        if (!due.size) break;
+      }
+    }
+    return {date,due:count,remaining:due.size};
+  }
+
+  return {render,score,summary};
 })();
 
 const HomeView = {

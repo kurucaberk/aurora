@@ -42,6 +42,15 @@
     const ctx = window.__AURORA_DESKTOP_CTX__;
     const focus = ctx?.FocusStudio;
     const sound = ctx?.AmbientAudio;
+    if (id === "chains") {
+      Router.navigate("home");
+      HabitChains.render();
+      const card = element("habitChains");
+      if (!card || Router.currentView !== "home") return false;
+      card.scrollIntoView({block:"center", behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
+      card.querySelector("[aria-controls=chainForm]")?.focus({preventScroll:true});
+      return true;
+    }
     if (pages.has(id)) {
       Router.navigate(id);
       return Router.currentView === id;

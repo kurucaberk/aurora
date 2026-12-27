@@ -100,9 +100,10 @@ html.desktop-app .toast {
 .tb-logo {
   width: 20px;
   height: 20px;
-  border-radius: 6px;
-  object-fit: cover;
-  box-shadow: 0 2px 6px rgba(108, 92, 231, 0.28);
+  object-fit: contain;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
 }
 
 .tb-app-name {

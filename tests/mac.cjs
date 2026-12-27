@@ -193,7 +193,16 @@ async function checkTurkishPlans(page) {
   assert.equal(await page.textContent("#toast"),"Lütfen bir başlık girin.");
   assert.deepEqual(await saved(),expected);
   await page.fill("#calItemTitle","Manuel seçim");
+  await page.click("#calItemType");
+  await page.waitForSelector("#auroraPicker[role=listbox]");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.inputValue("#calItemType"), "event");
   await page.click("#calItemTime");
+  assert(await page.locator(".pastel-picker-time").evaluate(el=>{
+    const rect=el.getBoundingClientRect();
+    return rect.top>=document.querySelector("#auroraTitlebar").getBoundingClientRect().bottom &&
+      rect.bottom<=innerHeight && rect.right<=innerWidth;
+  }));
   await page.locator(".pp-time-col").first().getByText("14",{exact:true}).click();
   await page.locator(".pp-time-col").last().getByText("30",{exact:true}).click();
   await page.click("#calFormSubmitBtn");

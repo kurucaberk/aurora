@@ -80,7 +80,7 @@ html.palette-swap body *::before,html.palette-swap body *::after{
 /* One refractive surface per panel. Inner controls use a tint, never a second blur. */
 :root {
   --panel-tint: rgba(var(--glass-base), .42);
-  --panel-dense: rgba(var(--glass-base), .60);
+  --panel-dense: rgba(var(--glass-base), .68);
   --panel-sheen: var(--glass-sheen);
   --panel-filter: var(--glass-blur);
   --panel-offset: 36px;
@@ -1230,11 +1230,23 @@ html body .note-card.is-expanded .note-card-content {
   overflow: visible;
 }
 html body .holiday-card {
-  height: 232px;
+  min-height: 232px;
+  height: auto;
   display: flex;
   flex-direction: column;
   cursor: pointer;
 }
+html body .holiday-toggle {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  color:inherit; font:inherit; width:100%; min-height:32px; text-align:left;
+  background:none; border:0; padding:0; cursor:pointer; border-radius:var(--radius-sm);
+}
+.holiday-toggle::after {
+  content:""; flex:none; width:7px; height:7px; margin-inline:6px;
+  border:solid currentColor; border-width:0 1.5px 1.5px 0;
+  transform:rotate(45deg); transition:transform var(--motion);
+}
+.holiday-toggle[aria-expanded=true]::after { transform:rotate(225deg) }
 html body .holiday-card .holiday-leave-info {
   display: -webkit-box;
   -webkit-line-clamp: 2;

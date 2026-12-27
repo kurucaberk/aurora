@@ -229,10 +229,10 @@ select.field-input {
 .brand-logo-img {
   width: 40px;
   height: 40px;
-  border-radius: 11px;
-  object-fit: cover;
-  box-shadow: 0 4px 14px rgba(108, 92, 231, 0.32);
-  border: 1px solid rgba(179, 170, 238, 0.28);
+  object-fit: contain;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
 }
 
 .brand-name {

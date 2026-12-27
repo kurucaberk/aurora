@@ -253,14 +253,25 @@
       PluginManager.closeAll("pomodoro");
       this.isOpen = true;
       this.refreshTaskOptions();
+      pop.inert = false;
       pop.classList.remove("is-hidden");
-      document.getElementById("tbPomoBtn")?.classList.add("is-active");
+      const button = document.getElementById("tbPomoBtn");
+      button?.classList.add("is-active");
+      button?.setAttribute("aria-expanded","true");
+      AuroraMotion.play(pop, [pop], true);
     },
 
     closePopover() {
+      if (!this.isOpen) return;
       this.isOpen = false;
-      document.getElementById("tbPomoPopover")?.classList.add("is-hidden");
-      document.getElementById("tbPomoBtn")?.classList.remove("is-active");
+      const pop = document.getElementById("tbPomoPopover");
+      const button = document.getElementById("tbPomoBtn");
+      button?.classList.remove("is-active");
+      button?.setAttribute("aria-expanded","false");
+      if (!pop) return;
+      if (pop.contains(document.activeElement)) button?.focus({preventScroll:true});
+      pop.inert = true;
+      AuroraMotion.play(pop, [pop], false, () => pop.classList.add("is-hidden"));
     },
 
     openZen() {

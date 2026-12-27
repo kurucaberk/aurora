@@ -18,7 +18,7 @@ html.desktop-app.platform-macos body #auroraTitlebar {
 html.desktop-app.mac-rail #winterPendants {left:87px; top:9px; width:28px; z-index:602}
 html.mac-rail #auroraTitlebar .tb-brand {padding-left:24px; gap:9px}
 html.mac-rail #auroraTitlebar .tb-brand :is(.tb-logo,.tb-app-name) {display:block !important}
-html.mac-rail #auroraTitlebar .tb-logo {width:32px; height:32px; border-radius:9px}
+html.mac-rail #auroraTitlebar .tb-logo {width:32px; height:32px; border-radius:0}
 html.mac-rail #auroraTitlebar .tb-app-name {font-size:20px; letter-spacing:-.045em; line-height:1.12}
 html.mac-rail #auroraTitlebar .tb-app-ver {font-size:11px}
 html.platform-macos #auroraTitlebar :is(.tb-next-event,.tb-tool-label) {display:none !important}

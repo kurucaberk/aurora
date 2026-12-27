@@ -741,6 +741,7 @@ const WeekPlan = {
     const d = DateTimeParser.extract(body);
     if (follow && (!d.date || (!command && !/^\d{1,2}(?:[./]|\s)/.test(body)))) return null;
     const title = d.cleanText.replace(/(?:^|\s)(?:her y[ıi]l|her sene|takvime|takvimime|y[ıi]ll[ıi]k hat[ıi]rlat[ıi]c[ıi])(?=\s|$)/giu," ")
+      .replace(/y[ıi]l\s*d[öo]n[üu]m[üu]m[üu]z[üu]$/iu,"yıl dönümümüz")
       .replace(/do[ğg]um g[üu]n[üu]n[üu]$/iu,"doğum günü")
       .replace(/y[ıi]l\s*d[öo]n[üu]m[üu]n[üu]$/iu,"yıl dönümü")
       .replace(/\s+/g," ").trim();
@@ -1449,7 +1450,7 @@ const AuroraAiHub = {
             button.className = "ai-hub-act-btn";
             button.textContent = "Takvimde doldur";
             button.onclick = () => {
-              CalendarView.viewMode = "month";
+              document.querySelector('#calModeSwitcher [data-cal-mode="month"]')?.click();
               CalendarView.focusDate(DateUtils.toLocalDateStr());
               Router.navigate("calendar");
               CalendarView.resetForm();

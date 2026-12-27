@@ -255,7 +255,7 @@ body .ai-hub-msg,body .summary-card {height:auto}
 .chain-week { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; }
 .chain-week > * { display:grid; justify-items:center; align-content:center; gap:5px; border-radius:10px; min-height:36px; font-size:.74rem; font-weight:600; background:rgba(130,165,182,.15); }
 #habitChains .chain-week label {
-  position:relative; cursor:pointer; display:grid; place-items:stretch;
+  position:relative; cursor:pointer; display:grid; place-items:stretch; align-content:stretch;
   justify-self:stretch; width:100%; min-width:0; min-height:44px;
   padding:0; margin:0; background:transparent; box-sizing:border-box;
 }

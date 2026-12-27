@@ -25,6 +25,34 @@ fn last_february(year: i32) -> NaiveDate {
     NaiveDate::from_ymd_opt(year, 3, 1).unwrap().pred_opt().unwrap()
 }
 
+fn occurrence(date: NaiveDate, source: &str, year: i32) -> Option<NaiveDate> {
+    if source.ends_with(":leap") { Some(last_february(year)) } else { date.with_year(year) }
+}
+
+// The native scheduler replaces the local day preview. Project into its
+// requested window too, without creating extra persistent events.
+pub(super) fn project(item: &Item, start: &str, end: &str, extra: Option<&str>, out: &mut Vec<Item>) {
+    if !is_annual(&item.source) { return; }
+    let Ok(date) = NaiveDate::parse_from_str(&item.date, "%Y-%m-%d") else { return };
+    let parse = |s: &str| NaiveDate::parse_from_str(s,"%Y-%m-%d").ok();
+    let (Some(first),Some(last)) = (parse(start),parse(end)) else { return };
+    let single = extra.and_then(parse).filter(|d| *d < first || *d > last);
+    let mut push = |day: NaiveDate| {
+        let mut copy = item.clone();
+        copy.date = day.to_string();
+        copy.completed = false;
+        out.push(copy);
+    };
+    for year in (date.year()+1).max(first.year())..=last.year() {
+        if let Some(day) = occurrence(date,&item.source,year).filter(|d| *d >= first && *d <= last) {
+            push(day);
+        }
+    }
+    if let Some(day) = single.filter(|d| d.year()>date.year() && occurrence(date,&item.source,d.year()) == Some(*d)) {
+        push(day);
+    }
+}
+
 // Move the same ID to its next local calendar date, even after multiple
 // offline years. Never infer a leap-day series from an ordinary February 28.
 pub(super) fn advance(tx: &Connection, today: NaiveDate, changed: &mut Vec<Item>) -> Result<(),String> {
@@ -37,10 +65,8 @@ pub(super) fn advance(tx: &Connection, today: NaiveDate, changed: &mut Vec<Item>
     for mut item in past {
         if !is_annual(&item.source) { continue; }
         let Ok(date) = NaiveDate::parse_from_str(&item.date, "%Y-%m-%d") else { continue };
-        let leap = item.source.ends_with(":leap");
-        let occurrence = |y| if leap { Some(last_february(y)) } else { date.with_year(y) };
-        let Some(next) = occurrence(today.year()).filter(|d| *d >= today)
-            .or_else(|| occurrence(today.year()+1)) else { continue };
+        let Some(next) = occurrence(date,&item.source,today.year()).filter(|d| *d >= today)
+            .or_else(|| occurrence(date,&item.source,today.year()+1)) else { continue };
         item.date = next.to_string();
         item.completed = false;
         item.updated_at = utc_now_iso();

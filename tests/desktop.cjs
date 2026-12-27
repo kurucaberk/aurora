@@ -447,6 +447,14 @@ async function run(browser) {
     }
     await Promise.all(pop.getAnimations().map(a=>a.finished));
     if (!pop.classList.contains("is-hidden")) throw Error("Focus did not close");
+    const kind=document.querySelector("#calItemType");
+    for (const type of ["birthday","anniversary","reminder","event"]) {
+      kind.value=type;
+      kind.dispatchEvent(new Event("change",{bubbles:true}));
+      const annual=type!=="event";
+      if (kind.value!==type || document.querySelector("#calAnnualHint").hidden===annual ||
+          Boolean(document.querySelector("#calItemDate").min)===annual) throw Error("Annual form "+type);
+    }
     const logo=getComputedStyle(document.querySelector(".tb-logo"));
     if (logo.boxShadow!=="none" || logo.borderTopWidth!=="0px") throw Error("Framed logo");
   });

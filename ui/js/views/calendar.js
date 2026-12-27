@@ -142,7 +142,7 @@ const CalendarView = {
   },
 
   enforceValidDateTime({ notify = true } = {}) {
-    if (this._validatingDt) return true;
+    if (this._validatingDt || Annual.labels[$("calItemType")?.value]) return true; // Annual.next resolves past dates when saving.
     this._validatingDt = true;
     try {
       const dateEl = $("calItemDate");
@@ -249,7 +249,10 @@ const CalendarView = {
   },
 
   syncAnnualHint() {
-    if ($("calAnnualHint")) $("calAnnualHint").hidden = !Annual.labels[$("calItemType")?.value];
+    const annual = Boolean(Annual.labels[$("calItemType")?.value]);
+    if ($("calAnnualHint")) $("calAnnualHint").hidden = !annual;
+    if ($("calItemDate")) $("calItemDate").min = annual ? "" : DateUtils.toLocalDateStr();
+    if ($("calItemTime")) $("calItemTime").placeholder = annual ? "09:00" : "Tüm Gün";
   },
 
   bindForm() {

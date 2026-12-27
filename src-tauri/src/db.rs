@@ -96,6 +96,7 @@ impl Database {
             );
 
             CREATE INDEX IF NOT EXISTS idx_items_date ON items(date);
+            CREATE INDEX IF NOT EXISTS idx_items_annual ON items(date) WHERE source GLOB 'annual:*';
             CREATE INDEX IF NOT EXISTS idx_items_updated ON items(updated_at DESC);
             "#,
         )
@@ -313,10 +314,20 @@ impl Database {
     // Keep the same order as list_items, including ties. Conflict resolution can
     // require a past day plus four upcoming days without loading the gap.
     pub fn calendar_items(&self, start: &str, end: &str, extra: Option<&str>) -> Vec<Item> {
-        self.query_items(
-            "WHERE date BETWEEN ?1 AND ?2 OR date = ?3 ORDER BY updated_at DESC, rowid ASC",
+        let items = self.query_items(
+            "WHERE date BETWEEN ?1 AND ?2 OR date = ?3 OR (source GLOB 'annual:*' AND date < MAX(?2,COALESCE(?3,?2)))
+             ORDER BY updated_at DESC, rowid ASC",
             params![start, end, extra],
-        )
+        );
+        let mut visible = Vec::with_capacity(items.len());
+        for item in items {
+            if item.source.starts_with("annual:") {
+                annual::project(&item,start,end,extra,&mut visible);
+            }
+            let date = item.date.as_str();
+            if (date >= start && date <= end) || Some(date) == extra { visible.push(item); }
+        }
+        visible
     }
 
     pub fn active_context(&self) -> Vec<Item> {
@@ -1603,6 +1614,11 @@ mod tests {
         assert!(db.calendar_turn("s","ekle",Some(&plan)).unwrap().1.is_empty());
         db.update_item(&items[0].id, &json!({"completed":true})).unwrap();
         let at = |year| NaiveDate::from_ymd_opt(year,1,1).unwrap().and_hms_opt(0,0,0).unwrap();
+        let future = db.calendar_items("2100-02-27","2100-03-01",None);
+        assert_eq!(future.len(),1);
+        assert_eq!(future[0].date,"2100-02-28");
+        assert!(!future[0].completed);
+        assert_eq!(db.get_item(&items[0].id).unwrap().date,"2096-02-29");
         let next = db.run_automations(at(2100)).unwrap();
         assert_eq!(next[0].id,items[0].id);
         assert_eq!(next[0].date,"2100-02-28");

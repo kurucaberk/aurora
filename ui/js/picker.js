@@ -161,7 +161,8 @@ const PastelPicker = (() => {
     const start = new Date(viewYear, viewMonth, 1 - offset);
     const disallowPast =
       (activeInput?.id === "noteDateInput" && !document.getElementById("noteEditId")?.value) ||
-      (activeInput?.id === "calItemDate" && !document.getElementById("calEditId")?.value);
+      (activeInput?.id === "calItemDate" && !document.getElementById("calEditId")?.value &&
+       !Annual.labels[document.getElementById("calItemType")?.value]);
 
     for (let i = 0; i < total; i++) {
       const dt = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
@@ -228,14 +229,16 @@ const PastelPicker = (() => {
     header.className = "pp-header";
     const title = document.createElement("span");
     title.className = "pp-title";
-    const displayTime = selHour && selMinute ? `${selHour}:${selMinute}` : "Tüm Gün";
+    const emptyLabel = activeInput?.id === "calItemTime" && Annual.labels[document.getElementById("calItemType")?.value]
+      ? "09:00" : "Tüm Gün";
+    const displayTime = selHour && selMinute ? `${selHour}:${selMinute}` : emptyLabel;
     title.textContent = `Saat Seç (${displayTime})`;
     header.appendChild(title);
 
     const allDayBtn = document.createElement("button");
     allDayBtn.type = "button";
     allDayBtn.className = `pp-preset-chip pp-all-day-btn${!selHour && !selMinute ? " is-selected" : ""}`;
-    allDayBtn.textContent = "Tüm Gün";
+    allDayBtn.textContent = emptyLabel;
     allDayBtn.addEventListener("click", () => {
       selHour = "";
       selMinute = "";

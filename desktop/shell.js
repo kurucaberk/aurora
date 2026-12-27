@@ -1238,7 +1238,6 @@
           <li>Listeden <strong>Aurora</strong> uygulamasını etkinleştir.</li>
           <li>Değişikliğin geçerli olması için Aurora'yı kapatıp yeniden aç.</li>
         </ol>
-        <p class="upd-modal-desc">Bu sürümde yayıncı imzası yok. Aurora’yı kapat. ${isMac ? "Uygulamalar klasöründeki Aurora’yı yeni kopyayla değiştir." : "Kurulum sırasında mevcut AuroraKasa klasörünü seç."}</p>
         <div class="upd-modal-actions">
           <button type="button" class="btn-soft" id="permModalLaterBtn">Kapat</button>
           <button type="button" class="btn-primary" id="permModalOpenBtn">Sistem Ayarlarını Aç</button>

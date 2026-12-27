@@ -164,6 +164,8 @@ pub(crate) fn remove_running_fixture() {
     fs::write(plist, valid).unwrap();
     assert!(crate::platform::set_autostart_enabled(true));
     assert!(crate::platform::get_autostart_enabled());
+    crate::platform::clear_own_login_item(&root.join("image/Aurora.app/Contents/MacOS/Aurora"));
+    assert!(crate::platform::get_autostart_enabled(), "another copy cleared our login item");
     remove_bundle(&bundle,&exe).unwrap();
     assert!(!bundle.exists());
     assert!(!crate::platform::get_autostart_enabled());

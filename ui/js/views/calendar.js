@@ -142,7 +142,7 @@ const CalendarView = {
   },
 
   enforceValidDateTime({ notify = true } = {}) {
-    if (this._validatingDt) return true;
+    if (this._validatingDt || Annual.labels[$("calItemType")?.value]) return true; // Annual.next resolves past dates when saving.
     this._validatingDt = true;
     try {
       const dateEl = $("calItemDate");
@@ -193,6 +193,7 @@ const CalendarView = {
     const today = DateUtils.toLocalDateStr();
     if ($("calEditId")) $("calEditId").value = "";
     if ($("calItemType")) $("calItemType").value = "event";
+    this.syncAnnualHint();
     if ($("calItemTime")) {
       $("calItemTime").value = "";
       this.syncPickerDisplay($("calItemTime"));
@@ -223,7 +224,8 @@ const CalendarView = {
     this._editingOriginalDate = item.date || this.selectedDate;
     this._editingOriginalTime = item.time || "";
     if ($("calEditId")) $("calEditId").value = item.id;
-    if ($("calItemType")) $("calItemType").value = item.type;
+    if ($("calItemType")) $("calItemType").value = Annual.kind(item) || item.type;
+    this.syncAnnualHint();
     if ($("calItemTime")) {
       $("calItemTime").value = item.time;
       this.syncPickerDisplay($("calItemTime"));
@@ -246,7 +248,15 @@ const CalendarView = {
     $("calItemTitle")?.focus();
   },
 
+  syncAnnualHint() {
+    const annual = Boolean(Annual.labels[$("calItemType")?.value]);
+    if ($("calAnnualHint")) $("calAnnualHint").hidden = !annual;
+    if ($("calItemDate")) $("calItemDate").min = annual ? "" : DateUtils.toLocalDateStr();
+    if ($("calItemTime")) $("calItemTime").placeholder = annual ? "09:00" : "Tüm Gün";
+  },
+
   bindForm() {
+    $("calItemType")?.addEventListener("change", () => this.syncAnnualHint());
     const onDateOrTimePick = () => this.enforceValidDateTime({ notify: true });
     ["calItemDate", "calItemTime"].forEach((id) => {
       const el = $(id);
@@ -279,8 +289,13 @@ const CalendarView = {
       const dtTitle = DateTimeParser.extract(title);
       const dtContent = DateTimeParser.extract(content);
 
-      const date = $("calItemDate")?.value || dtTitle.date || dtContent.date || this.selectedDate;
-      const time = $("calItemTime")?.value || dtTitle.time || dtContent.time || "";
+      const kind = $("calItemType")?.value || "event";
+      const annual = Boolean(Annual.labels[kind]);
+      let date = $("calItemDate")?.value || dtTitle.date || dtContent.date || this.selectedDate;
+      const time = $("calItemTime")?.value || dtTitle.time || dtContent.time || (annual ? "09:00" : "");
+      const previous = this.editingId && DataStore.getItemById(this.editingId);
+      const source = annual ? Annual.source(kind, date, previous) :
+        (Annual.kind(previous) ? "manual" : previous?.source || "manual");
 
       if (dtTitle.date || dtTitle.time) title = dtTitle.cleanText;
       if (dtContent.date || dtContent.time) content = dtContent.cleanText;
@@ -288,6 +303,9 @@ const CalendarView = {
       const nowCheck = new Date();
       const todayCheck = DateUtils.toLocalDateStr(nowCheck);
       const nowTimeCheck = `${DateUtils.pad(nowCheck.getHours())}:${DateUtils.pad(nowCheck.getMinutes())}`;
+      if (annual && date && !(previous && date === previous.date && time === previous.time)) {
+        date = Annual.next({date,source,time},todayCheck,nowTimeCheck);
+      }
       if (date && date < todayCheck) {
         Toast.show("Geçmiş tarihe kayıt eklenemez");
         return;
@@ -307,7 +325,8 @@ const CalendarView = {
       const priority = parseInt($("calItemPriority")?.value || "0", 10) || 0;
       const durationMin = this.getSelectedDurationMin();
       const payload = {
-        type: $("calItemType")?.value || "event",
+        type: annual ? "event" : kind,
+        source,
         title,
         content,
         date,
@@ -322,7 +341,7 @@ const CalendarView = {
         Toast.show("Takvim kaydı güncellendi");
       } else {
         DataStore.createItem(payload);
-        Toast.show("Takvime eklendi");
+        Toast.show(annual ? "Her yıl hatırlatılacak · " + date.split("-").reverse().join(".") + " " + time : "Takvime eklendi");
       }
 
       const dt = DateUtils.parseLocalDate(date);
@@ -352,7 +371,9 @@ const CalendarView = {
     this.updateHeaderLabel();
 
     const map = new Map();
-    DataStore.getAllItems().forEach((item) => {
+    const from = new Date(this.year,this.month,1);
+    from.setDate(1 - (from.getDay()+6)%7);
+    DataStore.calendarRange(DateUtils.toLocalDateStr(from), DateUtils.toLocalDateStr(DateUtils.addDays(from,41))).forEach((item) => {
       if (!item.date) return;
       if (!map.has(item.date)) map.set(item.date, []);
       map.get(item.date).push(item);
@@ -766,11 +787,11 @@ const CalendarView = {
       const meta = document.createElement("div");
       meta.className = "day-item-meta";
 
-      meta.appendChild(createCompleteButton(item));
+      if (!item.projection) meta.appendChild(createCompleteButton(item));
 
       const typePill = document.createElement("span");
       typePill.className = `type-pill ${item.type === "event" ? "type-pill-event" : "type-pill-note"}`;
-      typePill.textContent = item.type === "event" ? "Etkinlik" : "Not";
+      typePill.textContent = Annual.labels[Annual.kind(item)] || (item.type === "event" ? "Etkinlik" : "Not");
       const timeInfoDetail = DateUtils.getTimeState(item, nowDetail);
       const timePill = document.createElement("span");
       timePill.className = `time-pill${item.time ? "" : " is-allday"}${timeStateClass ? ` ${timeStateClass}` : ""}`;
@@ -805,6 +826,7 @@ const CalendarView = {
       const actions = createActionButtons(
         !isPastDay ? () => this.loadForEdit(item.id) : null,
         () => {
+          if (Annual.kind(item) && !window.confirm("Bu hatırlatıcı tüm yıllardan silinsin mi?")) return;
           if (this.editingId === item.id) this.resetForm();
           DataStore.deleteItem(item.id);
           Toast.show("Kayıt silindi");
@@ -979,7 +1001,7 @@ const CalendarView = {
   renderWeek() {
     const start = this.weekStart();
     const items = new Map();
-    for (const item of DataStore.getAllItems()) {
+    for (const item of DataStore.calendarRange(DateUtils.toLocalDateStr(start), DateUtils.toLocalDateStr(DateUtils.addDays(start,6)))) {
       if (!item.date) continue;
       if (!items.has(item.date)) items.set(item.date, []);
       items.get(item.date).push(item);

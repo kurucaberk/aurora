@@ -26,6 +26,17 @@ async function checkWeekInChat(page) {
     for (const text of ["Otomasyon nasıl kurulur?", "Zinciri kırma nedir?", "koşuyu yarına at", "Yarınki rutinlerim neler?", "Yarın koşu rutinimi ekleme", "Yarın koşu rutinimi ekle?"]) {
       if (WeekPlan.command(text).calendarPlan) throw Error("Unwanted calendar write: "+text);
     }
+    const prompt = WeekPlan.command("yıl dönümü eklemek istiyorum").calendarPlan;
+    if (prompt?.op !== "annualPrompt" || prompt.kind !== "anniversary") throw Error("Missing anniversary prompt");
+    const answer = WeekPlan.command("12 Haziran 11:15 Evlilik",prompt).calendarPlan;
+    if (answer?.op!=="annual" || answer.time!=="11:15" || answer.title!=="Evlilik" || !answer.date.endsWith("-06-12")) throw Error("Annual reply");
+    const birth=WeekPlan.command("15 Mayıs 10:30 Annemin doğum gününü ekle").calendarPlan;
+    if (birth?.kind!=="birthday" || birth.time!=="10:30" || birth.title!=="Annemin doğum günü") throw Error("Birthday");
+    if (WeekPlan.command("Her yıl 3 Mart sigorta yenileme ekle").calendarPlan?.time!=="09:00" ||
+        WeekPlan.command("Yıl dönümü ekleme").calendarPlan || WeekPlan.command("Doğum günü nasıl eklenir?").calendarPlan) throw Error("Annual guard");
+    const leap = {id:"b",source:"annual:birthday:leap",date:"2028-02-29",completed:true};
+    const visible = Annual.range([leap],"2031-01-01","2032-12-31");
+    if (visible.length!==2 || visible[0].date!=="2031-02-28" || visible[1].date!=="2032-02-29" || visible[0].completed || !leap.completed) throw Error("Year projection");
     const controls = window.AuroraControls;
     const dialog = {op:"appControl",id:"drawer",label:"Çekmeceyi aç",confirm:true};
     if ((await controls.runDirect([dialog])).length !== 0) throw Error("Confirmation bypass");
@@ -160,6 +171,11 @@ async function checkChainLayout(browser) {
           if (el.scrollWidth>el.clientWidth+2) issues.push([el.tagName,el.className,el.scrollWidth,el.clientWidth]);
         }
         for (const week of card.querySelectorAll(".chain-week")) {
+          for (const face of week.querySelectorAll("label span")) {
+            const rect=face.getBoundingClientRect();
+            if (rect.width < week.clientWidth/7-6 || rect.height < 39 || face.scrollWidth>face.clientWidth+1)
+              issues.push(["collapsed day",face.textContent,rect.width,rect.height]);
+          }
           const cells=[...week.children].map(el=>el.getBoundingClientRect());
           if (cells.length!==7 || cells.some((b,i)=>i && b.left<cells[i-1].right-1)) issues.push(["week"]);
         }
@@ -421,6 +437,27 @@ async function run(browser) {
   await media.send("Emulation.setEmulatedMedia", {features: []});
   await page.waitForFunction(() => getComputedStyle(document.querySelector(".cal-today-ring")).animationName === "auroraToday");
   await checkSnow(page,false);
+  await page.evaluate(async()=>{
+    const button=document.querySelector("#tbPomoBtn");
+    const pop=document.querySelector("#tbPomoPopover");
+    for (const open of [true,false,true,false]) {
+      button.click();
+      if (!pop.getAnimations().length || pop.classList.contains("is-hidden") ||
+          button.getAttribute("aria-expanded")!==String(open)) throw Error("Focus motion "+open);
+    }
+    await Promise.all(pop.getAnimations().map(a=>a.finished));
+    if (!pop.classList.contains("is-hidden")) throw Error("Focus did not close");
+    const kind=document.querySelector("#calItemType");
+    for (const type of ["birthday","anniversary","reminder","event"]) {
+      kind.value=type;
+      kind.dispatchEvent(new Event("change",{bubbles:true}));
+      const annual=type!=="event";
+      if (kind.value!==type || document.querySelector("#calAnnualHint").hidden===annual ||
+          Boolean(document.querySelector("#calItemDate").min)===annual) throw Error("Annual form "+type);
+    }
+    const logo=getComputedStyle(document.querySelector(".tb-logo"));
+    if (logo.boxShadow!=="none" || logo.borderTopWidth!=="0px") throw Error("Framed logo");
+  });
   // Exercise the packaged search UI with motion enabled, including the first frame.
   await page.locator("#cmdPaletteBtn").click({trial:true});
   await page.evaluate(()=>{

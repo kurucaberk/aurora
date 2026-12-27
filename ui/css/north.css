@@ -249,7 +249,7 @@ html:root:root body #seasonalAuroraTopGlow {
  }
  html:root body .sidebar #sidebarBrandBtn {gap:12px;flex-shrink:0;width:auto}
  html body .sidebar .brand-name{font-size:24px;letter-spacing:-.06em;font-weight:800;line-height:1.2}
- html body .sidebar .brand-logo-img{width:33px;height:33px;object-fit:contain;border-radius:9px}
+ html body .sidebar .brand-logo-img{width:33px;height:33px;object-fit:contain;border-radius:0}
  html:root body .sidebar .nav-list {justify-content:center;align-items:center;gap:6px;margin:0;padding:0;overflow:visible}
  html:root body .sidebar .nav-list .nav-item {padding:11px 16px;gap:9px;min-height:40px;height:auto;color:#b2c5d5}
  html:root body .sidebar .nav-list .nav-label {font-size:14px;font-weight:650;letter-spacing:0;line-height:18px}
@@ -633,7 +633,7 @@ html.desktop-app #tbUpdate span {white-space:nowrap}
 
 @media(min-width:1310px){
  html.desktop-app #auroraTitlebar .tb-brand :is(.tb-logo,.tb-app-name){display:block}
- html.desktop-app #auroraTitlebar .tb-logo{width:32px;height:32px;border-radius:9px}
+ html.desktop-app #auroraTitlebar .tb-logo{width:32px;height:32px;border-radius:0}
  html.desktop-app #auroraTitlebar .tb-app-name{font-size:21px;letter-spacing:-.045em;line-height:1.12}
  html.desktop-app #auroraTitlebar .tb-brand{padding-inline-start:20px;gap:10px}
  html.desktop-app #auroraTitlebar .tb-app-ver{font-weight:500;opacity:.82}

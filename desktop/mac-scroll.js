@@ -28,11 +28,24 @@
         event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
         !event.deltaY || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
     const target = event.target;
-    if (!(target instanceof Element) || target.closest("select,textarea,input[type=range],input[type=number],[contenteditable=true],[role=listbox]")) return;
+    if (!(target instanceof Element)) return;
     if (owner && (!owner.contains(target) || !owner.isConnected || !owner.clientHeight)) release();
-    if (!owner) {
-      owner = scrollPanel(target);
-      if (!owner) return;
+    if (!owner && target.closest("select,textarea,input[type=range],input[type=number],[contenteditable=true],[role=listbox]")) return;
+    let panel = owner || scrollPanel(target);
+    // Allow a nested list at its limit to scroll its parent, except when
+    // the list explicitly contains overscroll (e.g. the chat transcript).
+    while (panel && panel !== main) {
+      const edge = event.deltaY < 0 ? panel.scrollTop <= 0
+        : panel.scrollTop + panel.clientHeight >= panel.scrollHeight;
+      if (!edge || /^(contain|none)$/.test(getComputedStyle(panel).overscrollBehaviorY)) break;
+      const parent = scrollPanel(panel.parentElement);
+      if (!parent) break;
+      panel = parent;
+    }
+    if (!panel) return;
+    if (owner !== panel) {
+      release();
+      owner = panel;
       owner.setAttribute("data-mac-scroll-input", "");
     }
     event.preventDefault();

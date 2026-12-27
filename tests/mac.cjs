@@ -113,6 +113,10 @@ async function checkMacWheel(page) {
     if (nested.scrollTop!==3 || main.scrollTop!==0) throw Error("Fractional delta or nested panel lost");
     nested.dispatchEvent(new Event("pointerdown",{bubbles:true}));
     if (nested.hasAttribute("data-mac-scroll-input")) throw Error("Scrollbar gesture did not release");
+    nested.scrollTop=400;
+    if (!dispatch(nested,{deltaY:12}) || main.scrollTop!==12) throw Error("Gesture trapped in nested list");
+    main.scrollTop=0;
+    main.dispatchEvent(new Event("pointerdown",{bubbles:true}));
     nested.remove();
   });
   await page.mouse.move(pos.x,pos.y);

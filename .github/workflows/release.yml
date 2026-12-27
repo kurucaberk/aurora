@@ -20,10 +20,10 @@ on:
         type: boolean
         default: false
       use_intel_runner:
-        description: "macOS ARM kuyruğu doluysa Universal paketi Intel makinede derle"
+        description: "Universal macOS paketini Intel üzerinde derle (kapatırsan Apple Silicon kullanılır)"
         required: false
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -231,7 +231,8 @@ jobs:
   build-macos:
     if: ${{ !inputs.windows_only }}
     needs: prepare
-    runs-on: ${{ inputs.use_intel_runner && 'macos-15-intel' || 'macos-latest' }}
+    # Tag pushes have no workflow_dispatch defaults. Keep Intel enabled for both entry points.
+    runs-on: ${{ (github.event_name == 'push' || inputs.use_intel_runner) && 'macos-15-intel' || 'macos-latest' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6

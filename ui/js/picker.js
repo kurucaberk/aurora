@@ -64,6 +64,10 @@ const PastelPicker = (() => {
   }
 
   function emitChange(input, value) {
+    if (input.id === "calItemTime") {
+      input.dataset.allDay = String(!value);
+      input.placeholder = "Tüm Gün";
+    }
     input.value = value;
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -79,7 +83,7 @@ const PastelPicker = (() => {
     let top = y + gap, bottom = y + height - gap;
     // Desktop title bar, split navigation and mobile footer may all differ
     // in height. Use their actual geometry after zoom or layout changes.
-    for (const bar of document.querySelectorAll("#auroraTitlebar,.sidebar,#seasonalGarland,.demo-bar,#auroraStatusbar")) {
+    for (const bar of document.querySelectorAll("#auroraTitlebar,.sidebar,#seasonalGarland,#auroraDemoBar,.demo-bar,#auroraStatusbar")) {
       const r = bar.getBoundingClientRect();
       if (!r.height || r.width < width * .45 || r.height >= height * .5) continue;
       if (r.bottom <= y + height / 2) top = Math.max(top,r.bottom + gap);
@@ -280,16 +284,15 @@ const PastelPicker = (() => {
     header.className = "pp-header";
     const title = document.createElement("span");
     title.className = "pp-title";
-    const emptyLabel = activeInput?.id === "calItemTime" && Annual.labels[document.getElementById("calItemType")?.value]
-      ? "09:00" : "Tüm Gün";
+    const emptyLabel = activeInput?.placeholder || "Tüm Gün";
     const displayTime = selHour && selMinute ? `${selHour}:${selMinute}` : emptyLabel;
     title.textContent = `Saat Seç (${displayTime})`;
     header.appendChild(title);
 
     const allDayBtn = document.createElement("button");
     allDayBtn.type = "button";
-    allDayBtn.className = `pp-preset-chip pp-all-day-btn${!selHour && !selMinute ? " is-selected" : ""}`;
-    allDayBtn.textContent = emptyLabel;
+    allDayBtn.className = `pp-preset-chip pp-all-day-btn${!selHour && !selMinute && emptyLabel !== "09:00" ? " is-selected" : ""}`;
+    allDayBtn.textContent = "Tüm Gün";
     allDayBtn.addEventListener("click", () => {
       selHour = "";
       selMinute = "";

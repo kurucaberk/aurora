@@ -190,9 +190,10 @@ const CalendarView = {
     this.editingId = null;
     this._editingOriginalDate = "";
     this._editingOriginalTime = "";
-    const today = DateUtils.toLocalDateStr();
+    const past = this.selectedDate < DateUtils.toLocalDateStr();
     if ($("calEditId")) $("calEditId").value = "";
-    if ($("calItemType")) $("calItemType").value = "event";
+    if ($("calItemType")) $("calItemType").value = past ? "anniversary" : "event";
+    if ($("calItemTime")) $("calItemTime").dataset.allDay = "false";
     this.syncAnnualHint();
     if ($("calItemTime")) {
       $("calItemTime").value = "";
@@ -204,14 +205,13 @@ const CalendarView = {
     }
     if ($("calItemContent")) $("calItemContent").value = "";
     if ($("calItemDate")) {
-      $("calItemDate").min = today;
       $("calItemDate").value = this.selectedDate;
       this.syncPickerDisplay($("calItemDate"));
     }
     if ($("calItemTags")) $("calItemTags").value = "";
     if ($("calItemPriority")) $("calItemPriority").value = "0";
     this.setDurationUi(60);
-    if ($("calFormTitle")) $("calFormTitle").textContent = "Bu Güne Kayıt Ekle";
+    if ($("calFormTitle")) $("calFormTitle").textContent = past ? "Yıllık hatırlatıcı ekle" : "Bu Güne Kayıt Ekle";
     if ($("calFormSubmitBtn")) $("calFormSubmitBtn").textContent = "Kaydı Ekle";
     if ($("calFormCancelBtn")) $("calFormCancelBtn").classList.add("is-hidden");
     this.clearTimelineSelection();
@@ -225,6 +225,7 @@ const CalendarView = {
     this._editingOriginalTime = item.time || "";
     if ($("calEditId")) $("calEditId").value = item.id;
     if ($("calItemType")) $("calItemType").value = Annual.kind(item) || item.type;
+    if ($("calItemTime")) $("calItemTime").dataset.allDay = String(Boolean(Annual.kind(item) && !item.time));
     this.syncAnnualHint();
     if ($("calItemTime")) {
       $("calItemTime").value = item.time;
@@ -236,7 +237,7 @@ const CalendarView = {
     }
     if ($("calItemContent")) $("calItemContent").value = item.content;
     if ($("calItemDate")) {
-      $("calItemDate").value = item.date || this.selectedDate;
+      $("calItemDate").value = Annual.startDate(item) || this.selectedDate;
       this.syncPickerDisplay($("calItemDate"));
     }
     if ($("calItemTags")) $("calItemTags").value = item.tags.join(", ");
@@ -249,10 +250,23 @@ const CalendarView = {
   },
 
   syncAnnualHint() {
-    const annual = Boolean(Annual.labels[$("calItemType")?.value]);
+    const type = $("calItemType");
+    const past = this.selectedDate < DateUtils.toLocalDateStr();
+    if (type) {
+      for (const option of type.options) {
+        if (!Annual.labels[option.value]) option.disabled = option.hidden = past;
+      }
+      if (past && !Annual.labels[type.value]) type.value = "anniversary";
+    }
+    const annual = Boolean(Annual.labels[type?.value]);
+    if ($("calAnnualHint")) $("calAnnualHint").textContent = type?.value === "anniversary"
+      ? "Başlangıç tarihini seç. İlk yıl dönümünden itibaren kaç yıl geçtiğini göstereceğim. Saat seçmezsen 09.00’da hatırlatırım. Değişiklikler tüm yıllara uygulanır."
+      : "Her yıl tekrarlanır. Varsayılan saat 09.00. 29 Şubat, artık olmayan yıllarda 28 Şubat’ta hatırlatılır. Değişiklikler tüm yıllara uygulanır.";
+    if ($("calItemDate")) $("calItemDate").setAttribute("aria-label",type?.value==="anniversary" ? "Başlangıç tarihi" : "Tarih");
     if ($("calAnnualHint")) $("calAnnualHint").hidden = !annual;
     if ($("calItemDate")) $("calItemDate").min = annual ? "" : DateUtils.toLocalDateStr();
-    if ($("calItemTime")) $("calItemTime").placeholder = annual ? "09:00" : "Tüm Gün";
+    if ($("calItemTime")) $("calItemTime").placeholder = annual && $("calItemTime").dataset.allDay !== "true" ? "09:00" : "Tüm Gün";
+    if ($("calSmartSlotRow")) $("calSmartSlotRow").classList.toggle("is-hidden",past);
   },
 
   bindForm() {
@@ -292,7 +306,7 @@ const CalendarView = {
       const kind = $("calItemType")?.value || "event";
       const annual = Boolean(Annual.labels[kind]);
       let date = $("calItemDate")?.value || dtTitle.date || dtContent.date || this.selectedDate;
-      const time = $("calItemTime")?.value || dtTitle.time || dtContent.time || (annual ? "09:00" : "");
+      const time = $("calItemTime")?.value || dtTitle.time || dtContent.time || (annual && $("calItemTime")?.dataset.allDay !== "true" ? "09:00" : "");
       const previous = this.editingId && DataStore.getItemById(this.editingId);
       const source = annual ? Annual.source(kind, date, previous) :
         (Annual.kind(previous) ? "manual" : previous?.source || "manual");
@@ -303,8 +317,10 @@ const CalendarView = {
       const nowCheck = new Date();
       const todayCheck = DateUtils.toLocalDateStr(nowCheck);
       const nowTimeCheck = `${DateUtils.pad(nowCheck.getHours())}:${DateUtils.pad(nowCheck.getMinutes())}`;
-      if (annual && date && !(previous && date === previous.date && time === previous.time)) {
+      if (annual && date && !(previous && date === Annual.startDate(previous) && time === previous.time)) {
         date = Annual.next({date,source,time},todayCheck,nowTimeCheck);
+      } else if (annual && previous) {
+        date = previous.date;
       }
       if (date && date < todayCheck) {
         Toast.show("Geçmiş tarihe kayıt eklenemez");
@@ -327,6 +343,7 @@ const CalendarView = {
       const payload = {
         type: annual ? "event" : kind,
         source,
+        ...(previous && previous.title !== title ? {shortLabel:TextUtils.extractShortLabel({title})} : {}),
         title,
         content,
         date,
@@ -341,7 +358,7 @@ const CalendarView = {
         Toast.show("Takvim kaydı güncellendi");
       } else {
         DataStore.createItem(payload);
-        Toast.show(annual ? "Her yıl hatırlatılacak · " + date.split("-").reverse().join(".") + " " + time : "Takvime eklendi");
+        Toast.show(annual ? "Her yıl takviminde · " + date.split("-").reverse().join(".") + " " + (time || "Tüm gün") : "Takvime eklendi");
       }
 
       const dt = DateUtils.parseLocalDate(date);
@@ -439,7 +456,7 @@ const CalendarView = {
 
       cell.setAttribute("aria-pressed",String(str===this.selectedDate));
       cell.setAttribute("aria-label",[DateUtils.formatLongTurkish(str),holiday?.name,
-        ...dayItems.map(item=>[item.time,item.title].filter(Boolean).join(" ")),
+        ...dayItems.map(item=>[item.time,Annual.displayTitle(item)].filter(Boolean).join(" ")),
         ...calExams.map(item=>item.course),calShift?.label].filter(Boolean).join(", "));
 
       const top = document.createElement("div");
@@ -495,8 +512,8 @@ const CalendarView = {
           const isPassedGrid = DateUtils.getTimeState(it, nowForGrid).state === "passed";
           const prioTxt = prio === 3 ? " · Kritik" : prio === 2 ? " · Orta" : prio === 1 ? " · Düşük" : "";
           pill.title = it.time
-            ? `${it.time}${isPassedGrid ? " (Süresi Geçti)" : ""} · ${it.title}${prioTxt}`
-            : `${it.title}${prioTxt}`;
+            ? `${it.time}${isPassedGrid ? " (Süresi Geçti)" : ""} · ${Annual.displayTitle(it)}${prioTxt}`
+            : `${Annual.displayTitle(it)}${prioTxt}`;
           if (!it.completed && prio > 0) {
             const pDot = document.createElement("span");
             pDot.className = `cal-pill-prio-dot prio-${prio}`;
@@ -663,7 +680,6 @@ const CalendarView = {
 
   renderDetail() {
     const listEl = $("calDayItemsList");
-    const formEl = $("calItemForm");
     if (!listEl) return;
     const prevDetailDate = this._lastDetailDate;
     this._lastDetailDate = this.selectedDate;
@@ -692,17 +708,10 @@ const CalendarView = {
     }
     if (!this.editingId && $("calItemDate")) $("calItemDate").value = this.selectedDate;
 
-    let readonlyNote = $("calReadonlyNotice");
-    if (formEl) {
-      formEl.classList.toggle("is-hidden", isPastDay);
-      if (isPastDay && !readonlyNote) {
-        readonlyNote = document.createElement("div");
-        readonlyNote.id = "calReadonlyNotice";
-        readonlyNote.className = "cal-readonly-notice";
-        readonlyNote.textContent = "Geçmiş tarihler salt okunur görüntülenir.";
-        formEl.insertAdjacentElement("afterend", readonlyNote);
-      }
-      if (readonlyNote) readonlyNote.classList.toggle("is-hidden", !isPastDay);
+    // Past dates are valid origins, never retroactive one-off appointments.
+    this.syncAnnualHint();
+    if (!this.editingId && $("calFormTitle")) {
+      $("calFormTitle").textContent = isPastDay ? "Yıllık hatırlatıcı ekle" : "Bu Güne Kayıt Ekle";
     }
 
     const items = DataStore.getItemsByDate(this.selectedDate);
@@ -824,7 +833,7 @@ const CalendarView = {
 
       top.appendChild(meta);
       const actions = createActionButtons(
-        !isPastDay ? () => this.loadForEdit(item.id) : null,
+        !isPastDay || Annual.kind(item) ? () => this.loadForEdit(item.id) : null,
         () => {
           if (Annual.kind(item) && !window.confirm("Bu hatırlatıcı tüm yıllardan silinsin mi?")) return;
           if (this.editingId === item.id) this.resetForm();
@@ -833,12 +842,12 @@ const CalendarView = {
         }
       );
       const editBtn = actions.querySelector(".icon-action-btn:not(.is-danger)");
-      if (editBtn && isPastDay) editBtn.style.display = "none";
+      if (editBtn && isPastDay && !Annual.kind(item)) editBtn.style.display = "none";
       top.appendChild(actions);
 
       const title = document.createElement("h4");
       title.className = "day-item-title";
-      title.textContent = item.title;
+      title.textContent = Annual.displayTitle(item);
 
       if (item.priority === 3) card.classList.add("redline");
 
@@ -895,7 +904,7 @@ const CalendarView = {
       .filter((it) => it.date && !it.completed && !DateUtils.isTimePassed(it, now))
       .map((it) => ({
         kind: it.type === "event" ? "event" : "note",
-        title: it.title,
+        title: Annual.displayTitle(it),
         date: it.date,
         time: it.time || "",
         priority: Number(it.priority) || 0,
@@ -1064,7 +1073,7 @@ const CalendarView = {
       const group = node("span");
       for (const item of list.sort((a,b)=>a.time.localeCompare(b.time))) {
         const entry = node("span");
-        entry.append(node("time",item.time||"Tüm gün"),node(item.completed?"s":"span",item.title));
+        entry.append(node("time",item.time||"Tüm gün"),node(item.completed?"s":"span",Annual.displayTitle(item)));
         group.append(entry);
         count++;
       }

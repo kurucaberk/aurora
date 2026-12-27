@@ -729,31 +729,53 @@ const WeekPlan = {
       /^(?:birthday|anniversary|reminder)$/.test(pending.kind);
     if (!kind && !follow) return null;
     const type = kind || pending.kind;
-    if (/\b(?:sil|kaldir|iptal|vazgec|degistir|goster|degil|yapma|hatirlatma|kaydetme|eklemeyelim|istemem|ve|ya da)\b/.test(text)) return {};
-    const verb = /(?:^|\s)(?:ekle|eklesene|kaydet|olustur|hatirlat|(?:eklemek|kaydetmek|olusturmak) istiyorum)$/;
-    const command = text.match(verb);
-    if (!command && !follow) return kind ? {calendarPlan:{op:"annualPrompt",kind:type}} : null;
+    const draft = follow ? pending : {};
+    const allDay = /\b(?:tum gun(?:de)?|butun gun|saat onemli degil|saatsiz)\b/.test(text);
+    if (/\b(?:sil|kaldir|iptal|vazgec|degistir|goster|yapma|hatirlatma|kaydetme|eklemeyelim|istemem|ve|ya da)\b/.test(text) ||
+        (!allDay && /\bdegil\b/.test(text))) return {};
+    const command = text.match(/(?:^|\s)(?:ekle|eklesene|kaydet|olustur|hatirlat|(?:eklemek|kaydetmek|olusturmak) istiyorum)(?=\s|$)/);
+    if (!command && !follow) return {calendarPlan:{op:"annualPrompt",kind:type}};
+    if (follow && !kind && command) return null;
     const raw = message.trim().replace(/[.!]+$/, "").trim();
-    let body = (command ? raw.slice(0,command.index) : raw).trim();
-    // Resolve a yearless leap day even when this year has no February 29.
+    const tail = command ? raw.slice(command.index + command[0].length).trim() : "";
+    let body = (raw.slice(0,command?.index ?? raw.length)+" "+tail).trim()
+      .replace(/(?:saat [öo]nemli de[ğg]il|(?:t[üu]m|b[üu]t[üu]n) g[üu]n(?:de)?(?: de)?(?: olur)?|saatsiz)/giu," ")
+      .replace(/\s+(?:diye|ad[ıi]yla)$/iu,"").trim();
+    const now = new Date();
+    const today = DateUtils.toLocalDateStr(now);
+    body = body.replace(/^(?:dün|düne|dun|dune)(?:\s+tarihine)?(?=\s|$)/iu,
+      DateUtils.toLocalDateStr(DateUtils.addDays(now,-1)));
     const leap = /\b29 subat\b(?!\s+\d{4})/.test(DateTimeParser.normalize(body));
     if (leap) body = body.replace(/29 [şs]ubat/iu, "29 Şubat 2000");
     const d = DateTimeParser.extract(body);
-    if (follow && (!d.date || (!command && !/^\d{1,2}(?:[./]|\s)/.test(body)))) return null;
-    const title = d.cleanText.replace(/(?:^|\s)(?:her y[ıi]l|her sene|takvime|takvimime|y[ıi]ll[ıi]k hat[ıi]rlat[ıi]c[ıi])(?=\s|$)/giu," ")
+    const startDate = d.date || draft.startDate || "";
+    const time = allDay ? "" : d.time || draft.time || "";
+    const untimed = allDay || (!time && draft.allDay === true);
+    let title = d.cleanText.replace(/(?:^|\s)(?:her y[ıi]l|her sene|takvime|takvimime|y[ıi]ll[ıi]k hat[ıi]rlat[ıi]c[ıi])(?=\s|$)/giu," ")
       .replace(/y[ıi]l\s*d[öo]n[üu]m[üu]m[üu]z[üu]$/iu,"yıl dönümümüz")
       .replace(/do[ğg]um g[üu]n[üu]n[üu]$/iu,"doğum günü")
       .replace(/y[ıi]l\s*d[öo]n[üu]m[üu]n[üu]$/iu,"yıl dönümü")
       .replace(/\s+/g," ").trim();
-    if (!d.date || !title || title.length>160 || /\d{1,2}[:./]\d{1,2}|\bsaat\b/.test(title) ||
+    if ((d.date || d.time) && d.cleanText === body) title = "";
+    if (tail) title = title.replace(/^(?:bir\s+)?(?:y[ıi]l\s*d[öo]n[üu]m[üu]|do[ğg]um g[üu]n[üu])\s+/iu,"");
+    if (/^(?:bir )?(?:yil ?donumu|dogum gunu)$/.test(DateTimeParser.normalize(title))) title = "";
+    if (!title) title = draft.title || "";
+    if (follow && !command && !d.date && !d.time && !allDay && (!draft.startDate || draft.title)) return null;
+    if (title.length>160 || /\d{1,2}[:./]\d{1,2}|\bsaat\b/.test(title) ||
         DateTimeParser.extract(title).date || DateTimeParser.extract(title).time) {
       return {calendarPlan:{op:"annualPrompt",kind:type}};
     }
-    const now = new Date(), time = d.time || "09:00";
-    const source = Annual.source(type,d.date);
-    const date = Annual.next({date:d.date,source,time},DateUtils.toLocalDateStr(now),
-      DateUtils.pad(now.getHours())+":"+DateUtils.pad(now.getMinutes()));
-    return {calendarPlan:{op:"annual",kind:type,date,time,title,leap:source.endsWith(":leap")}};
+    const yearlessLeap = d.date ? leap : draft.yearlessLeap === true;
+    if (!startDate || !title || (!time && !untimed && (tail || draft.askTime))) {
+      return {calendarPlan:{op:"annualPrompt",kind:type,title,startDate,time,allDay:untimed,yearlessLeap,
+        askTime:Boolean(startDate && title && !time && !untimed)}};
+    }
+    const clock = untimed ? "" : time || "09:00";
+    const source = Annual.source(type,startDate);
+    const date = Annual.next({date:startDate,source,time:clock},today,
+      clock ? DateUtils.pad(now.getHours())+":"+DateUtils.pad(now.getMinutes()) : "");
+    return {calendarPlan:{op:"annual",kind:type,date,time:clock,title,allDay:untimed,
+      startDate:yearlessLeap ? date : startDate,leap:source.endsWith(":leap")}};
   },
 
   command(message, pending) {
@@ -826,7 +848,7 @@ const WeekPlan = {
     const format = value => value.split("-").reverse().join(".");
     const week = plan.op === "savedWeek" || plan.op === "savedAutomation";
     if (week) btn.dataset.weekStart = plan.date;
-    btn.textContent = "Takvimde aç · "+format(plan.date)+(week ? " – "+format(plan.endDate) : " "+plan.time);
+    btn.textContent = "Takvimde aç · "+format(plan.date)+(week ? " – "+format(plan.endDate) : " "+(plan.time || "Tüm gün"));
     btn.onclick = () => {
       CalendarView.focusDate(plan.date);
       Router.navigate("calendar");
@@ -1527,10 +1549,13 @@ const AuroraAiHub = {
             button.textContent = "Takvimde doldur";
             button.onclick = () => {
               document.querySelector('#calModeSwitcher [data-cal-mode="month"]')?.click();
-              CalendarView.focusDate(DateUtils.toLocalDateStr());
+              CalendarView.focusDate(act.startDate || DateUtils.toLocalDateStr());
               Router.navigate("calendar");
               CalendarView.resetForm();
               $("calItemType").value = act.kind;
+              $("calItemTitle").value = act.title || "";
+              $("calItemTime").value = act.time || "";
+              $("calItemTime").dataset.allDay = String(!!act.allDay);
               CalendarView.syncAnnualHint();
               $("calItemTitle").focus();
             };
@@ -1699,7 +1724,15 @@ const AuroraAiHub = {
 
     const targetSessionId = this.activeSessionId;
     const last = this.messages[this.messages.length-1];
-    const pendingAnnual = last?.role === "assistant" ? last.actions?.[0] : null;
+    let pendingAnnual = last?.role === "assistant" ? last.actions?.[0] : null;
+    // Earlier releases kept only the kind. Recover the user's preceding draft.
+    if (pendingAnnual?.op === "annualPrompt" && !pendingAnnual.startDate && !pendingAnnual.title) {
+      const prior = this.messages[this.messages.length-2];
+      if (prior?.role === "user") {
+        const recovered = WeekPlan.command(prior.content).calendarPlan;
+        if (recovered?.op === "annualPrompt" && recovered.kind === pendingAnnual.kind) pendingAnnual = recovered;
+      }
+    }
     const histSnapshot = this.messages.filter(m => !m._pending && !m._failed).slice(-10).map((m) => ({ role: m.role, content: m.content }));
     this.messages.push({ role: "user", content: text || "Görseli incele", imagesCount: imgs.length });
     this.messages.push({ role: "assistant", content: "Düşünüyor...", actions: [], _pending: true });

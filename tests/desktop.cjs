@@ -37,6 +37,17 @@ async function checkWeekInChat(page) {
     const leap = {id:"b",source:"annual:birthday:leap",date:"2028-02-29",completed:true};
     const visible = Annual.range([leap],"2031-01-01","2032-12-31");
     if (visible.length!==2 || visible[0].date!=="2031-02-28" || visible[1].date!=="2032-02-29" || visible[0].completed || !leap.completed) throw Error("Year projection");
+    const draft = WeekPlan.command("düne bir yıl dönümü oluştur Ford Son Binişimdi diye").calendarPlan;
+    const timed = WeekPlan.command("saat 12.00",draft).calendarPlan;
+    const untimed = WeekPlan.command("saat önemli değil tüm günde olur dün tarihine Ford Son Binişim diye",draft).calendarPlan;
+    const yesterday = DateUtils.toLocalDateStr(DateUtils.addDays(new Date(),-1));
+    if (draft?.startDate!==yesterday || timed?.title!=="Ford Son Binişimdi" || timed.time!=="12:00" ||
+        untimed?.title!=="Ford Son Binişim" || !untimed.allDay || untimed.time!=="" || untimed.startDate!==yesterday ||
+        WeekPlan.command("vazgeç",draft).calendarPlan) throw Error("Lost anniversary context");
+    const quick = "yarın agalarla keyif";
+    if (TextUtils.quickType(quick,DateTimeParser.extract(quick),"note")!=="event" ||
+        TextUtils.quickType("yarın not al",DateTimeParser.extract("yarın not al"),"event")!=="note" ||
+        TextUtils.quickLabel("agalarla keyif","Geçirme")!=="Keyif") throw Error("Quick plan type or label");
     const controls = window.AuroraControls;
     const dialog = {op:"appControl",id:"drawer",label:"Çekmeceyi aç",confirm:true};
     if ((await controls.runDirect([dialog])).length !== 0) throw Error("Confirmation bypass");
@@ -465,6 +476,16 @@ async function run(browser) {
     }
     await Promise.all(pop.getAnimations().map(a=>a.finished));
     if (!pop.classList.contains("is-hidden")) throw Error("Focus did not close");
+    const originalDay=CalendarView.selectedDate;
+    CalendarView.focusDate("2020-12-26");
+    if ($("calItemType").value!=="anniversary" || !$("calItemType").querySelector('[value="event"]').disabled) throw Error("Past day guard");
+    $("calItemTitle").value="Ford Son Binişim";
+    $("calItemForm").requestSubmit();
+    const instance = year=>DataStore.getItemsByDate(year+"-12-26").find(i=>i.title==="Ford Son Binişim");
+    if (instance(2019) || Annual.displayTitle(instance(2021))!=="Ford Son Binişim · 1. senesi" ||
+        Annual.displayTitle(instance(2022))!=="Ford Son Binişim · 2. senesi" || instance(2020).id!==instance(2021).id) throw Error("Past anniversary");
+    DataStore.deleteItem(instance(2020).id);
+    CalendarView.focusDate(originalDay);
     const kind=document.querySelector("#calItemType");
     for (const type of ["birthday","anniversary","reminder","event"]) {
       kind.value=type;

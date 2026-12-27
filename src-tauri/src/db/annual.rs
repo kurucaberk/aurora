@@ -4,7 +4,22 @@ use chrono::{Datelike, NaiveDate};
 use rusqlite::{params, Connection};
 use serde_json::Value;
 
+fn origin(source: &str) -> Option<i32> {
+    let year = source.strip_suffix(":leap").unwrap_or(source).strip_prefix("annual:anniversary:")?;
+    if year.len() != 4 || !year.bytes().all(|b| b.is_ascii_digit()) { return None; }
+    year.parse().ok().filter(|y| *y > 0)
+}
+
+pub(super) fn display_title(title: String, source: &str, date: &str) -> String {
+    if let (Some(first), Ok(day)) = (origin(source), NaiveDate::parse_from_str(date, "%Y-%m-%d")) {
+        let n = day.year() - first;
+        if n > 0 { return format!("{title} · {n}. senesi"); }
+    }
+    title
+}
+
 pub(super) fn is_annual(source: &str) -> bool {
+    if origin(source).is_some() { return true; }
     matches!(source.strip_suffix(":leap").unwrap_or(source),
         "annual:birthday" | "annual:anniversary" | "annual:reminder")
 }
@@ -18,7 +33,18 @@ pub(super) fn source(plan: &Value, date: NaiveDate) -> Result<String, String> {
     if leap && date != last_february(date.year()) {
         return Err("29 Şubat hatırlatıcısı için tarihi kontrol et.".into());
     }
-    Ok(format!("annual:{kind}{}", if leap { ":leap" } else { "" }))
+    let suffix = if leap { ":leap" } else { "" };
+    if kind == "anniversary" {
+        let first = match plan["startDate"].as_str() {
+            Some(s) => NaiveDate::parse_from_str(s,"%Y-%m-%d").map_err(|_| "Başlangıç tarihi geçersiz.")?,
+            None => date,
+        };
+        if first > date || first.year() < 1 || occurrence(first,suffix,date.year()) != Some(date) {
+            return Err("Yıl dönümünün başlangıç tarihini kontrol et.".into());
+        }
+        return Ok(format!("annual:anniversary:{:04}{suffix}",first.year()));
+    }
+    Ok(format!("annual:{kind}{suffix}"))
 }
 
 fn last_february(year: i32) -> NaiveDate {
@@ -43,12 +69,14 @@ pub(super) fn project(item: &Item, start: &str, end: &str, extra: Option<&str>, 
         copy.completed = false;
         out.push(copy);
     };
-    for year in (date.year()+1).max(first.year())..=last.year() {
+    let initial = origin(&item.source).unwrap_or(date.year());
+    for year in initial.max(first.year())..=last.year() {
+        if year == date.year() { continue; }
         if let Some(day) = occurrence(date,&item.source,year).filter(|d| *d >= first && *d <= last) {
             push(day);
         }
     }
-    if let Some(day) = single.filter(|d| d.year()>date.year() && occurrence(date,&item.source,d.year()) == Some(*d)) {
+    if let Some(day) = single.filter(|d| d.year()>=initial && d.year()!=date.year() && occurrence(date,&item.source,d.year()) == Some(*d)) {
         push(day);
     }
 }

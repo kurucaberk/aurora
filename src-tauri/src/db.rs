@@ -315,7 +315,7 @@ impl Database {
     // require a past day plus four upcoming days without loading the gap.
     pub fn calendar_items(&self, start: &str, end: &str, extra: Option<&str>) -> Vec<Item> {
         let items = self.query_items(
-            "WHERE date BETWEEN ?1 AND ?2 OR date = ?3 OR (source GLOB 'annual:*' AND date < MAX(?2,COALESCE(?3,?2)))
+            "WHERE date BETWEEN ?1 AND ?2 OR date = ?3 OR source GLOB 'annual:*'
              ORDER BY updated_at DESC, rowid ASC",
             params![start, end, extra],
         );
@@ -344,10 +344,11 @@ impl Database {
     pub fn reminders_at(&self, date: &str, time: &str) -> Vec<(String, String)> {
         let conn = self.conn.lock().unwrap();
         let Ok(mut stmt) = conn.prepare_cached(
-            "SELECT id, COALESCE(title, 'Başlıksız Kayıt') FROM items
+            "SELECT id, COALESCE(title, 'Başlıksız Kayıt'), COALESCE(source,'') FROM items
              WHERE date = ?1 AND time = ?2 AND COALESCE(completed, 0) = 0 ORDER BY rowid"
         ) else { return Vec::new() };
-        let Ok(rows) = stmt.query_map(params![date, time], |r| Ok((r.get(0)?, r.get(1)?)))
+        let Ok(rows) = stmt.query_map(params![date, time], |r|
+            Ok((r.get(0)?, annual::display_title(r.get(1)?, &r.get::<_,String>(2)?,date))))
             else { return Vec::new() };
         rows.flatten().collect()
     }
@@ -858,15 +859,29 @@ impl Database {
                 Some("anniversary") => ("anniversary","12 Haziran 11:00 Evlilik yıl dönümümüz"),
                 _ => ("reminder","3 Mart 09:00 Sigorta yenileme"),
             };
-            actions.push(json!({"op":"annualPrompt","kind":kind}));
-            format!("Hangi tarihte, neyi hatırlatayım? Örneğin “{example}” yazarsan her yıl takvimine eklerim. Saat belirtmezsen 09.00’u kullanırım.")
+            let title = plan["title"].as_str().unwrap_or("").trim();
+            let start = plan["startDate"].as_str().and_then(|s| NaiveDate::parse_from_str(s,"%Y-%m-%d").ok());
+            let time = normalize_time(plan["time"].as_str().unwrap_or(""));
+            if title.chars().count()>160 { return Err("Başlığı kısaltır mısın?".into()); }
+            actions.push(json!({"op":"annualPrompt","kind":kind,"title":title,"time":time,
+                "startDate":start.map(|d|d.to_string()),"allDay":plan["allDay"]==true,
+                "yearlessLeap":plan["yearlessLeap"]==true,"askTime":plan["askTime"]==true}));
+            match (start,title.is_empty()) {
+                (Some(day),false) => format!("“{title}” için başlangıç tarihi {}. Hangi saatte hatırlatayım? “Tüm gün” de diyebilirsin.",day.format("%d.%m.%Y")),
+                (Some(_),true) => "Hangi başlıkla kaydedeyim?".to_owned(),
+                (None,false) => format!("“{title}” için başlangıç tarihi ne olsun?"),
+                (None,true) => format!("Hangi tarihte, neyi hatırlatayım? Örneğin “{example}” yazabilirsin."),
+            }
         } else if let Some(plan) = plan.filter(|p| p["op"] == "addEvent" || p["op"] == "annual") {
             let date = plan["date"].as_str().ok_or("Tarihi belirt.")?;
             let time = plan["time"].as_str().ok_or("Saati belirt.")?;
             let title = plan["title"].as_str().unwrap_or("").trim();
-            let start = NaiveDateTime::parse_from_str(&format!("{date} {time}"), "%Y-%m-%d %H:%M")
+            let all_day = plan["op"] == "annual" && plan["allDay"] == true && time.is_empty();
+            let clock = if all_day { "00:00" } else { time };
+            let start = NaiveDateTime::parse_from_str(&format!("{date} {clock}"), "%Y-%m-%d %H:%M")
                 .map_err(|_| "Tarih veya saat geçersiz.")?;
-            if title.is_empty() || title.chars().count() > 160 || start <= Local::now().naive_local() {
+            let now = Local::now().naive_local();
+            if title.is_empty() || title.chars().count() > 160 || start.date() < now.date() || (!all_day && start <= now) {
                 return Err("Etkinliğin adını ve saatini kontrol et.".into());
             }
             let yearly = plan["op"] == "annual";
@@ -884,7 +899,11 @@ impl Database {
             }
             actions.push(json!({"op":"savedEvent","title":title,"date":date,"time":time,"created":added}));
             if exists { format!("“{title}” bu saatte zaten takviminde.") }
-            else if yearly { format!("“{title}” için yıllık hatırlatıcı ekledim. İlk hatırlatma {} saat {time}.", start.format("%d.%m.%Y")) }
+            else if yearly {
+                let name = annual::display_title(title.to_owned(), &source,date);
+                let when = if all_day { "tüm gün".to_owned() } else { format!("saat {time}") };
+                format!("“{name}” her yıl takviminde. Sıradaki tarih {} {when}.",start.format("%d.%m.%Y"))
+            }
             else { format!("“{title}” etkinliğini {} saat {time} için ekledim.{explanation}", start.format("%d.%m.%Y")) }
         } else if let Some(week) = plan {
             added = Self::insert_week(&tx, week)?;
@@ -1596,6 +1615,33 @@ mod tests {
         assert_eq!(shifted[0].time, "19:00");
         assert!(db.calendar_turn("r", shift, Some(&plan)).unwrap().1.is_empty());
         assert_eq!(db.list_items().len(), 5);
+    }
+
+    #[test]
+    fn anniversary_keeps_origin_across_chat_and_years() {
+        let (_dir,db) = setup();
+        let mut plan = json!({"op":"annualPrompt","kind":"anniversary","title":"Ford Son Binişim",
+            "startDate":"2026-12-26","askTime":true});
+        let (reply,items,_) = db.calendar_turn("s","düne yıl dönümü oluştur",Some(&plan)).unwrap();
+        assert!(items.is_empty());
+        assert_eq!(reply["actions"][0]["title"],plan["title"]);
+        assert_eq!(reply["actions"][0]["startDate"],plan["startDate"]);
+        plan["op"] = json!("annual");
+        plan["date"] = json!("2099-12-26");
+        plan["time"] = json!("12:00");
+        let (_,items,_) = db.calendar_turn("s","saat 12.00",Some(&plan)).unwrap();
+        assert_eq!(items[0].source,"annual:anniversary:2026");
+        assert_eq!(db.reminders_at("2099-12-26","12:00")[0].1,"Ford Son Binişim · 73. senesi");
+        let dates = db.calendar_items("2025-12-26","2028-12-26",Some("2100-12-26"));
+        assert_eq!(dates.iter().map(|i|i.date.as_str()).collect::<Vec<_>>(),
+            ["2026-12-26","2027-12-26","2028-12-26","2100-12-26"]);
+        assert!(dates.iter().all(|i| i.id == items[0].id));
+        assert_eq!(db.calendar_turn("s","geri al",None).unwrap().2.len(),1);
+        plan["time"] = json!("");
+        plan["allDay"] = json!(true);
+        let (_,items,_) = db.calendar_turn("s","tüm gün",Some(&plan)).unwrap();
+        assert_eq!(items[0].time,"");
+        assert!(db.reminders_at("2099-12-26","00:00").is_empty());
     }
 
     #[test]

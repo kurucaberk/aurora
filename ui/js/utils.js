@@ -258,9 +258,25 @@ const TextUtils = {
     "bugun", "yarin", "oglen", "ogle", "sabah", "aksam", "gece", "haftaya", "gelecek", "saat",
     "ilet", "iletecegim", "gonder", "gonderecegim", "yap", "yapacagim", "et", "edecegim",
     "git", "gidecegim", "al", "alacagim", "bak", "bakacagim", "yaz", "yazacagim",
+    "gecirme", "gecirmek", "zaman", "vakit", "yapma", "yapmak", "etmek", "plani",
     "hazirla", "kontrol", "bitir", "tamamla", "unutma", "ara", "sor", "ver", "gel", "kal",
     "stix", "stixten", "stixe", "mail", "mailden", "whatsapp", "wp", "online", "uzerinden",
   ]),
+
+  quickType(text, parsed, suggested) {
+    const words = DateTimeParser.normalize(text);
+    if (/\b(?:not(?:\s+(?:al|et|olarak|ekle)|\s*:)|notum|notu|notlara|notlarima|fikir|fikri)\b/.test(words) ||
+        /(?:^|\s)not\s*:/.test(words)) return "note";
+    if (parsed.date || parsed.time) return "event";
+    return suggested === "event" ? "event" : "note";
+  },
+
+  quickLabel(text, proposed) {
+    const label = typeof proposed === "string" ? proposed.trim() : "";
+    if (/^[\p{L}\p{N}][\p{L}\p{N} '-]{0,13}$/u.test(label) &&
+        !this.ignoreWords.has(DateTimeParser.normalize(label))) return label;
+    return this.extractShortLabel({title:text});
+  },
 
   extractShortLabel(item) {
     if (!item) return "";
@@ -278,6 +294,7 @@ const TextUtils = {
 
     const norm = DateTimeParser.normalize(rawTitle);
 
+    if (/\bkeyif(?:li)?\b/.test(norm)) return "Keyif";
     for (const [rx, label] of this.keywordRules) {
       if (rx.test(norm)) return label;
     }

@@ -50,6 +50,12 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: macOS trackpad phases in WKWebView
+        if: runner.os == 'macOS'
+        run: |
+          clang -fobjc-arc -fblocks -framework Cocoa -framework WebKit -framework CoreGraphics tests/mac-trackpad.m -o "$RUNNER_TEMP/trackpad"
+          "$RUNNER_TEMP/trackpad"
+
       - name: macOS WebKit title bar and navigation layout
         if: runner.os == 'macOS'
         run: |

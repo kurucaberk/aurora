@@ -1,4 +1,4 @@
-name: Queue Aurora 3.5.7
+name: Queue Aurora 3.5.7 (retry)
 on:
   push:
     branches: ['queue/aurora-3.5.7']
@@ -9,7 +9,6 @@ permissions:
 
 jobs:
   dispatch:
-    if: github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -21,7 +20,12 @@ jobs:
         run: |
           set -euo pipefail
           test "$(gh run view "$CHECKS" --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = "$SOURCE"
-          gh run watch "$CHECKS" --repo "$GITHUB_REPOSITORY" --exit-status --interval 15
+          if ! gh run watch "$CHECKS" --repo "$GITHUB_REPOSITORY" --exit-status --interval 15; then
+            echo "::error::Aurora checks did not pass. See https://github.com/$GITHUB_REPOSITORY/actions/runs/$CHECKS"
+            gh run view "$CHECKS" --repo "$GITHUB_REPOSITORY" --json jobs --jq '.jobs[] | select(.conclusion != "success") | [.name, .conclusion, .url] | @tsv'
+            exit 1
+          fi
+          test "$(gh run view "$CHECKS" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = "success"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/3.5.7" --jq .object.sha)" = "$SOURCE"
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v3.5.7" --silent 2>/dev/null; then exit 1; fi
-          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref release/3.5.7 -f tag=v3.5.7 -f create_tag=true -f windows_only=false -f use_intel_runner=true
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref release/3.5.7 -f tag=v3.5.7 -f create_tag=true -f windows_only=false -f use_intel_runner=false

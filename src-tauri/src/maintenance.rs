@@ -78,6 +78,16 @@ pub fn windows_job(exe: &Path, update_hash: Option<&str>) -> Result<(), String> 
 
 #[cfg(target_os = "macos")]
 fn remove_bundle(bundle: &Path, exe: &Path) -> Result<(), String> {
+    // Recheck after the confirmation dialog, which may have been open for a while.
+    if target(exe, true).as_deref() != Some(bundle)
+        || !crate::cleanup::directory(bundle)
+        || !crate::cleanup::directory(&bundle.join("Contents"))
+        || !crate::cleanup::directory(&bundle.join("Contents/MacOS"))
+        || !crate::cleanup::ordinary(exe).is_some_and(|m| m.is_file())
+        || !crate::cleanup::ordinary(&bundle.join("Contents/Info.plist")).is_some_and(|m| m.is_file())
+    {
+        return Err("Uygulama konumu değişti. Aurora açık bırakıldı.".into());
+    }
     use trash::macos::{DeleteMethod, TrashContextExtMacos};
     let id = std::process::Command::new("/usr/libexec/PlistBuddy")
         .args(["-c", "Print :CFBundleIdentifier"])
@@ -90,7 +100,8 @@ fn remove_bundle(bundle: &Path, exe: &Path) -> Result<(), String> {
     }
     let mut bin = trash::TrashContext::new();
     bin.set_delete_method(DeleteMethod::NsFileManager);
-    bin.delete(bundle).map_err(|e| e.to_string())?;
+    bin.delete(bundle).map_err(|_| "Aurora Çöp Sepeti’ne taşınamadı. Uygulamayı taşıma iznini kontrol et. Aurora açık bırakıldı.".to_owned())?;
+    crate::macos_update::uninstalling();
     crate::platform::clear_own_login_item(exe);
     Ok(())
 }
@@ -100,7 +111,9 @@ pub async fn desktop_uninstall(app: tauri::AppHandle) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let path = target(&exe, cfg!(target_os="macos"))
-            .ok_or("Yalnızca kurulu Aurora.app veya Aurora.exe kaldırılabilir. Disk imajını kapatıp kurulu kopyayı açın.")?;
+            .ok_or(if cfg!(target_os="macos") {
+                "Disk imajındaki kopya kaldırılamaz. Uygulamalar klasöründeki Aurora’yı aç."
+            } else { "Yalnızca kurulu Aurora.exe kaldırılabilir." })?;
         let meta = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
         if meta.is_symlink() || cfg!(debug_assertions) {
             return Err("Bağlantılar ve geliştirme kopyaları kaldırılamaz.".to_string());
@@ -116,7 +129,8 @@ pub async fn desktop_uninstall(app: tauri::AppHandle) -> Result<bool, String> {
                 return Ok(true);
             }
         }
-        let question = format!("{}\n\nAurora kapanacak ve bu kopya çöp kutusuna taşınacak. Bu kopyanın otomatik başlatma kaydı kaldırılacak. Planlar, notlar, yedekler ve kayıtlı API anahtarları korunacak.", path.display());
+        let question = format!("{}\n\nAurora kapanacak ve bu kopya {} taşınacak. Bu kopyanın otomatik başlatma kaydı kaldırılacak. Planlar, notlar, yedekler ve kayıtlı API anahtarları korunacak.", path.display(),
+            if cfg!(target_os="macos") { "Çöp Sepeti’ne" } else { "Geri Dönüşüm Kutusu’na" });
         if !app.dialog().message(question).title("Aurora kaldırılsın mı?")
             .buttons(MessageDialogButtons::OkCancelCustom("Kaldır".into(),"Vazgeç".into())).blocking_show() {
             return Ok(false);
@@ -125,12 +139,34 @@ pub async fn desktop_uninstall(app: tauri::AppHandle) -> Result<bool, String> {
         windows_job(&exe,None)?;
         #[cfg(target_os="macos")]
         {
-            crate::macos_update::uninstalling();
             remove_bundle(&path,&exe)?;
         }
         app.exit(0);
         Ok(true)
     }).await.map_err(|e| e.to_string())?
+}
+
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) fn remove_running_fixture() {
+    assert_eq!(std::env::var("RUNNER_ENVIRONMENT").as_deref(), Ok("github-hosted"));
+    let exe = std::env::current_exe().unwrap();
+    let bundle = target(&exe, true).unwrap();
+    let root = PathBuf::from(std::env::var_os("AURORA_REMOVE_FIXTURE").unwrap());
+    assert!(root.starts_with(std::env::temp_dir().canonicalize().unwrap()));
+    assert_eq!(bundle, root.join("Applications/Aurora.app"));
+    assert_eq!(std::env::var_os("HOME").unwrap(), root.as_os_str());
+    assert_eq!(fs::read(root.join("fixture-only")).unwrap(), b"disposable");
+    let plist = bundle.join("Contents/Info.plist");
+    let valid = fs::read(&plist).unwrap();
+    fs::write(&plist, b"<plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>example.other</string></dict></plist>").unwrap();
+    assert!(remove_bundle(&bundle,&exe).is_err());
+    assert!(exe.is_file());
+    fs::write(plist, valid).unwrap();
+    assert!(crate::platform::set_autostart_enabled(true));
+    assert!(crate::platform::get_autostart_enabled());
+    remove_bundle(&bundle,&exe).unwrap();
+    assert!(!bundle.exists());
+    assert!(!crate::platform::get_autostart_enabled());
 }
 
 #[test]
@@ -155,4 +191,5 @@ fn only_installed_targets_are_eligible() {
     )
     .is_none());
     assert!(target(Path::new("Aurora.exe"), false).is_none());
+    assert!(target(Path::new("/Volumes/Aurora/Aurora.app/Contents/MacOS/Aurora"), true).is_none());
 }

@@ -909,9 +909,11 @@
       <div class="desktop-danger-row">
         <div class="desktop-toggle-info">
           <strong class="desktop-danger-title">Aurora’yı kaldır</strong>
-          <small>Windows’ta Yüklü uygulamalar açıldığında Aurora’yı seç. Kasan ve yedeklerin korunur.</small>
+          <small id="desktopUninstallHint">${isMac
+            ? "Onayladığında Aurora kapanır ve bu uygulama Çöp Sepeti’ne taşınır. Planların, notların, yedeklerin ve Anahtar Zinciri’ndeki API anahtarın korunur."
+            : "Windows’ta Yüklü uygulamalar açıldığında Aurora’yı seç. Kasan ve yedeklerin korunur."}</small>
         </div>
-        <button type="button" class="btn-soft" id="desktopUninstallBtn">Kaldır…</button>
+        <button type="button" class="btn-soft" id="desktopUninstallBtn" aria-describedby="desktopUninstallHint">Kaldır…</button>
       </div>
       <div class="desktop-danger-row">
         <div class="desktop-toggle-info">
@@ -1236,7 +1238,7 @@
           <li>Listeden <strong>Aurora</strong> uygulamasını etkinleştir.</li>
           <li>Değişikliğin geçerli olması için Aurora'yı kapatıp yeniden aç.</li>
         </ol>
-        <p class="upd-modal-desc">Bu sürümde yayıncı imzası yok. Aurora’yı kapat. Windows’ta kurulum sırasında mevcut AuroraKasa klasörünü seç. Mac’te uygulamayı değiştir.</p>
+        <p class="upd-modal-desc">Bu sürümde yayıncı imzası yok. Aurora’yı kapat. ${isMac ? "Uygulamalar klasöründeki Aurora’yı yeni kopyayla değiştir." : "Kurulum sırasında mevcut AuroraKasa klasörünü seç."}</p>
         <div class="upd-modal-actions">
           <button type="button" class="btn-soft" id="permModalLaterBtn">Kapat</button>
           <button type="button" class="btn-primary" id="permModalOpenBtn">Sistem Ayarlarını Aç</button>

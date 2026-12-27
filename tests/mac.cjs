@@ -75,6 +75,13 @@ async function checkMacWheel(page) {
   await page.evaluate(() => { Router.navigate("settings"); });
   await page.waitForSelector("#view-settings.is-active .settings-card");
   await page.waitForFunction(()=>!document.documentElement.classList.contains("is-switching-view"));
+  const uninstall = page.locator("#desktopUninstallBtn");
+  const hint = await page.locator("#desktopUninstallHint").innerText();
+  assert(hint.includes("Çöp Sepeti") && !hint.includes("Windows"),hint);
+  await uninstall.click();
+  await page.waitForFunction(()=>window.uninstallRequests===1 && !document.querySelector("#desktopUninstallBtn").disabled);
+  await page.evaluate(()=>document.getElementById("mainContent").scrollTo({top:0,behavior:"instant"}));
+  await page.waitForTimeout(320);
   const pos = await page.evaluate(() => {
     const scroller = document.getElementById("mainContent");
     scroller.scrollTop = 0;
@@ -246,6 +253,7 @@ async function check(browser) {
     window.__AURORA_PRELOAD__ = { userSettings:{theme:"dark",lastView:"calendar"}, items:[] };
     window.savedPlans=[];
     window.__TAURI__ = {event:{listen:async()=>{}},core:{invoke:async (cmd,args)=>{
+      if (cmd==="desktop_uninstall") { window.uninstallRequests=(window.uninstallRequests||0)+1; return false; }
       if (cmd==="desktop_get_status") return {version:"3.4.0",autoUpdateCheck:false};
       if (cmd==="create_item") { window.savedPlans.push(args.item); return args.item; }
       if (cmd==="create_chat_session") return {ok:true,session:{id:"summary",title:args.title}};

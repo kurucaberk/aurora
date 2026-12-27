@@ -486,12 +486,20 @@ pub fn desktop_notify_app_ready(app: AppHandle, state: State<'_, AppState>) -> b
         if op < 100 {
             platform::set_window_opacity(&w, op);
         }
+        #[cfg(target_os = "macos")]
+        if std::env::args_os().skip(1).any(|arg| arg == "--minimized") {
+            // LaunchAgent starts silently. A subsequent Dock click uses Reopen.
+            crate::cleanup::after_ready(state.paths.clone(), app.clone());
+            return true;
+        }
         if w.show().is_ok() {
+            let _ = w.set_focus();
+            #[cfg(target_os = "macos")]
+            platform::bring_forward(&w);
             #[cfg(target_os = "macos")]
             crate::macos_update::window_ready();
             crate::cleanup::after_ready(state.paths.clone(), app.clone());
         }
-        let _ = w.set_focus();
     }
     true
 }

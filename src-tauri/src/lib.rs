@@ -55,6 +55,8 @@ fn show_and_focus(app: &AppHandle) {
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
+        #[cfg(target_os = "macos")]
+        platform::bring_forward(&w);
     }
     let _ = app.emit("aurora:sleep-state", false);
 }
@@ -437,10 +439,9 @@ pub fn run() {
                 let _ = macos_update::on_exit(enabled);
             }
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { has_visible_windows, .. } = event {
-                if !has_visible_windows {
-                    show_and_focus(app);
-                }
+            if let tauri::RunEvent::Reopen { .. } = event {
+                // Dock clicks must also raise an already visible but obscured window.
+                show_and_focus(app);
             }
             #[cfg(not(target_os = "macos"))]
             let _ = (app, event);

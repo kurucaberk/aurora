@@ -4,6 +4,7 @@ mod cleanup;
 mod legacy_project;
 mod ai;
 mod assistant;
+mod guide;
 mod ambient;
 mod commands;
 mod db;

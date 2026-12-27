@@ -174,6 +174,48 @@ const PerfManager = {
   },
 };
 
+// Animate the foreground only. Applying opacity to a glass ancestor changes
+// the backdrop sampled by every panel below it, especially in WKWebView.
+const AuroraMotion = (() => {
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const running = new Map();
+  function cancel(owner) {
+    const group = running.get(owner);
+    if (!group) return;
+    running.delete(owner);
+    group.animations.forEach(a => a.cancel());
+  }
+  function play(owner, targets, entering, finish, distance = 6) {
+    cancel(owner);
+    if (document.hidden || reduced.matches || !Element.prototype.animate || !targets.length) {
+      finish?.();
+      return;
+    }
+    const duration = PerfManager.isLite ? 95 : entering ? 175 : 135;
+    const resting = {transform:"translateY(0)",opacity:1};
+    const edge = {transform:"translateY(-" + distance + "px)",opacity:0};
+    const animations = targets.map(el=>el.animate(entering ? [edge,resting] : [resting,edge], {
+      duration, easing: entering ? "cubic-bezier(.2,.8,.24,1)" : "cubic-bezier(.4,0,.65,1)", fill:"both"
+    }));
+    const group = {animations,finish};
+    running.set(owner,group);
+    Promise.all(animations.map(a=>a.finished)).then(()=>{
+      if (running.get(owner) !== group) return;
+      cancel(owner);
+      finish?.();
+    },()=>{}); // cancelled by a newer open/close request
+  }
+  function settle() {
+    for (const [owner,group] of running) {
+      cancel(owner);
+      group.finish?.();
+    }
+  }
+  document.addEventListener("visibilitychange",()=>{if(document.hidden) settle();});
+  reduced.addEventListener("change",()=>{if(reduced.matches) settle();});
+  return {play,cancel};
+})();
+
 const ViewScheduler = {
   dirty: { home: true, calendar: true, notes: true, holidays: false, "aurora-ai": true, "ai-profile": true, settings: true },
   _rafId: null,
@@ -298,6 +340,7 @@ const Router = {
     if (this.currentView === "aurora-ai" && AuroraAiHub.settingsOpen) AuroraAiHub.closeSettingsDrawer();
 
     this.currentView = view;
+    AuroraMotion.cancel(this);
     document.documentElement.classList.toggle("is-aurora-ai-view", view === "aurora-ai");
     panels.forEach((p) => p.classList.toggle("is-active", p === panel));
     if (!isInitial) {
@@ -347,6 +390,8 @@ const Router = {
       if (view === "aurora-ai") AuroraAiHub.renderSessionList();
       AmbientAiManager.renderAll();
     }
+    const heading = panel.querySelector("h1, .ai-hub-chat-title");
+    if (heading) AuroraMotion.play(this,[heading],true,null,4);
     if (openPersonalizeAfter && typeof AuroraAiHub !== "undefined") {
       setTimeout(() => AuroraAiHub.openSettingsDrawer(), 40);
     }
@@ -367,7 +412,7 @@ const ClockManager = {
     return "İyi geceler";
   },
   render(forceDom = false) {
-    if (!forceDom && (document.hidden || document.documentElement.classList.contains("desktop-sleeping"))) {
+    if (!forceDom && (document.hidden || window.__AURORA_DESKTOP_CTX__?.isSleeping)) {
       return;
     }
     // Some WebKit versions defer MediaQueryList events while a window is idle.
@@ -528,7 +573,11 @@ const CommandPalette = {
     this.returnFocus = document.activeElement;
     this.isOpen = true;
     this.selectedIndex = 0;
-    overlay.classList.remove("is-hidden");
+    const dialog = $("cmdDialog");
+    overlay.inert = false;
+    overlay.removeAttribute("aria-hidden");
+    overlay.classList.remove("is-hidden","is-closing");
+    AuroraMotion.play(overlay,Array.from(dialog.children),true);
     input.value = "";
     this.render();
     if (!Array.isArray(window.__AURORA_DRAWER_ITEMS__)) {
@@ -546,11 +595,19 @@ const CommandPalette = {
 
   close() {
     const overlay = $("cmdOverlay");
-    if (!overlay) return;
+    if (!overlay || !this.isOpen) return;
     this.isOpen = false;
-    overlay.classList.add("is-hidden");
-    if (this.returnFocus?.isConnected) this.returnFocus.focus({ preventScroll: true });
+    const previous = this.returnFocus;
     this.returnFocus = null;
+    overlay.inert = true;
+    if (previous?.isConnected) previous.focus({ preventScroll: true });
+    if (this.isOpen) return;
+    overlay.setAttribute("aria-hidden","true");
+    overlay.classList.add("is-closing");
+    AuroraMotion.play(overlay,[$("cmdDialog")],false,()=>{
+      overlay.classList.add("is-hidden");
+      overlay.classList.remove("is-closing");
+    });
   },
 
   _buildCommands() {

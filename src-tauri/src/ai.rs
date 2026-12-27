@@ -958,7 +958,7 @@ impl AiClient {
              4. Geçmiş bir kaydı ararken emin değilsen `search_calendar` veya `search_vault_memory` aracını kullan.\n\
              5. Kullanıcı kalıcı bir tercih, rutin, hedef veya bilgi paylaştıysa `save_user_memory` aracını sessizce çağır; hafızadan silme için kullanıcıya “Hafızamdan … sil” biçimini göster.\n\
              6. İşlemin zaten yapıldığını ASLA söyleme ('sildim/ekledim' deme; 'aşağıdan onaylayabilirsin' de). Listede eşleşen kayıt varsa gereksiz 'emin misiniz?' sorusu sorma.\n\
-             7. Uygulama içi yönlendirme, odak, ses veya ayar değişikliği için propose_app_control kullan. Araç çağrısı olmadan uygulandığını söyleme. {}",
+             7. Serbest sohbette doğal yanıt ver ve araç çağırma. Desteklenmeyen isteklerde sınırı açıkla ve amacını sor. Uygulama içi yönlendirme, odak, ses veya ayar değişikliği için propose_app_control kullan. Araç çağrısı olmadan uygulandığını söyleme. {}",
             planning_clock(), date_reference_block(today), format_profile_for_prompt(profile), tone_directive(settings)
         );
 
@@ -1238,6 +1238,35 @@ impl AiClient {
         }
     }
 
+    // Read-only turns never mount planner tools, search private notes, infer
+    // memories or scan the calendar. The same model failover policy still applies.
+    async fn dialogue(&self, message: &str, history: &[Value], secrets: &SecretStore,
+                      fallback: &str) -> (String, bool) {
+        let key = secrets.get_api_key();
+        if key.is_empty() { return (fallback.to_owned(), true); }
+        let system = format!("Aurora'nın sohbet asistanısın. {} {}\n\
+            Kullanıcının dilinde doğal sohbet et. Gündelik sohbette konuyu zorla planlamaya getirme. \
+            Burada araç çağırmazsın, takvime veya ayarlara erişmezsin. Hiçbir işlemi yaptığını söyleme. \
+            Aurora sorularında sadece aşağıdaki özelliklere dayan. Bilmediğin bir özelliği uydurma. \
+            Belirsizse kullanıcının amacını sor, varsa uygulanabilir bir alternatif göster.\n{}",
+            planning_clock(), date_reference_block(Local::now().date_naive()), crate::guide::reference());
+        let mut messages = vec![json!({"role":"system","content":system})];
+        for turn in history.iter().rev().take(6).rev() {
+            let role = turn["role"].as_str().unwrap_or_default();
+            if !matches!(role,"user"|"assistant") { continue; }
+            if let Some(text) = turn["content"].as_str() {
+                messages.push(json!({"role":role,"content":text.chars().take(1200).collect::<String>()}));
+            }
+        }
+        messages.push(json!({"role":"user","content":message}));
+        let opts = CallOpts {role:ModelRole::Chat, max_tokens:550, temperature:0.55,
+            timeout_secs:30, json_mode:false, frequency_penalty:0.15};
+        match self.call_nvidia(&key, messages, opts).await {
+            Ok(reply) => (guard_chat_reply(reply,&[]),false),
+            Err(_) => ("Şu an sohbet hizmetine ulaşamadım. İstersen tekrar dene. Aurora’nın özellikleriyle ilgili temel soruları çevrimdışı da yanıtlayabilirim.".into(),true),
+        }
+    }
+
     pub async fn chat_reply(&self, payload: &Value, db: &Database, secrets: &SecretStore, app: Option<&AppHandle>) -> Value {
         let message = payload["message"].as_str().unwrap_or("").trim();
         let session_id = payload["sessionId"].as_str().unwrap_or("").trim();
@@ -1248,10 +1277,26 @@ impl AiClient {
             return json!({ "fallback": true, "reply": "Lütfen bir mesaj yaz veya görsel ekle.", "actions": [] });
         }
 
+        let history = payload["history"].as_array().map(|v| v.as_slice()).unwrap_or(&[]);
+        if images.is_empty() {
+            use crate::guide::Response;
+            let answer = match crate::guide::route(message, history) {
+                Response::Local(reply, id) => Some((reply,id,false)),
+                Response::Discuss(offline) => {
+                    let (reply,fallback) = self.dialogue(message,history,secrets,offline).await;
+                    Some((reply,None,fallback))
+                }
+                Response::Planner => None,
+            };
+            if let Some((reply,id,fallback)) = answer {
+                let actions: Vec<_> = id.and_then(crate::assistant::proposal).into_iter().collect();
+                let session = db.append_chat_turn(session_id,message,&reply,&actions,0);
+                return json!({"reply":reply,"actions":actions,"session":session,"fallback":fallback});
+            }
+        }
         let today_date = Local::now().date_naive();
         let settings = db.preferences();
         let all_items = db.list_items();
-        let history = payload["history"].as_array().map(|v| v.as_slice()).unwrap_or(&[]);
 
         if images.is_empty() {
             if let Some((reply, actions)) = tomorrow_move(message, &all_items, Local::now().naive_local()) {
@@ -1380,7 +1425,7 @@ impl AiClient {
              1. YALNIZCA tek bir geçerli JSON nesnesi döndür: {{\"reply\":\"...\",\"actions\":[...],\"memory\":[...]}}. JSON dışına metin yazma ve tekrarlama.\n\
              2. Takvimi doğrudan değiştiremezsin; arayüz `actions` içindeki her öneriyi onay butonu olarak sunar. İşlemin yapıldığını ASLA söyleme; `actions` boşsa ASLA 'önerileri hazırladım' deme.\n\
              3. Desteklenen `actions`: delete (itemId), deleteRange (startDate,endDate), add (title,date,time,durationMin,type,priority,tags), addWeek (title,date,endDate), reschedule (itemId,date,time), appControl (id: home, calendar, notes, settings, aiPrefs, notifyEnabled.off, dark, light, studio, study, rain, fire).\n\
-             4. Kalıcı tercih/rutin/hedef varsa `memory` içine ekle; yoksa `memory:[]` bırak. {}",
+             4. Serbest sohbette doğal bir yanıt ve boş actions ve memory dizileri ver. Kalıcı tercih/rutin/hedef varsa `memory` içine ekle; yoksa `memory:[]` bırak. {}",
             planning_clock(), date_reference_block(today_date), format_profile_for_prompt(profile), tone_directive(settings)
         );
         let mut msgs = vec![json!({ "role": "system", "content": sys })];

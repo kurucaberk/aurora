@@ -60,6 +60,14 @@
   padding: 11vh 16px 24px;
 }
 
+#cmdOverlay.is-closing {
+  pointer-events: none;
+  background-color: transparent;
+}
+@media (prefers-reduced-motion:no-preference) {
+  #cmdOverlay.is-closing { transition: background-color 125ms ease-out; }
+}
+
 .cmd-dialog {
   width: 100%;
   max-width: 560px;

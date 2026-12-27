@@ -333,6 +333,7 @@ html:root body #cmdOverlay {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
+html:root body #cmdOverlay.is-closing { background-color: transparent !important; }
 #cmdOverlay #cmdDialog { color: var(--text); transition: none; }
 html:root body :is(.tb-tool-btn,.tb-win-btn,.tb-nav-btn,.drawer-title,.tb-pomo-display,.drawer-tab-btn,.tb-ambient-btn,.tb-pomo-preset,.tb-pomo-task-select,.drawer-search-input){color:var(--text);border-color:var(--border)}
 html:root body :is(.tb-tool-btn,.tb-nav-btn,.drawer-tab-btn,.tb-pomo-preset,.tb-ambient-btn):is(:hover,.is-active){background:var(--accent-soft);color:var(--accent)}
@@ -405,8 +406,6 @@ html:root:root:not([data-theme=dark]) body .sidebar .nav-item:not(.is-active):ho
 html:root:root:not([data-theme=dark]) body .sidebar-footer .nav-item[data-view=settings]{background:#c8e9f4;border-color:#bdd8e8}
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
  html:root:root body .sidebar{backdrop-filter:blur(13px) saturate(120%)!important;-webkit-backdrop-filter:blur(13px) saturate(120%)!important}
- 
- html:root:root.desktop-sleeping body .sidebar{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 }
 
 #northPortrait .portrait-preview .north-avatar{display:inline-grid;place-items:center;vertical-align:middle;margin-inline:8px;width:42px;height:42px;object-fit:cover;border-radius:50%;font-size:26px;background:var(--accent-soft)}
@@ -552,7 +551,9 @@ html body #northPortrait .portrait-list button[data-icon]{
 }
 #northPortrait .portrait-list .north-avatar{width:62px;height:62px;box-shadow:0 3px 9px #03172822}
 html body #northPortrait .portrait-list button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent)}
-#northPortrait .portrait-list button[aria-pressed=true]::after{content:"✓";position:absolute;right:5px;top:5px;background:var(--accent);color:var(--on-accent);border-radius:50%;width:22px;line-height:22px}
+#northPortrait .portrait-list button[aria-pressed=true]::after {
+  content:"";position:absolute;right:7px;top:7px;
+}
 html body #northPortrait .portrait-list button:focus-visible{outline:3px solid var(--accent)!important;outline-offset:4px}
 #northPortrait .portrait-list button:hover{border-color:var(--accent)}
 @media(prefers-reduced-motion:no-preference){#northPortrait button:hover .north-avatar{transform:translateY(-2px)}#northPortrait .north-avatar{transition:transform .16s ease-out}}
@@ -2910,18 +2911,21 @@ html:root:root:not([data-theme="dark"]) body .sidebar .nav-item.is-active {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* A geometry-based selection mark stays centred across system fonts. */
+#northPortrait .portrait-list button[aria-pressed=true]::after,
 #themeSelector .theme-option::after {
-  content: "✓";
-  visibility: hidden;
-  display: grid;
-  place-items: center;
-  margin-inline-start: auto;
-  flex: 0 0 20px;
-  height: 20px;
+  content: "";
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--accent);
   border-radius: 50%;
-  color: var(--on-accent);
-  background: var(--accent);
-  font-weight: 700;
+  background: radial-gradient(circle, var(--accent) 0 4px, transparent 4.5px);
+}
+#themeSelector .theme-option::after {
+  visibility: hidden;
+  margin-inline-start: auto;
+  flex: 0 0 16px;
 }
 #themeSelector .theme-option[aria-checked="true"]::after { visibility: visible; }
 #themeSelector .theme-option[aria-checked="true"] {

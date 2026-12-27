@@ -723,6 +723,8 @@ const WeekPlan = {
   // Only interpret direct user instructions. Never pass a model action into this path.
   command(message) {
     const text = DateTimeParser.normalize(message).trim().replace(/[.!]+$/, "").trim();
+    // Help must reach the conversational router before calendar shortcuts.
+    if (/\b(?:nedir|nasil|ne ise yarar|ne demek|anlatir misin|ornek verir misin)\b/.test(text)) return {};
     if (/^otomasyon(?:lar(?:im|imi|i)?)?(?:\s|$)/.test(text) && !window.__AURORA_DEMO_ADAPTER__) {
       return {calendarPlan:{op:"automation"}};
     }
@@ -922,12 +924,13 @@ const AuroraAiHub = {
                   <span id="aiHubContextText"></span>
                 </div>
                 <h2>Bugün neyi kolaylaştıralım?</h2>
-                <p>Takvimin, notların ve rutinlerinle bağlantılı çalışıyorum — plan ekle, boş saat bul veya “geri al” de.</p>
+                <p>Bir plan yapalım, Aurora’yı keşfedelim ya da biraz sohbet edelim.</p>
                 <div class="ai-hub-starters">
                   <button type="button" class="ai-hub-starter-chip" data-starter="Bugünkü ve bu haftaki planlarımı kısaca özetle, öncelik sırası öner.">Bugünkü planımı özetle</button>
                   <button type="button" class="ai-hub-starter-chip" data-starter="Yarın takvimimde boş bir saat bul ve çalışma süresi öner.">Boş saat bul</button>
                   <button type="button" class="ai-hub-starter-chip" data-starter="Bugün çakışan işlerimi bul. Her biri için boş bir saat öner ve değiştirmeden önce onayımı bekle.">Çakışmaları çöz</button>
                   ${window.__AURORA_DEMO_ADAPTER__ ? "" : '<button type="button" class="ai-hub-starter-chip" data-starter="Yarınki rutinlerim neler?">Yarınki rutinlerim</button>'}
+                  ${window.__AURORA_DEMO_ADAPTER__ ? "" : '<button type="button" class="ai-hub-starter-chip" data-starter="Zinciri kırma nedir, nasıl kullanırım?">Zinciri kırma nedir?</button>'}
                   <button type="button" class="ai-hub-starter-chip" data-starter-img="1">${AURORA_ICONS.image}<span>Bilet tara</span></button>
                 </div>
               </div>

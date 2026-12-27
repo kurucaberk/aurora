@@ -20,6 +20,7 @@ macro_rules! controls {
 
 controls! {
     "home" => "Ana sayfayı aç", "ana sayfaya|ana sayfayi|anasayfaya|anasayfayi|ana sayfa|anasayfa", false;
+    "chains" => "Zinciri kırma kartını aç", "zinciri kirma|zinciri kirmayi|zinciri kirmaya|zincirlerimi|aliskanlik takibini|zincir kartini", false;
     "calendar" => "Takvimi aç", "takvime|takvimi|takvim|takvim sayfasina|takvim sayfasini|takvimime", false;
     "today" => "Bugünün akışını aç", "bugune|bugunun takvimine|bugunun takvimini|gunluk akisa|gunluk akisi|bugunku planlarimi", false;
     "tomorrow" => "Yarının akışını aç", "yarina|yarinin takvimine|yarinin takvimini|yarinki takvimi|yarinki planlarimi|yarinki gunluk akisa", false;
@@ -110,7 +111,7 @@ fn one(input: &str) -> Option<Value> {
     for c in CONTROLS {
         let phrase = tr_fold(c.title).replace('’',"");
         if text == phrase || c.aliases.split('|').any(|alias| {
-            if matches!(c.id, "home"|"calendar"|"today"|"tomorrow"|"week"|"nextWeek"|"month"|"notes"|"holidays"|
+            if matches!(c.id, "home"|"chains"|"calendar"|"today"|"tomorrow"|"week"|"nextWeek"|"month"|"notes"|"holidays"|
                 "settings"|"aiPrefs"|"aiKey"|"backupPage"|"desktopPage"|"notifPage"|"themePage"|"updatesPage"|"drawer"|"search"|"studio") {
                 nav == Some(alias)
             } else { text == alias }
@@ -178,6 +179,8 @@ mod tests {
     use super::*;
     #[test]
     fn exact_intents_only_and_model_always_needs_a_click() {
+        assert_eq!(parse("Zinciri kırmayı aç").unwrap()[0]["id"], "chains");
+        assert!(parse("Zinciri kırma nasıl kullanılır?").is_none());
         let steps = parse("Bildirimleri kapat ve beni yarının takvimine götür").unwrap();
         assert_eq!(steps[0]["id"],"notifyEnabled.off");
         assert_eq!(steps[1]["id"],"tomorrow");

@@ -504,7 +504,7 @@ html:root:root:root body .sidebar {
  border-color:var(--glass-edge)!important;
  box-shadow:var(--glass-shadow)
 }
-html:root:root body :is(#calTimelinePane,.calendar-board,.day-detail-panel,.summary-card,.settings-card,.ai-daily-card,.ai-hub-shell,.note-card,.note-editor-card,.holiday-card,.vision-upload-card,.vision-confirm-card,.vision-loading-card,.aurora-ambient-bar,.calendar-controls,.plan-bubble,.tb-pomo-popover,.tb-opacity-popover,#cmdDialog,.picker-panel,.dropdown-menu,.context-menu,.desktop-update-modal){
+html:root:root body :is(#calTimelinePane,.calendar-board,.day-detail-panel,.summary-card,.settings-card,.ai-daily-card,.ai-hub-shell,.note-card,.note-editor-card,.holiday-card,.holidays-summary-bubble,.pastel-picker,.vision-upload-card,.vision-confirm-card,.vision-loading-card,.aurora-ambient-bar,.calendar-controls,.plan-bubble,.tb-pomo-popover,.tb-opacity-popover,#cmdDialog,.picker-panel,.dropdown-menu,.context-menu,.desktop-update-modal){
  background:linear-gradient(144deg,rgba(var(--glass-rim),.13),transparent 32%,transparent 72%,rgba(var(--glass-rim),.06)),var(--glass-fill)!important;
  border:1px solid var(--glass-edge)!important;
  border-radius:var(--glass-radius)!important;
@@ -1025,9 +1025,7 @@ html:root body :is(.detail-eyebrow,.legend-item,.note-date-meta,.ai-hub-footnote
 html:root body :is(.view-subtitle,.hero-meta-row,.live-datetime){
  color:var(--text);font-weight:550;text-shadow:0 1px 3px rgba(var(--glass-base),.94)
 }
-html:root body :is(.settings-card,.ai-hub-shell,.aurora-ambient-bar,.note-card,.summary-card,.holiday-card,.day-detail-panel){
- --glass-fill:rgba(var(--glass-base),.72)
-}
+html:root body .day-detail-panel { --glass-fill:var(--panel-dense) }
 /* Keep snow in the background visible through the conversation, away from text. */
 @media (prefers-contrast: no-preference) {
   html:root:root:not([data-glass=off]) body #view-aurora-ai .ai-hub-shell {
@@ -1115,10 +1113,10 @@ html:root:root[data-theme="dark"] {
 }
 
 /* 1. Restore uniform Liquid Glass blur & translucency across ALL top-level cards (fixes unblurred Notes/Holidays) */
-html:root:root body :is(.note-card, .holiday-card, .settings-card, .plan-bubble, .aurora-ambient-bar, .summary-card, .ai-daily-card, .calendar-controls, .ai-hub-shell, .note-editor-card, .vision-upload-card, .vision-confirm-card, .vision-loading-card, .quick-input-box) {
-  --card-blur: var(--glass-blur);
-  --glass-fill: var(--lg-card-fill);
-  background-image: var(--glass-sheen) !important;
+html:root:root body :is(.note-card, .holiday-card, .holidays-summary-bubble, .pastel-picker, .settings-card, .plan-bubble, .aurora-ambient-bar, .summary-card, .ai-daily-card, .calendar-controls, .ai-hub-shell, .note-editor-card, .vision-upload-card, .vision-confirm-card, .vision-loading-card, .quick-input-box) {
+  --card-blur: var(--panel-filter);
+  --glass-fill: var(--panel-dense);
+  background-image: var(--panel-sheen) !important;
 }
 
 /* Keep calendar board & day detail panel at exact 0.56 alpha with matching Liquid Glass sheen */
@@ -2030,31 +2028,12 @@ html:root:root[data-theme="dark"] body .notes-sort-dropdown {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 14px 34px rgba(0, 6, 16, 0.52) !important;
 }
 
-/* 6. Translucent Liquid Glass: Holidays yearly summary banner & empty/plan/error states */
-html:root:root body .holidays-summary-bubble {
-  background-color: rgba(224, 248, 242, 0.50) !important;
-  background-image: var(--lg-landing-sheen) !important;
-  border: 1px solid rgba(0, 140, 114, 0.26) !important;
-  box-shadow: var(--lg-landing-shadow) !important;
-  backdrop-filter: blur(18px) saturate(165%) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
-}
-
-html:root:root[data-theme="dark"] body .holidays-summary-bubble {
-  background-color: rgba(9, 36, 44, 0.52) !important;
-  border-color: rgba(116, 242, 210, 0.28) !important;
-}
-
-html:root:root body .holidays-summary-bubble .holiday-overlap-note {
-  background-color: rgba(255, 255, 255, 0.42) !important;
-  border: 1px solid rgba(0, 120, 98, 0.18) !important;
-  backdrop-filter: none !important;
+/* Inner annotations share the field tint, without a second backdrop. */
+html:root:root body .holiday-overlap-note {
+  background-color: var(--lg-field) !important;
+  border: 1px solid var(--lg-field-edge) !important;
   -webkit-backdrop-filter: none !important;
-}
-
-html:root:root[data-theme="dark"] body .holidays-summary-bubble .holiday-overlap-note {
-  background-color: rgba(10, 30, 44, 0.46) !important;
-  border-color: rgba(154, 238, 224, 0.20) !important;
+  backdrop-filter: none !important;
 }
 
 html:root:root body :is(.empty-state, .ai-plan-card, .vision-error-card) {

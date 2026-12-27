@@ -826,8 +826,14 @@ pub async fn desktop_prepare_update(
     state: State<'_, AppState>,
 ) -> Result<Value, String> {
     let want_relaunch = relaunch.unwrap_or(false);
+    // Start the monotonic transfer clock after redirects and manifest checks.
+    // WebView event delivery can be delayed or batched by the window manager.
+    let started = std::sync::OnceLock::new();
     let progress = |percent: u8, received: u64| {
-        let _ = app.emit("aurora:update-progress", json!({ "percent": percent, "received": received }));
+        let elapsed = started.get_or_init(std::time::Instant::now).elapsed();
+        let _ = app.emit("aurora:update-progress", json!({
+            "percent": percent, "received": received, "elapsedMs": elapsed.as_secs_f64() * 1000.0
+        }));
     };
     #[cfg(windows)]
     {

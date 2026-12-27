@@ -48,6 +48,20 @@ async function checkWeekInChat(page) {
         WeekPlan.suggest("Öbür hafta final haftası mı?") ||
         WeekPlan.suggest("Bu hafta final haftası, işaretleme")) throw Error("Unexpected week proposal");
   });
+  await page.evaluate(()=>{
+    const prompts = () => [...document.querySelectorAll("#aiHubSuggestions [data-starter]")].map(b=>b.dataset.starter);
+    const first = prompts();
+    document.querySelector("#aiRefreshSuggestions").click();
+    const next = prompts();
+    if (first.length!==5 || new Set([...first,...next]).size!==10) throw Error("Repeated prompts");
+    const input=document.getElementById("aiHubInput");
+    input.value="Gönderilmemiş metin";
+    document.querySelector("#aiHubSuggestions [data-starter]").click();
+    if (input.value!=="Gönderilmemiş metin" || AuroraAiHub.sending) throw Error("Lost draft");
+    input.value="";
+    AuroraAiHub.startNewChat();
+    if (new Set([...next,...prompts()]).size!==10) throw Error("New chat repeated prompts");
+  });
   const count = () => page.evaluate(()=>DataStore.getAllItems().filter(i=>i.title==="Final haftası" && !i.time && i.type==="event").length);
   const before=await count();
   await page.fill("#aiHubInput","öbür haftam final haftası işaret o haftayı");
@@ -351,9 +365,10 @@ async function run(browser) {
   await page.click("#updModalInstallBtn");
   await page.waitForFunction(() => !!window.finishPrepare, null, {timeout:5000});
   await page.evaluate(()=>window.nativeEvents["aurora:update-progress"]({payload:{percent:0,received:0}}));
-  await page.waitForTimeout(850);
-  await page.evaluate(()=>window.nativeEvents["aurora:update-progress"]({payload:{percent:25,received:2500000}}));
-  assert.match(await page.locator("#updDownloadStatus").innerText(),/%25.*kaldı/);
+  // Native time progresses while the WebView delivers these events in one batch.
+  await page.evaluate(()=>window.nativeEvents["aurora:update-progress"]({payload:{percent:25,received:2500000,elapsedMs:500}}));
+  assert.match(await page.locator("#updDownloadStatus").innerText(),/%25 · 5 MB\/sn · .*2 sn kaldı/);
+  assert.equal(await page.locator("#desktopInstallEstimate").textContent(),await page.locator("#updDownloadStatus").textContent());
   assert.equal(await page.locator("#updDownloadProgress").evaluate(el=>el.value),25);
   assert.equal(await page.locator("#tbUpdate .inline-spinner").isVisible(),false);
   assert.equal(await page.locator("#tbUpdate span").innerText(),"%25");
@@ -370,6 +385,9 @@ async function run(browser) {
   // Edits may begin after approval, even on a tab that is now hidden.
   await page.evaluate(() => {
     document.getElementById("noteContentInput").value = "Taslak";
+    window.nativeEvents["aurora:update-progress"]({payload:{percent:99,received:10000000,elapsedMs:2000}});
+    window.nativeEvents["aurora:update-progress"]({payload:{percent:100,received:10000000,elapsedMs:3000}});
+    if(JSON.parse(localStorage.getItem("aurora_transfer_v1")).rate!==40) throw Error("Measured rate includes verification");
     window.finishPrepare();
   });
   await page.waitForFunction(()=>document.querySelector("#tbUpdate").getAttribute("aria-busy")==="false");
@@ -458,6 +476,27 @@ async function run(browser) {
     const logo=getComputedStyle(document.querySelector(".tb-logo"));
     if (logo.boxShadow!=="none" || logo.borderTopWidth!=="0px") throw Error("Framed logo");
   });
+  await page.locator("#calItemType").click();
+  await page.locator("#auroraPicker[role=listbox]").waitFor();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  assert.equal(await page.inputValue("#calItemType"),"reminder");
+  await page.locator("#calItemType").press("Space");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Enter");
+  assert.equal(await page.inputValue("#calItemType"),"event");
+  await page.click("#calItemTime");
+  await page.locator(".pastel-picker-time").waitFor();
+  await page.evaluate(()=>{
+    const picker=document.querySelector("#auroraPicker");
+    const p=picker.getBoundingClientRect(), anchor=document.querySelector("#calItemTime").getBoundingClientRect();
+    const top=Math.max(...["#auroraTitlebar",".sidebar"].map(s=>document.querySelector(s).getBoundingClientRect().bottom));
+    if (p.top<top || p.bottom>innerHeight || p.right>innerWidth || p.left<0 || (p.top<anchor.bottom && p.bottom>anchor.top))
+      throw Error("Clipped picker "+JSON.stringify([top,p,anchor]));
+    if (getComputedStyle(picker).backdropFilter==="none") throw Error("No glass on time picker");
+  });
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".pastel-picker-time",{state:"hidden"});
   // Exercise the packaged search UI with motion enabled, including the first frame.
   await page.locator("#cmdPaletteBtn").click({trial:true});
   await page.evaluate(()=>{
@@ -543,6 +582,17 @@ async function run(browser) {
   await checkSnow(page,true);
   await page.screenshot({path:"desktop-morning.png"});
   await media.send("Emulation.setEmulatedMedia", {features: []});
+  await page.evaluate(()=>Router.navigate("holidays"));
+  await page.waitForSelector(".holiday-toggle");
+  await page.evaluate(()=>{
+    const card=document.querySelector(".holiday-card");
+    const glass=getComputedStyle(card);
+    if (glass.backgroundColor!==getComputedStyle(document.querySelector(".settings-card")).backgroundColor ||
+        glass.backdropFilter==="none" || !glass.backgroundColor.includes("0.68")) throw Error("Holiday glass "+glass.backgroundColor+" "+glass.backdropFilter);
+    const toggle=card.querySelector(".holiday-toggle");
+    toggle.click();
+    if(toggle.getAttribute("aria-expanded")!=="true" || !card.classList.contains("is-expanded")) throw Error("Holiday disclosure");
+  });
   await page.evaluate(()=>Router.navigate("aurora-ai"));
   await checkWeekInChat(page);
   assert.deepEqual(await page.evaluate(()=>AuroraControls.runDirect([

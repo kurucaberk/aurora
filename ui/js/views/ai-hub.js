@@ -962,14 +962,11 @@ const AuroraAiHub = {
                 </div>
                 <h2>Bugün neyi kolaylaştıralım?</h2>
                 <p>Bir plan yapalım, Aurora’yı keşfedelim ya da biraz sohbet edelim.</p>
-                <div class="ai-hub-starters">
-                  <button type="button" class="ai-hub-starter-chip" data-starter="Bugünkü ve bu haftaki planlarımı kısaca özetle, öncelik sırası öner.">Bugünkü planımı özetle</button>
-                  <button type="button" class="ai-hub-starter-chip" data-starter="Yarın takvimimde boş bir saat bul ve çalışma süresi öner.">Boş saat bul</button>
-                  <button type="button" class="ai-hub-starter-chip" data-starter="Bugün çakışan işlerimi bul. Her biri için boş bir saat öner ve değiştirmeden önce onayımı bekle.">Çakışmaları çöz</button>
-                  ${window.__AURORA_DEMO_ADAPTER__ ? "" : '<button type="button" class="ai-hub-starter-chip" data-starter="Yarınki rutinlerim neler?">Yarınki rutinlerim</button>'}
-                  ${window.__AURORA_DEMO_ADAPTER__ ? "" : '<button type="button" class="ai-hub-starter-chip" data-starter="Zinciri kırma nedir, nasıl kullanırım?">Zinciri kırma nedir?</button>'}
+                <div class="ai-hub-starters" id="aiHubSuggestions" role="group" aria-label="Soru önerileri">
                   <button type="button" class="ai-hub-starter-chip" data-starter-img="1">${AURORA_ICONS.image}<span>Bilet tara</span></button>
                 </div>
+                <button type="button" class="ai-suggestion-refresh" id="aiRefreshSuggestions" aria-controls="aiHubSuggestions">${ICON_REFRESH} Farklı öneriler</button>
+                <span id="aiSuggestionStatus" role="status" class="ai-suggestion-status"></span>
               </div>
               <div class="ai-hub-messages is-hidden" id="aiHubMessages" role="log" aria-label="Sohbet" aria-relevant="additions"></div>
             </div>
@@ -1086,19 +1083,29 @@ const AuroraAiHub = {
       this.renderSessionList();
     });
 
-    document.querySelectorAll("#aiHubWelcome .ai-hub-starter-chip").forEach((chip) => {
-      chip.addEventListener("click", () => {
-        if (chip.dataset.starterImg) {
-          $("aiHubFileInput")?.click();
-          return;
-        }
-        const prompt = chip.dataset.starter || "";
-        const inp = $("aiHubInput");
-        if (inp && prompt) {
-          inp.value = prompt;
-          this.sendMessage();
-        }
-      });
+    $("aiRefreshSuggestions").addEventListener("click",()=>{
+      this.refreshStarters();
+      $("aiSuggestionStatus").textContent = "Yeni öneriler. " + this.lastStarters.join(", ");
+    });
+    window.addEventListener("aurora:viewchange",()=>{
+      if (Router.currentView === "aurora-ai" && !this.messages.length) {
+        this.refreshStarters();
+        this.renderWelcomeContext();
+      }
+    });
+    $("aiHubSuggestions").addEventListener("click", event => {
+      const chip = event.target.closest(".ai-hub-starter-chip");
+      if (!chip || this.sending) return;
+      if (chip.dataset.starterImg) return $("aiHubFileInput")?.click();
+      const prompt = chip.dataset.starter;
+      const field = $("aiHubInput");
+      if (!prompt || !field) return;
+      if (field.value.trim() || this.pendingImages.length) {
+        field.focus();
+        Toast.show("Önce taslağını gönder veya temizle.");
+        return;
+      }
+      this.sendMessage(prompt);
     });
 
     const inp = $("aiHubInput");
@@ -1305,6 +1312,7 @@ const AuroraAiHub = {
     this.sessionEpoch++;
     this.activeSessionId = "";
     this.messages = [];
+    this.refreshStarters();
     this.pendingImages = [];
     this.renderPendingImages();
     if ($("aiHubChatTitle")) $("aiHubChatTitle").textContent = "Yeni Sohbet";
@@ -1378,6 +1386,73 @@ const AuroraAiHub = {
     }
   },
 
+  refreshStarters() {
+    const list = $("aiHubSuggestions");
+    if (!list || this.messages.length) return;
+    const now = new Date();
+    const today = DateUtils.toLocalDateStr(now);
+    const pending = DataStore.getItemsByDate(today).filter(it=>!it.completed);
+    const evening = now.getHours() >= 18;
+    const demo = Boolean(window.__AURORA_DEMO_ADAPTER__);
+    const context = [
+      evening ? ["Yarına hazırlan","Yarınki planlarıma göre bu akşam ne hazırlayabilirim?"] :
+        ["Güne yön ver","Bugün için gerçekçi bir başlangıç planı öner."],
+      pending.length ? ["Önceliklerim","Bugün kalan işlerimi öncelik sırasına koy."] :
+        ["Boş saat bul","Yarın takvimimde boş bir saat bul ve çalışma süresi öner."],
+      ["Haftaya bak","Bu haftanın en yoğun günleri hangileri?"],
+      ["Kısa bir mola","Takvimime göre bir sonraki molayı ne zaman verebilirim?"],
+      ["Yarınki planım","Yarınki planlarımı saat sırasıyla özetle."],
+    ];
+    if (pending.length > 1) context.push(["Çakışmaları bul","Bugün çakışan planlarım var mı? Varsa uygun saatler öner."]);
+    if (!demo) context.push(["Yarınki rutinlerim","Yarınki rutinlerim neler?"]);
+    const ideas = [
+      ["Tatil fırsatları","Tatil fırsatlarını nasıl kullanırım?"],
+      ["Notları planla","Notlarımı takvime nasıl eklerim?"],
+      ["Günlük akış","Günlük akışı nasıl kullanırım?"],
+      ["Hızlı arama","Hızlı arama nasıl çalışır?"],
+      ["Sohbet edelim","Günüm hakkında bana bir soru sor."],
+      ["Birlikte düşünelim","Ertelediğim bir işi küçük adımlara bölmeme yardım et. Önce hangi iş olduğunu sor."],
+      ["Odak önerisi","Dikkatimi toplamak için kısa bir egzersiz öner."],
+    ];
+    if (!demo) ideas.push(
+      ["Zinciri kırma","Zinciri kırma nedir, nasıl kullanırım?"],
+      ["Doğum günleri","Doğum günü hatırlatıcısı nasıl eklenir?"],
+      ["Otomasyon kur","Otomasyon nasıl kurulur? Bir örnek verir misin?"],
+      ["Çekmeceyi keşfet","Çekmece ne işe yarar?"],
+      ["Odak Stüdyosu","Odak Stüdyosu nasıl kullanılır?"],
+      ["Yedekleme","Planlarımı nasıl yedeklerim?"]
+    );
+    // Remember only the previous labels, never titles, prompts or chat history.
+    const key = "aurora.starters.v1";
+    let previous = this.lastStarters;
+    if (!previous) {
+      try { previous = JSON.parse(localStorage.getItem(key)); } catch (_) {}
+    }
+    const seen = new Set(Array.isArray(previous) ? previous : []);
+    const pick = (pool,count) => {
+      const available = pool.filter(([label])=>!seen.has(label));
+      const result = [];
+      while (available.length && result.length < count) {
+        result.push(available.splice(Math.floor(Math.random()*available.length),1)[0]);
+      }
+      return result;
+    };
+    const next = [...pick(context,2),...pick(ideas,3)];
+    this.lastStarters = next.map(([label])=>label);
+    try { localStorage.setItem(key, JSON.stringify(this.lastStarters)); } catch (_) {}
+    const scan = list.querySelector("[data-starter-img]");
+    list.replaceChildren(...next.map(([label,prompt])=>{
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "ai-hub-starter-chip";
+      button.textContent = label;
+      button.title = prompt;
+      button.setAttribute("aria-label",label+" · "+prompt);
+      button.dataset.starter = prompt;
+      return button;
+    }),scan);
+  },
+
   renderWelcomeContext() {
     const pill = $("aiHubContextPill");
     const text = $("aiHubContextText");
@@ -1416,6 +1491,7 @@ const AuroraAiHub = {
 
     if (!this.messages.length) {
       welcome?.classList.remove("is-hidden");
+      if (!this.lastStarters) this.refreshStarters();
       this.renderWelcomeContext();
       box.classList.add("is-hidden");
       box.innerHTML = "";

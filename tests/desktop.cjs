@@ -484,6 +484,14 @@ async function run(browser) {
     const instance = year=>DataStore.getItemsByDate(year+"-12-26").find(i=>i.title==="Ford Son Binişim");
     if (instance(2019) || Annual.displayTitle(instance(2021))!=="Ford Son Binişim · 1. senesi" ||
         Annual.displayTitle(instance(2022))!=="Ford Son Binişim · 2. senesi" || instance(2020).id!==instance(2021).id) throw Error("Past anniversary");
+    for (const [year, label] of [[2020,"Başlangıç"],[2021,"1. senesi"],[2022,"2. senesi"]]) {
+      CalendarView.focusDate(year+"-12-26");
+      const cell = document.querySelector("#calendarGrid .cal-day-cell.is-selected");
+      const card = document.querySelector("#dayDetailPanel .day-item-card.is-anniversary");
+      if (!cell?.querySelector(".cal-pill.is-anniversary") || !cell.getAttribute("aria-label").includes("Yıl dönümü") ||
+          card?.querySelector(".anniversary-year")?.textContent!==label ||
+          card.querySelector(".type-pill-event") || !card.querySelector(".type-pill.is-anniversary")) throw Error("Anniversary marker "+year);
+    }
     DataStore.deleteItem(instance(2020).id);
     CalendarView.focusDate(originalDay);
     const kind=document.querySelector("#calItemType");
@@ -544,6 +552,14 @@ async function run(browser) {
   assert.match(first.filter,/blur/);
   assert.deepEqual(await page.evaluate(()=>window.firstSearchPaint),
     ["cmdInput",first.color,first.filter,0,0]);
+  const trigger = page.locator("#cmdPaletteBtn");
+  assert.equal(await trigger.getAttribute("aria-expanded"),"true");
+  assert.notEqual(await trigger.evaluate(n=>getComputedStyle(n).boxShadow),"none");
+  const rect = await trigger.boundingBox();
+  await page.mouse.click(rect.x+rect.width/2,rect.y+rect.height/2);
+  await page.waitForSelector("#cmdOverlay.is-hidden",{state:"attached",timeout:1000});
+  assert.equal(await trigger.getAttribute("aria-expanded"),"false");
+  await trigger.click();
   await page.screenshot({path:"desktop-search.png"});
   await page.keyboard.type("Takvim");
   await page.waitForTimeout(300);

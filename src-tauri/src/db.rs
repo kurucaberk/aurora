@@ -73,6 +73,12 @@ impl Database {
                 updated_at TEXT
             );
 
+            CREATE TABLE IF NOT EXISTS chat_organization (
+                session_id TEXT PRIMARY KEY REFERENCES chat_sessions(id) ON DELETE CASCADE,
+                group_name TEXT NOT NULL DEFAULT '',
+                trashed INTEGER NOT NULL DEFAULT 0
+            );
+
             CREATE TABLE IF NOT EXISTS chat_messages (
                 id TEXT PRIMARY KEY,
                 session_id TEXT,
@@ -630,8 +636,10 @@ impl Database {
         if let Ok(mut stmt) = conn.prepare(
             "SELECT s.id, s.title, s.created_at, s.updated_at,
                     (SELECT COUNT(*) FROM chat_messages m WHERE m.session_id = s.id) AS cnt,
-                    COALESCE((SELECT content FROM chat_messages m WHERE m.session_id = s.id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1), '') AS prev
-             FROM chat_sessions s ORDER BY s.updated_at DESC LIMIT ?1",
+                    COALESCE((SELECT substr(content,1,90) FROM chat_messages m WHERE m.session_id = s.id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1), '') AS prev,
+                    COALESCE(o.group_name,''), COALESCE(o.trashed,0)
+             FROM chat_sessions s LEFT JOIN chat_organization o ON o.session_id=s.id
+             ORDER BY s.updated_at DESC LIMIT ?1",
         ) {
             if let Ok(rows) = stmt.query_map(params![limit], |r| {
                 let prev_full: String = r.get(5)?;
@@ -640,6 +648,8 @@ impl Database {
                     title: r.get::<_, Option<String>>(1)?.unwrap_or_else(|| "Yeni Sohbet".to_string()),
                     created_at: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
                     updated_at: r.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                    group_name: r.get(6)?,
+                    trashed: r.get(7)?,
                     message_count: r.get(4)?,
                     preview: prev_full.chars().take(90).collect(),
                 })
@@ -672,6 +682,8 @@ impl Database {
             title: final_title,
             created_at: now.clone(),
             updated_at: now,
+            group_name: String::new(),
+            trashed: false,
             message_count: 0,
             preview: String::new(),
         })
@@ -732,9 +744,53 @@ impl Database {
         Ok(n > 0)
     }
 
+    pub fn organize_chats(&self, ids: &[String], op: &str, group: &str) -> Result<(), String> {
+        let name = group.trim();
+        if ids.is_empty() || name.chars().count() > 36 || name.chars().any(char::is_control) {
+            return Err("Sohbetleri ve grup adını kontrol et.".into());
+        }
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction().map_err(|e|e.to_string())?;
+        for id in ids {
+            let trash: bool = tx.query_row("SELECT COALESCE(o.trashed,0) FROM chat_sessions s
+                LEFT JOIN chat_organization o ON o.session_id=s.id WHERE s.id=?1",[id],|r| r.get(0))
+                .map_err(|_|"Sohbet artık mevcut değil.")?;
+            match op {
+                "trash" | "restore" => {
+                    tx.execute("INSERT INTO chat_organization(session_id,trashed) VALUES (?1,?2)
+                        ON CONFLICT(session_id) DO UPDATE SET trashed=excluded.trashed",
+                        params![id,op=="trash"]).map_err(|e|e.to_string())?;
+                }
+                "group" if !trash => {
+                    tx.execute("INSERT INTO chat_organization(session_id,group_name) VALUES (?1,?2)
+                        ON CONFLICT(session_id) DO UPDATE SET group_name=excluded.group_name",
+                        params![id,name]).map_err(|e|e.to_string())?;
+                }
+                "purge" if trash => {
+                    for sql in ["DELETE FROM chat_messages WHERE session_id=?1",
+                                "DELETE FROM chat_organization WHERE session_id=?1",
+                                "DELETE FROM chat_sessions WHERE id=?1"] {
+                        tx.execute(sql, [id]).map_err(|e|e.to_string())?;
+                    }
+                }
+                _ => return Err("Bu işlem seçili sohbetlere uygulanamaz.".into()),
+            }
+        }
+        tx.commit().map_err(|e|e.to_string())
+    }
+
+    pub fn set_generated_title(&self, id: &str, expected: &str, title: &str) -> Result<bool,String> {
+        // A user edit or trash operation while the model was running wins.
+        let n = self.conn.lock().unwrap().execute("UPDATE chat_sessions SET title=?1 WHERE id=?2 AND title=?3
+            AND NOT EXISTS(SELECT 1 FROM chat_organization WHERE session_id=?2 AND trashed=1)",
+            params![title,id,expected]).map_err(|e|e.to_string())?;
+        Ok(n > 0)
+    }
+
     pub fn delete_chat_session(&self, session_id: &str) -> Result<bool, String> {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction().map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM chat_organization WHERE session_id = ?1", [session_id]).map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM chat_messages WHERE session_id = ?1", [session_id])
             .map_err(|e| e.to_string())?;
         let n = tx.execute("DELETE FROM chat_sessions WHERE id = ?1", [session_id])
@@ -1702,6 +1758,28 @@ mod tests {
         assert!(db.item_exists("manual") && db.item_exists(&added[0].id));
         assert!(db.calendar_turn("a","hepsini kaldır",None).unwrap().2.is_empty());
         assert_eq!(db.list_items().len(),2);
+    }
+
+    #[test]
+    fn chat_groups_survive_trash_restore_and_partial_failures() {
+        let (_dir, db) = setup();
+        let ids = vec!["one".to_string(), "two".to_string()];
+        for id in &ids { db.append_chat_turn(id, "Soru", "Yanıt", &[], 0).unwrap(); }
+        db.organize_chats(&ids, "group", "Okul").unwrap();
+        assert!(db.organize_chats(&ids,"purge","").is_err());
+        db.organize_chats(&ids, "trash", "").unwrap();
+        assert!(db.list_chat_sessions(-1).iter().all(|s| s.trashed));
+        assert!(!db.set_generated_title("one","Soru","Taslak").unwrap());
+        db.organize_chats(&ids,"restore","").unwrap();
+        assert!(db.list_chat_sessions(-1).iter().all(|s| !s.trashed && s.group_name=="Okul"));
+        assert_eq!(db.get_chat_session("one").unwrap().messages.len(),2);
+        assert!(db.set_generated_title("one","Soru","Başlık").unwrap());
+        assert!(!db.set_generated_title("one","Soru","Geç başlık").unwrap());
+        db.organize_chats(&ids[..1],"trash","").unwrap();
+        assert!(db.organize_chats(&ids,"purge","").is_err());
+        assert_eq!(db.get_chat_session("one").unwrap().messages.len(),2);
+        db.organize_chats(&ids[..1],"purge","").unwrap();
+        assert!(db.get_chat_session("one").is_none());
     }
 
     #[test]

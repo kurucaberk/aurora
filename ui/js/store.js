@@ -11,11 +11,15 @@ const Annual = {
     const origin = this.originYear(item);
     return origin ? this.inYear(item,origin) : item.date;
   },
-  displayTitle(item) {
+  milestone(item) {
     const origin = this.originYear(item);
-    if (!origin) return item.title;
+    if (!origin) return "";
     const years = Number(item.date.slice(0,4)) - origin;
-    return item.title + (years > 0 ? " · " + years + ". senesi" : " · Başlangıç");
+    return years > 0 ? years + ". senesi" : "Başlangıç";
+  },
+  displayTitle(item) {
+    const milestone = this.milestone(item);
+    return milestone ? item.title + " · " + milestone : item.title;
   },
   source(kind, date, previous) {
     const leap = date.endsWith("-02-29") || (previous?.date === date && previous.source?.endsWith(":leap"));

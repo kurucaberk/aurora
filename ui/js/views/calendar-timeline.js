@@ -689,8 +689,15 @@ Object.assign(CalendarView, {
       this._tlDragState = null;
     }
 
-    const blocks = Array.isArray(data?.blocks) ? data.blocks : [];
-    const allDay = Array.isArray(data?.allDayItems) ? data.allDayItems : [];
+    // Native schedule blocks may omit source. Resolve projected occurrences by day and id.
+    const milestones = new Map(DataStore.getItemsByDate(this.selectedDate)
+      .filter(it => Annual.kind(it) === "anniversary").map(it => [it.id, it]));
+    const decorate = blocks => (Array.isArray(blocks) ? blocks : []).map(block => {
+      const occurrence = milestones.get(block.id);
+      return occurrence ? {...block, anniversary:true, title:Annual.displayTitle(occurrence)} : block;
+    });
+    const blocks = decorate(data?.blocks);
+    const allDay = decorate(data?.allDayItems);
     const freeSlots = Array.isArray(data?.freeSlots) ? data.freeSlots : [];
     const conflicts = Array.isArray(data?.conflicts) ? data.conflicts : [];
     const clientCtx = this.getClientDayContext(this.selectedDate);
@@ -773,7 +780,7 @@ Object.assign(CalendarView, {
       const p = Number(it.priority) || 0;
       const dot = p > 0 ? `<span class="cal-pill-prio-dot prio-${p}" aria-hidden="true"></span>` : "";
       topChips.push(
-        `<button type="button" class="cal-tl-allday-chip is-allday-item" data-tl-allday-id="${escapeHtml(it.id)}" title="${isPastDay ? escapeHtml(it.title) : "Düzenlemek veya saat eklemek için tıkla"}" ${isPastDay ? "disabled" : ""}>` +
+        `<button type="button" class="cal-tl-allday-chip is-allday-item${it.anniversary ? " is-anniversary" : ""}" data-tl-allday-id="${escapeHtml(it.id)}" title="${isPastDay ? escapeHtml(it.title) : "Düzenlemek veya saat eklemek için tıkla"}" ${isPastDay ? "disabled" : ""}>` +
         `${dot}<span>${escapeHtml(it.title)}</span></button>`
       );
     });
@@ -993,6 +1000,7 @@ Object.assign(CalendarView, {
       const el = document.createElement("div");
       el.className =
         `cal-tl-block ${block.type === "event" ? "is-event" : "is-note"}` +
+        (block.anniversary ? " is-anniversary" : "") +
         (block.completed ? " is-completed" : "") +
         (block.conflict ? " is-conflict" : "") +
         (block.duplicate ? " is-duplicate" : "") +
@@ -1014,7 +1022,7 @@ Object.assign(CalendarView, {
         el.title = "Saati değiştirmek için yukarı/aşağı sürükle • Düzenlemek için tıkla";
         el.tabIndex = 0;
         el.setAttribute("role","button");
-        el.setAttribute("aria-label", block.time + " " + block.title + " · Düzenle");
+        el.setAttribute("aria-label", block.time + " " + (block.anniversary ? "Yıl dönümü · " : "") + block.title + " · Düzenle");
         el.addEventListener("keydown", e => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();

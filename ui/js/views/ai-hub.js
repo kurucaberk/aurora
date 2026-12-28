@@ -1377,6 +1377,13 @@ const AuroraAiHub = {
   },
 
   renderReply(container, message) {
+    if (message._pending) {
+      container.setAttribute("role","status");
+      container.setAttribute("aria-live","polite");
+      container.innerHTML = '<span class="ai-progress-label"></span><span class="ai-progress-dots" aria-hidden="true"><i></i><i></i><i></i></span>';
+      container.firstElementChild.textContent = message.content;
+      return;
+    }
     const content = String(message.content || "").trim();
     if (message.role === "user") {
       container.textContent = content;
@@ -1742,30 +1749,21 @@ const AuroraAiHub = {
     }
     const histSnapshot = this.messages.filter(m => !m._pending && !m._failed).slice(-10).map((m) => ({ role: m.role, content: m.content }));
     this.messages.push({ role: "user", content: text || "Görseli incele", imagesCount: imgs.length });
-    this.messages.push({ role: "assistant", content: "Düşünüyor...", actions: [], _pending: true });
+    this.messages.push({ role: "assistant", content: "Düşünüyor", actions: [], _pending: true });
     this.renderMessages();
 
     let unlistenChunk = null;
     try {
       const tauriListen = window.__TAURI__?.event?.listen;
       if (typeof tauriListen === "function") {
-        let streamedText = "";
         unlistenChunk = await tauriListen("aurora:ai-chunk", (ev) => {
           const p = ev?.payload;
-          if (!p || (p.sessionId && p.sessionId !== targetSessionId)) return;
-          if (typeof p.delta !== "string" || !p.delta) return;
-          streamedText += p.delta;
-          if (this.activeSessionId !== targetSessionId) return;
-          const pendingMsg = this.messages.find((m) => m._pending);
-          if (pendingMsg) {
-            pendingMsg.content = streamedText;
-            const host = $("aiHubMessages");
-            const lastBody = host?.querySelector(".ai-hub-msg.is-assistant:last-child .ai-hub-msg-body");
-            if (lastBody) {
-              lastBody.innerHTML = this.formatReplyHtml(streamedText);
-              host.scrollTop = host.scrollHeight;
-            }
-          }
+          if (p?.sessionId !== targetSessionId || this.activeSessionId !== targetSessionId || p.phase !== "writing") return;
+          const pending = this.messages.find(m => m._pending);
+          if (!pending) return;
+          pending.content = "Yanıt yazılıyor";
+          const status = $("aiHubMessages")?.querySelector(".ai-progress-label");
+          if (status) status.textContent = pending.content;
         });
       }
       const intent = imgs.length ? {} : WeekPlan.command(text,pendingAnnual);

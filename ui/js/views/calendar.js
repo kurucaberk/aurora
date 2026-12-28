@@ -7,6 +7,10 @@ const CalendarView = {
   _editingOriginalTime: "",
   viewMode: "month", // "month" | "timeline"
   _gridDirty: true,
+  itemLabel(item) {
+    const kind = Annual.kind(item);
+    return [Annual.labels[kind], item.time, Annual.displayTitle(item)].filter(Boolean).join(" ");
+  },
   _lastScheduleData: null,
   _scheduleReqId: 0,
   _timelineScrollTop: null,
@@ -456,7 +460,7 @@ const CalendarView = {
 
       cell.setAttribute("aria-pressed",String(str===this.selectedDate));
       cell.setAttribute("aria-label",[DateUtils.formatLongTurkish(str),holiday?.name,
-        ...dayItems.map(item=>[item.time,Annual.displayTitle(item)].filter(Boolean).join(" ")),
+        ...dayItems.map(item=>this.itemLabel(item)),
         ...calExams.map(item=>item.course),calShift?.label].filter(Boolean).join(", "));
 
       const top = document.createElement("div");
@@ -503,9 +507,10 @@ const CalendarView = {
           const pill = document.createElement("span");
           const prio = Number(it.priority) || 0;
           const timeStateClass = DateUtils.getTimeStateClass(it, nowForGrid);
-          const shortWord = TextUtils.extractShortLabel(it);
+          const anniversary = Annual.kind(it) === "anniversary";
+          const shortWord = anniversary ? it.title : TextUtils.extractShortLabel(it);
           pill.className =
-            `cal-pill ${it.type === "event" ? "cal-pill-event" : "cal-pill-note"}` +
+            `cal-pill ${anniversary ? "is-anniversary" : it.type === "event" ? "cal-pill-event" : "cal-pill-note"}` +
             (it.completed ? " is-completed" : "") +
             (!it.completed && prio > 0 ? ` is-prio-${prio}` : "") +
             (timeStateClass ? ` ${timeStateClass}` : "");
@@ -514,6 +519,7 @@ const CalendarView = {
           pill.title = it.time
             ? `${it.time}${isPassedGrid ? " (Süresi Geçti)" : ""} · ${Annual.displayTitle(it)}${prioTxt}`
             : `${Annual.displayTitle(it)}${prioTxt}`;
+          if (anniversary) pill.title = Annual.labels.anniversary + " · " + pill.title;
           if (!it.completed && prio > 0) {
             const pDot = document.createElement("span");
             pDot.className = `cal-pill-prio-dot prio-${prio}`;
@@ -611,6 +617,7 @@ const CalendarView = {
           if (it.completed || st === "passed") dotClasses.push("is-done");
           else if (st === "urgent") dotClasses.push("is-urgent");
           else if (st === "soon") dotClasses.push("is-soon");
+          else if (Annual.kind(it) === "anniversary") dotClasses.push("is-anniversary");
           else dotClasses.push(it.type === "event" ? "is-event" : "is-note");
         });
         const maxDots = 3;
@@ -798,9 +805,12 @@ const CalendarView = {
 
       if (!item.projection) meta.appendChild(createCompleteButton(item));
 
+      const annualKind = Annual.kind(item);
+      const anniversary = annualKind === "anniversary";
+      if (anniversary) card.classList.add("is-anniversary");
       const typePill = document.createElement("span");
-      typePill.className = `type-pill ${item.type === "event" ? "type-pill-event" : "type-pill-note"}`;
-      typePill.textContent = Annual.labels[Annual.kind(item)] || (item.type === "event" ? "Etkinlik" : "Not");
+      typePill.className = `type-pill ${anniversary ? "is-anniversary" : item.type === "event" ? "type-pill-event" : "type-pill-note"}`;
+      typePill.textContent = Annual.labels[annualKind] || (item.type === "event" ? "Etkinlik" : "Not");
       const timeInfoDetail = DateUtils.getTimeState(item, nowDetail);
       const timePill = document.createElement("span");
       timePill.className = `time-pill${item.time ? "" : " is-allday"}${timeStateClass ? ` ${timeStateClass}` : ""}`;
@@ -847,7 +857,14 @@ const CalendarView = {
 
       const title = document.createElement("h4");
       title.className = "day-item-title";
-      title.textContent = Annual.displayTitle(item);
+      title.textContent = item.title;
+      const milestone = Annual.milestone(item);
+      if (milestone) {
+        const badge = document.createElement("span");
+        badge.className = "anniversary-year";
+        badge.textContent = milestone;
+        title.append(" ", badge);
+      }
 
       if (item.priority === 3) card.classList.add("redline");
 
@@ -978,6 +995,10 @@ const CalendarView = {
       const titleEl = document.createElement("span");
       titleEl.className = "cal-upcoming-title";
       titleEl.textContent = entry.title;
+      if (Annual.kind(entry.item) === "anniversary") {
+        dot.className = "anniversary-mark";
+        btn.setAttribute("aria-label", dateMain + ", " + this.itemLabel(entry.item));
+      }
       mid.append(dot, titleEl);
 
       const right = document.createElement("span");
@@ -1054,6 +1075,7 @@ const CalendarView = {
       for (const item of list.slice(0,4)) {
         const mark = node("i");
         mark.className = item.type==="note"?"note":item.priority>=2?"urgent":"";
+        if (Annual.kind(item) === "anniversary") mark.classList.add("is-anniversary");
         marks.append(mark);
       }
       const short = node("small",["Pzt","Sal","Çar","Per","Cum","Cmt","Paz"][i]);
@@ -1074,6 +1096,10 @@ const CalendarView = {
       for (const item of list.sort((a,b)=>a.time.localeCompare(b.time))) {
         const entry = node("span");
         entry.append(node("time",item.time||"Tüm gün"),node(item.completed?"s":"span",Annual.displayTitle(item)));
+        if (Annual.kind(item) === "anniversary") {
+          entry.className = "is-anniversary";
+          entry.title = this.itemLabel(item);
+        }
         group.append(entry);
         count++;
       }

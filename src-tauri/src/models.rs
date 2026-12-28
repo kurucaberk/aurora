@@ -143,6 +143,10 @@ pub struct ChatSessionSummary {
     pub title: String,
     pub created_at: String,
     pub updated_at: String,
+    #[serde(default)]
+    pub group_name: String,
+    #[serde(default)]
+    pub trashed: bool,
     pub message_count: i64,
     pub preview: String,
 }

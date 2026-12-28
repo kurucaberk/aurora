@@ -492,7 +492,11 @@ const CommandPalette = {
     const input = $("cmdInput");
     if (!overlay || !input) return;
 
-    $("cmdPaletteBtn")?.addEventListener("click", () => this.open());
+    const trigger = $("cmdPaletteBtn");
+    trigger?.setAttribute("aria-controls","cmdOverlay");
+    trigger?.setAttribute("aria-expanded","false");
+    trigger?.setAttribute("aria-haspopup","dialog");
+    trigger?.addEventListener("click", () => this.isOpen ? this.close() : this.open());
     $("homeCmdTriggerBtn")?.addEventListener("click", () => this.open());
     $("sidebarBrandBtn")?.addEventListener("click", () => Router.navigate("home"));
 
@@ -575,6 +579,7 @@ const CommandPalette = {
     if (this.isOpen) return;
     this.returnFocus = document.activeElement;
     this.isOpen = true;
+    $("cmdPaletteBtn")?.setAttribute("aria-expanded","true");
     this.selectedIndex = 0;
     const dialog = $("cmdDialog");
     overlay.inert = false;
@@ -600,6 +605,7 @@ const CommandPalette = {
     const overlay = $("cmdOverlay");
     if (!overlay || !this.isOpen) return;
     this.isOpen = false;
+    $("cmdPaletteBtn")?.setAttribute("aria-expanded","false");
     const previous = this.returnFocus;
     this.returnFocus = null;
     overlay.inert = true;

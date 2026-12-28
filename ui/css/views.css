@@ -1254,3 +1254,54 @@
   color: var(--secondary);
 }
 
+/* A single, static milestone motif for month, week, timeline and detail. */
+#view-calendar {
+  --anniversary-ink: #704000;
+  --anniversary-edge: #995800;
+  --anniversary-tint: rgba(255,193,73,.29);
+  --anniversary-star: polygon(50% 0,64% 35%,100% 50%,64% 65%,50% 100%,36% 65%,0 50%,36% 35%);
+}
+html[data-theme=dark] #view-calendar {
+  --anniversary-ink: #fff0bc;
+  --anniversary-edge: #ffda78;
+  --anniversary-tint: rgba(203,143,38,.26);
+}
+#view-calendar .calendar-legend {flex-wrap:wrap;row-gap:6px}
+#view-calendar .anniversary-mark,
+#view-calendar .is-anniversary:is(.cal-pill,.type-pill,.cal-tl-allday-chip)::before,
+#view-calendar .is-anniversary .cal-tl-block-time::before,
+#view-calendar #northAgenda .is-anniversary time::before {
+  content:"";display:inline-block;flex:none;vertical-align:middle;
+  width:1em;height:1em;background:var(--anniversary-edge);clip-path:var(--anniversary-star);
+}
+#view-calendar .is-anniversary .cal-tl-block-time::before,
+#view-calendar #northAgenda .is-anniversary time::before {margin-inline-end:4px}
+#view-calendar #calendarGrid .cal-m-dot.is-anniversary,
+#view-calendar #northWeek i.is-anniversary {
+  background:var(--anniversary-edge);border-radius:0;clip-path:var(--anniversary-star);transform:scale(1.4)
+}
+#view-calendar #northWeek [aria-pressed=true] i.is-anniversary {background:currentColor}
+#view-calendar .is-anniversary:is(.cal-pill,.type-pill,.cal-tl-allday-chip),
+#view-calendar .anniversary-year {
+  background:var(--anniversary-tint);color:var(--anniversary-ink)
+}
+#view-calendar .type-pill.is-anniversary {display:inline-flex;align-items:center;gap:4px}
+#view-calendar .day-item-card.is-anniversary {
+  background-image:linear-gradient(110deg,var(--anniversary-tint),transparent 78%);
+}
+#view-calendar .day-item-card.is-anniversary:not(.redline) {border-inline-start:3px solid var(--anniversary-edge)}
+#view-calendar .day-item-card.is-anniversary .day-item-title {overflow-wrap:anywhere}
+#view-calendar .anniversary-year {
+  display:inline-block;white-space:nowrap;vertical-align:middle;
+  padding:2px 8px;margin-inline-start:3px;border-radius:999px;font-size:12px;font-weight:650
+}
+#view-calendar #northAgenda .is-anniversary time {border-color:var(--anniversary-edge);min-width:75px}
+#view-calendar #calTimelinePane .cal-tl-block.is-anniversary:not(.is-conflict,.is-duplicate,.prio-border-3) {
+  --stripe:var(--anniversary-edge)
+}
+html:root body .sidebar #cmdPaletteBtn[aria-expanded=true] {
+  border-radius:50%;
+  background:var(--accent-soft)!important;
+  box-shadow:inset 0 0 0 1.5px var(--accent),0 0 16px var(--accent)!important;
+  box-shadow:inset 0 0 0 1.5px var(--accent),0 0 15px 2px color-mix(in srgb,var(--accent) 58%,transparent)!important;
+}

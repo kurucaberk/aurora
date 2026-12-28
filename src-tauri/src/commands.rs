@@ -286,7 +286,23 @@ pub async fn ai_optimize_prompt(payload: Value, state: State<'_, AppState>) -> R
 
 #[tauri::command]
 pub fn list_chat_sessions(state: State<'_, AppState>) -> Value {
-    json!({ "ok": true, "sessions": state.db.list_chat_sessions(60) })
+    json!({ "ok": true, "sessions": state.db.list_chat_sessions(-1) })
+}
+
+#[tauri::command]
+pub fn organize_chats(ids: Vec<String>, op: String, group: String, state: State<'_, AppState>) -> Result<Value,String> {
+    state.db.organize_chats(&ids,&op,&group)?;
+    Ok(json!({"ok":true}))
+}
+
+#[tauri::command]
+pub async fn generate_chat_title(id: String, expected: String, state: State<'_, AppState>) -> Result<Value,String> {
+    let session = state.db.get_chat_session(&id).ok_or("Sohbet bulunamadı.")?;
+    if session.title != expected { return Ok(json!({"ok":false})); }
+    let first = session.messages.iter().find(|m| m.role=="user").ok_or("İlk mesaj bulunamadı.")?;
+    let title = state.ai.chat_title(&first.content,&state.secrets).await;
+    let ok = state.db.set_generated_title(&id,&expected,&title)?;
+    Ok(json!({"ok":ok, "title":title}))
 }
 
 #[tauri::command]

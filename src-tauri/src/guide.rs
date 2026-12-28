@@ -122,6 +122,27 @@ fn habit_tip(summary: &Value) -> Option<&'static str> {
     })
 }
 
+fn overview(q: &str) -> bool {
+    matches!(q.strip_prefix("aurora ").unwrap_or(q),
+        "yardim" | "neler yapabilirsin" | "ne yapabilirsin" | "ne yapabiliyorsun" |
+        "neler yapabiliyorsun" | "yetkinliklerin neler" | "hangi ozellikler var" |
+        "neler yapabilirsin anlat" | "ozelliklerin neler" | "nedir aurora" | "nasil kullanilir aurora")
+        || matches!(q, "aurora nedir" | "aurora nasil kullanilir")
+}
+
+pub(crate) fn short_title(message: &str) -> String {
+    let q = words(message);
+    if overview(&q) { return "Aurora’nın özellikleri".into(); }
+    if matches!(q.as_str(), "merhaba" | "selam" | "gunaydin" | "naber") {
+        return "Tanışma ve sohbet".into();
+    }
+    if q.contains("yil donum") { return "Yıl dönümü planı".into(); }
+    if let Some(t) = topic(&q) { return t.name.to_string(); }
+    let title = message.split_whitespace().take(5).collect::<Vec<_>>().join(" ");
+    let title: String = title.trim_matches(['.',',','?','!']).chars().take(42).collect();
+    if title.is_empty() { "Yeni sohbet".into() } else { title }
+}
+
 pub(crate) fn route(message: &str, history: &[Value], summary: &Value) -> Response {
     use Response::*;
     let text = words(message);
@@ -132,9 +153,13 @@ pub(crate) fn route(message: &str, history: &[Value], summary: &Value) -> Respon
     if matches!(q, "tesekkurler" | "tesekkur ederim" | "sag ol" | "sagol") {
         return Local("Rica ederim! Başka bir şeye takılırsan buradayım.".into(),None);
     }
-    if matches!(q, "yardim" | "neler yapabilirsin" | "ne yapabilirsin" | "aurora nedir" | "aurora nasil kullanilir" | "hangi ozellikler var") {
-        let names = TOPICS.iter().map(|t| t.name).collect::<Vec<_>>().join(", ");
-        return Local(format!("Aurora’da şu konularda yardımcı olabilirim: {names}.\n\nÖrneğin “Zinciri kırma nasıl çalışır?” diye sorabilir veya “Ders modunu başlat” yazabilirsin."),None);
+    if overview(q) {
+        return Local("Planlarını düzenlemene ve Aurora’yı kullanmana yardımcı olabilirim. Şunları deneyebilirsin\n\n- **Takvim** — “Yarın 14.30’da proje toplantısı ekle.”\n- **Rutinler** — “Yarınki rutinlerim neler?”\n- **Özel günler** — “12 Haziran’ı evlilik yıl dönümüm olarak kaydet.”\n- **Alışkanlıklar** — “Zinciri kırma nasıl çalışır?”\n\nBaşka örnekler için “başka” yazabilirsin.".into(),None);
+    }
+    if matches!(q,"baska"|"devam"|"devam et"|"baska ne var"|"baska neler"|"baska neler yapabiliyorsun")
+        && history.iter().rev().find(|m| m["role"]=="user")
+            .and_then(|m| m["content"].as_str()).is_some_and(|s| overview(&words(s))) {
+        return Local("Bunları da deneyebilirsin\n\n- **Odak** — “Ders modunu başlat.”\n- **Görsel** — Bir bilet görseli ekleyip tarihini ve saatini bulmamı iste.\n- **Planlama** — “Bu hafta hangi saatlerim boş?”\n- **Sohbet** — “Sınav döneminde motivasyonumu nasıl korurum?”".into(),None);
     }
 
     if includes(q,&["beni ne kadar taniyorsun", "benim hakkimda ne", "neler ogrendin", "profilimde ne var", "hafizanda ne var"])
@@ -207,6 +232,16 @@ mod tests {
 
     fn route(q: &str, history: &[Value]) -> Response {
         super::route(q,history,&Value::Null)
+    }
+
+    #[test]
+    fn capability_followup_is_local_and_scoped() {
+        let first = "neler yapabiliyorsun?";
+        assert_eq!(super::short_title(first), "Aurora’nın özellikleri");
+        assert!(matches!(route(first,&[]), Response::Local(s,None) if s.contains("Takvim") && s.contains("Alışkanlıklar")));
+        let history = [json!({"role":"user","content":first}), json!({"role":"assistant","content":"... "})];
+        assert!(matches!(route("başka",&history), Response::Local(s,None) if s.contains("Odak")));
+        assert!(!matches!(route("başka",&[]), Response::Local(s,_) if s.contains("Odak")));
     }
 
     #[test]

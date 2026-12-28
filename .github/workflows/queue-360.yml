@@ -1,0 +1,45 @@
+name: Aurora 3.6.0 · Testlerden sonra yayımla
+on:
+  push:
+    branches: ['queue/aurora-3.6.0-integrity']
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Verify sources and require the complete 3.6.0 test suite
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: "4af302aeccc505fce7fadda8acc44c42c1d31e059a61d68155ebc03b5af6a1f7"
+          CHECKS: "52334468906"
+        run: |
+          set -euo pipefail
+          test "$(gh run view "$CHECKS" -R "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = "$SOURCE"
+          # Retry only an unassigned runner timeout. Never treat a test failure as a pass.
+          wait_for_run() {
+            local id="$1" attempt before
+            for attempt in 1 2 3; do
+              if gh run watch "$id" -R "$GITHUB_REPOSITORY" --exit-status --interval 25; then
+                test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq .conclusion)" = success
+                return
+              fi
+              if [ "$attempt" -ge 3 ]; then return 1; fi
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs" | jq -e '
+                [.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")] |
+                length > 0 and all(.[]; .conclusion == "cancelled" and .runner_id == 0 and (.steps | length)==0)' >/dev/null || return 1
+              before=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq .run_attempt)
+              gh run rerun "$id" --failed -R "$GITHUB_REPOSITORY"
+              for n in {1..12}; do
+                sleep 5
+                [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq .run_attempt)" -gt "$before" ] && break
+              done
+            done
+          }
+          wait_for_run "$CHECKS"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/3.6.0" --jq .object.sha)" = "$SOURCE"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v3.6.0" --silent 2>/dev/null; then exit 1; fi
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref release/3.6.0 -f tag=v3.6.0 -f create_tag=true -f windows_only=false -f use_intel_runner=true

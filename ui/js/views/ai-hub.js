@@ -973,6 +973,7 @@ const AuroraAiHub = {
                   <button type="button" id="aiTitleTrigger" class="ai-hub-chat-title" title="Sohbeti yeniden adlandır" aria-labelledby="aiHubChatTitle aiTitleAction">
                     <span id="aiHubChatTitle">Yeni Sohbet</span><span hidden id="aiTitleAction">Sohbeti yeniden adlandır</span>
                   </button>
+                  <span id="aiTitleMeasure" aria-hidden="true" hidden></span>
                   <input id="aiTitleInput" aria-label="Sohbet adı" type="text" autocomplete="off" maxlength="80" enterkeyhint="done" hidden>
                 </div>
               </div>
@@ -1092,11 +1093,16 @@ const AuroraAiHub = {
       if (!jump.hidden && stage.scrollHeight-stage.scrollTop-stage.clientHeight < 48) jump.hidden = true;
     },{passive:true});
     const titleInput = $("aiTitleInput");
+    const measure = $("aiTitleMeasure");
+    const fitTitle = () => { measure.textContent = titleInput.value; };
+    titleInput.addEventListener("input", fitTitle);
     $("aiTitleTrigger").addEventListener("click", () => {
       if (this.sending || this.historyBusy) return Toast.show("İşlem tamamlanınca sohbet adını değiştirebilirsin.");
       const original = $("aiHubChatTitle").textContent;
       this.titleEdit = {id:this.activeSessionId,original};
       titleInput.value = original;
+      fitTitle();
+      measure.hidden = false;
       $("aiTitleTrigger").hidden = true;
       titleInput.hidden = false;
       titleInput.focus({preventScroll:true});
@@ -1348,6 +1354,7 @@ const AuroraAiHub = {
     const input = $("aiTitleInput");
     const title = input.value.trim();
     input.hidden = true;
+    $("aiTitleMeasure").hidden = true;
     $("aiTitleTrigger").hidden = false;
     if (focus) $("aiTitleTrigger").focus({preventScroll:true});
     if (!save || !title || edit.id !== this.activeSessionId || title === edit.original) return;

@@ -132,7 +132,11 @@ async function checkWeekInChat(page) {
   assert.equal(await count(),before);
   assert.match(await page.locator("#aiHubMessages .ai-hub-msg").last().innerText(),/7 kaydı kaldırdım/);
   await page.click("#aiTitleTrigger");
+  await page.fill("#aiTitleInput","İ");
+  const narrowTitle=await page.locator("#aiTitleInput").boundingBox();
   await page.fill("#aiTitleInput","Final takvimi");
+  const wideTitle=await page.locator("#aiTitleInput").boundingBox();
+  assert(narrowTitle.width<18 && wideTitle.width>narrowTitle.width && wideTitle.x===narrowTitle.x);
   await page.press("#aiTitleInput","Enter");
   await page.waitForFunction(()=>document.querySelector("#aiHubChatTitle").textContent==="Final takvimi");
   assert(await page.evaluate(()=>window.calls.some(c=>c.cmd==="rename_chat_session" && c.args.id==="week")));

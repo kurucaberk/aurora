@@ -745,9 +745,9 @@ html.web-app .notes-past-section {
 /* Identical type, line box and origin in reading and editing mode. */
 #view-aurora-ai .ai-hub-topbar-left { flex:1; min-width:0 }
 #view-aurora-ai .ai-hub-topbar-right { flex:none }
-.ai-title-slot { flex:1; min-width:0 }
-#view-aurora-ai :is(#aiTitleTrigger, #aiTitleInput) {
-  display:block; box-sizing:border-box; width:100%; min-width:0;
+.ai-title-slot { position:relative; flex:0 1 auto; min-width:6px; max-width:100% }
+#view-aurora-ai :is(#aiTitleTrigger, #aiTitleInput, #aiTitleMeasure) {
+  display:block; box-sizing:border-box; width:max-content; max-width:100%; min-width:0;
   height:44px; margin:0; padding:0 2px; text-align:start;
   font-family:inherit; font-size:14px; line-height:1.4; letter-spacing:-.015em; font-weight:650;
   color:var(--text); background:transparent !important; border:none !important;
@@ -755,10 +755,12 @@ html.web-app .notes-past-section {
 }
 #view-aurora-ai .ai-title-slot [hidden] { display:none !important }
 #aiTitleTrigger { cursor:text; text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
-#aiTitleInput { caret-color:var(--accent) }
+/* Natural glyph advances drive the width without a layout read on each keystroke. */
+#view-aurora-ai #aiTitleMeasure { visibility:hidden; white-space:pre; overflow:hidden }
+#view-aurora-ai #aiTitleInput { position:absolute; inset:0; width:100%; caret-color:var(--accent) }
 #aiTitleInput::selection { color:var(--text); background:var(--accent-soft) }
 @media (max-width:768px), (any-pointer:coarse) {
-  #view-aurora-ai :is(#aiTitleTrigger, #aiTitleInput) { font-size:max(16px,1rem) !important }
+  #view-aurora-ai :is(#aiTitleTrigger, #aiTitleInput, #aiTitleMeasure) { font-size:max(16px,1rem) !important }
 }
 /* The status is a transient part of the transcript, with no second author card. */
 #aiHubMessages .ai-progress {

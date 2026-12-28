@@ -319,7 +319,7 @@ html:root:not([data-pointer-focus]) body :is(button,a,[role=tab],input,textarea,
  outline:2px solid var(--accent)!important;outline-offset:2px
 }
 @supports selector(:focus-visible){
- html:root body :is(button,a,[role=tab],[tabindex]):focus:not(:focus-visible){outline:none!important;box-shadow:none!important}
+ html:root[data-pointer-focus] body :is(button,a,[role=tab],[tabindex]):focus:not(:focus-visible){outline:none!important}
 }
 html:root:not([data-glass="off"]) body :is(.tb-pomo-popover,.tb-opacity-popover,.picker-panel,.dropdown-menu,.context-menu,.desktop-update-modal){
  background-color:var(--glass-fill, var(--surface));background-image:var(--glass-sheen);color:var(--text);border-color:var(--glass-edge, var(--border));box-shadow:var(--glass-shadow, var(--shadow-md));-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur)
@@ -554,7 +554,7 @@ html body #northPortrait .portrait-list button[aria-pressed=true]{background:var
 #northPortrait .portrait-list button[aria-pressed=true]::after {
   content:"";position:absolute;right:7px;top:7px;
 }
-html body #northPortrait .portrait-list button:focus-visible{outline:3px solid var(--accent)!important;outline-offset:4px}
+html:not([data-pointer-focus]) body #northPortrait .portrait-list button:focus-visible{outline:3px solid var(--accent)!important;outline-offset:4px}
 #northPortrait .portrait-list button:hover{border-color:var(--accent)}
 @media(prefers-reduced-motion:no-preference){#northPortrait button:hover .north-avatar{transform:translateY(-2px)}#northPortrait .north-avatar{transition:transform .16s ease-out}}
 .day-scale{position:relative;height:18px;margin:0 5px;font:600 11px/1.4 system-ui;font-variant-numeric:tabular-nums;color:var(--muted)}
@@ -672,7 +672,7 @@ html body #aiHubMessages .is-user .ai-hub-msg-text{white-space:pre-wrap}
 #aiHubMessages .ai-hub-msg-text .chat-heading{font-weight:700}
 #aiHubMessages code{background:var(--accent-soft);color:var(--text);padding:2px 5px;border-radius:6px}
 #aiToneSample{font:450 15px/1.55 system-ui;color:var(--text);padding:12px 15px;background:var(--accent-soft);border-radius:14px;margin:10px 0 0}
-html body #aiToneSelector button:focus-visible{outline:3px solid var(--accent)!important;outline-offset:3px}
+html:not([data-pointer-focus]) body #aiToneSelector button:focus-visible{outline:3px solid var(--accent)!important;outline-offset:3px}
 @media(max-width:600px){html body #aiHubMessages .ai-hub-msg .ai-hub-bubble{padding:12px 14px;max-width:97%}}
 
 html.desktop-app #tbUpdate.is-update-available{background:var(--accent);color:var(--on-accent)}

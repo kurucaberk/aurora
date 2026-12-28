@@ -72,7 +72,7 @@ async function checkWeekInChat(page) {
     input.value="";
     const sample=document.createElement("div");
     AuroraAiHub.renderReply(sample,{_pending:true,content:"Düşünüyor"});
-    if (sample.getAttribute("role")!=="status" || sample.querySelectorAll(".ai-progress-dots i").length!==3) throw Error("Missing status");
+    if (sample.getAttribute("role")!=="status" || sample.querySelectorAll(".ai-pulse path").length!==3) throw Error("Missing status");
     AuroraAiHub.startNewChat();
     if (new Set([...next,...prompts()]).size!==10) throw Error("New chat repeated prompts");
   });
@@ -131,6 +131,11 @@ async function checkWeekInChat(page) {
   await page.waitForFunction(()=>!AuroraAiHub.sending);
   assert.equal(await count(),before);
   assert.match(await page.locator("#aiHubMessages .ai-hub-msg").last().innerText(),/7 kaydı kaldırdım/);
+  await page.click("#aiTitleTrigger");
+  await page.fill("#aiTitleInput","Final takvimi");
+  await page.press("#aiTitleInput","Enter");
+  await page.waitForFunction(()=>document.querySelector("#aiHubChatTitle").textContent==="Final takvimi");
+  assert(await page.evaluate(()=>window.calls.some(c=>c.cmd==="rename_chat_session" && c.args.id==="week")));
 }
 
 async function checkSnow(page, reduced) {
@@ -265,6 +270,7 @@ async function run(browser) {
     window.nativeEvents = {};
     window.__TAURI__ = { event: {listen:async (name,fn)=>{window.nativeEvents[name]=fn;}}, core: { invoke: async (cmd, args) => {
       window.calls.push({cmd, args});
+      if (cmd === "rename_chat_session") return {ok:true,id:args.id,title:args.title};
       if (cmd === "create_chat_session") return {ok:true,session:{id:"week",title:args.title}};
       if (cmd === "ai_chat") {
         if (args.payload.undoLast) return {reply:"7 kaydı kaldırdım",actions:[],added:[],removed:window.createdDays.map(i=>i.id)};
@@ -718,16 +724,18 @@ async function run(browser) {
   const profile = page.locator('.sidebar-footer .nav-item[data-view=settings]');
   await profile.click();
   await page.waitForSelector("#view-settings.is-active");
+  await page.mouse.move(2,2);
   await page.waitForTimeout(420);
-  await page.waitForSelector('#view-settings.is-active');
   for (const theme of ["light", "dark"]) {
     await page.evaluate(t=>ThemeManager.apply(t),theme);
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
     assert.deepEqual(await profile.evaluate(el=>{
       const css=getComputedStyle(el);
-      return [css.outlineStyle,css.boxShadow,css.borderTopColor,el.hasAttribute("data-glint")];
-    }),["none","none","rgba(0, 0, 0, 0)",false]);
+      return [css.outlineStyle,css.boxShadow.includes("15px"),css.borderTopColor,el.hasAttribute("data-glint")];
+    }),["none",true,"rgba(0, 0, 0, 0)",false]);
   }
+  await profile.hover();
+  await page.waitForFunction(()=>document.querySelector('.sidebar-footer [data-view=settings]').dataset.glint==="round");
   await emulate("more");
   await page.waitForTimeout(350);
   assert.ok((await surfaces()).every(([,filter]) => filter === "none"));

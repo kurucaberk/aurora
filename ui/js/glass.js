@@ -53,18 +53,17 @@
 
   const fine = matchMedia("(hover: hover) and (pointer: fine)");
   const controls = "button,a[href],[role=button],[role=tab],summary";
-  const skip = ":disabled,[aria-disabled=true],.cal-tl-hour-hit,.history-scrim,.day-pin,.tour-image,.sidebar-brand,#sidebarBrandBtn,.sidebar-footer [data-view=settings],.brand,.cal-day-cell,.ai-hub-session-btn,.cal-tl-block,.tb-win-btn";
+  const skip = ":disabled,[aria-disabled=true],.cal-tl-hour-hit,.history-scrim,.day-pin,.tour-image,.sidebar-brand,#sidebarBrandBtn,.brand,.cal-day-cell,.ai-hub-session-btn,.cal-tl-block,.tb-win-btn";
   // Other controls inherit their own radius. Do not measure an element on hover.
-  const round = ".icon-action-btn, .icon-btn, #cmdPaletteBtn, #aiHubToggleSbBtn, #aiHubClosePrefsBtn, #aiHubAttachBtn, .ai-hub-session-del, .aurora-ambient-refresh";
+  const round = ".sidebar-footer [data-view=settings], .icon-action-btn, .icon-btn, #cmdPaletteBtn, #aiHubToggleSbBtn, #aiHubClosePrefsBtn, #aiHubAttachBtn, .ai-hub-session-del, .aurora-ambient-refresh";
   const pill = ".nav-item, .nav-links a, .btn, .btn-soft, .btn-primary, .btn-ghost, .chip, .cal-mode-btn, .filter-pill, .demo-bar-btn, .tour-picker button";
   let current;
   function clear() {
     current?.removeAttribute("data-glint");
     current = null;
   }
-  let moving = null;
   function illuminate(next) {
-    if (moving?.contains(next) || root.hasAttribute("data-aurora-gesture")) return;
+    if (root.hasAttribute("data-aurora-gesture")) return;
     if (current === next) return;
     clear();
     if (!next || next.matches(skip)) return;
@@ -72,75 +71,16 @@
     next.dataset.glint = next.matches(round) ? "round" : next.matches(pill) ? "pill" : "soft";
   }
   function enter(event) {
-    if (!fine.matches || event.pointerType === "touch" || moving?.contains(event.target)) return;
+    if (!fine.matches || event.pointerType === "touch") return;
     illuminate(event.target.closest?.(controls));
   }
 
-  // desktop/core.js sets the platform class after this deferred script runs.
-  document.addEventListener("DOMContentLoaded", () => {
-    if (!root.classList.contains("platform-macos")) return;
-    // A trackpad can dispatch pointer crossings before the first scroll, at
-    // a scroll limit, or during a pinch. Isolate only decorative pointer work.
-    let quietTimer = 0;
-    function resumePointer() {
-      clearTimeout(quietTimer);
-      root.removeAttribute("data-aurora-gesture");
-      if (!moving && fine.matches && document.hasFocus()) {
-        const nodes = document.querySelectorAll(":hover");
-        illuminate(nodes[nodes.length-1]?.closest(controls));
-      }
-    }
-    function onGesture() {
-      if (!root.hasAttribute("data-aurora-gesture")) {
-        root.setAttribute("data-aurora-gesture","");
-        clear();
-      }
-      clearTimeout(quietTimer);
-      quietTimer = setTimeout(resumePointer,160);
-    }
-    for (const type of ["wheel","gesturestart","gesturechange","gestureend"]) {
-      window.addEventListener(type,onGesture,{passive:true,capture:true});
-    }
-    for (const type of ["blur","pagehide","aurora:viewchange"]) {
-      window.addEventListener(type,()=>{
-        clearTimeout(quietTimer);
-        root.removeAttribute("data-aurora-gesture");
-      });
-    }
-    const idle = 160;
-    let timer = 0;
-    let last = 0;
-    function finish(restore) {
-      clearTimeout(timer);
-      timer = 0;
-      const panel = moving;
-      if (!panel) return;
-      moving = null;
-      panel.removeAttribute("data-mac-scrolling");
-      if (restore && fine.matches && panel.isConnected && panel.matches(":hover")) {
-        illuminate(panel.querySelector(":is(" + controls + "):hover"));
-      }
-    }
-    function settle() {
-      const wait = idle - (performance.now() - last);
-      if (wait > 0) timer = setTimeout(settle, Math.ceil(wait));
-      else finish(true);
-    }
-    document.addEventListener("scroll", ({target}) => {
-      if (target !== moving) {
-        if (!(target instanceof HTMLElement) || target.matches("input,textarea,select")) return;
-        finish(false);
-        moving = target;
-        if (current && moving.contains(current)) clear();
-        moving.setAttribute("data-mac-scrolling", "");
-      }
-      last = performance.now();
-      if (!timer) timer = setTimeout(settle, idle);
-    }, {passive:true,capture:true});
-    for (const type of ["blur","pagehide","aurora:viewchange"]) {
-      window.addEventListener(type, () => finish(false));
-    }
-  }, {once:true});
+  window.addEventListener("aurora:mac-motion", ({detail}) => {
+    if (detail.active) return clear();
+    if (!detail.restore || !fine.matches || !document.hasFocus()) return;
+    const hovered = document.querySelectorAll(":hover");
+    illuminate(hovered[hovered.length-1]?.closest(controls));
+  });
 
   document.addEventListener("pointerover", enter, {passive:true});
   document.addEventListener("pointerout", event => {

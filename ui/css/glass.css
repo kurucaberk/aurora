@@ -1093,7 +1093,6 @@ html:root:root:root body .segmented-control[data-lg-track] > .segment-btn:focus,
 html:root:root:root body .segmented-control[data-lg-track] > .segment-btn:active,
 html:root:root:root body .segmented-control[data-lg-track] > .segment-btn.is-selected {
   border: 0 !important;
-  outline: none !important;
   box-shadow: none !important;
   transition: color 200ms ease, transform 140ms cubic-bezier(0.32, 1.18, 0.36, 1) !important;
 }
@@ -1319,10 +1318,19 @@ html:root:root:root:not([data-glass="off"]) body :is(.sidebar #northAdd, #northA
     0 6px 18px -4px rgba(0, 68, 56, 0.34) !important;
 }
 
-/* The portrait is the control. Only Tab navigation adds a focus outline. */
+/* Keep the shared glass glow separate from the keyboard-only outline.
+   In the compact bar Settings already uses the same lens as every other tab. */
 html:root:root body .sidebar .sidebar-footer .nav-item[data-view="settings"] {
-  box-shadow: none !important;
   border-color: transparent !important;
+  box-shadow: none !important;
+}
+html:root:root body .sidebar .sidebar-footer .nav-item[data-view="settings"]:is(.is-active,[data-glint="round"]) {
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / 38%),
+    0 0 15px var(--profile-light, rgb(0 125 106 / 38%)), var(--lg-hover-glow) !important;
+}
+html[data-theme="dark"] .sidebar-footer { --profile-light: rgb(104 248 218 / 48%) }
+html[data-pointer-focus] body .sidebar .nav-item[data-view="settings"]:focus {
+  outline: none !important;
 }
 
 /* 10. Desktop titlebar / popover buttons Liquid Glass parity (matches web buttons, zero layout shift on hover) */

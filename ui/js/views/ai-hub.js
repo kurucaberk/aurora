@@ -893,6 +893,8 @@ const WeekPlan = {
 const AuroraAiHub = {
   sessions: [],
   activeSessionId: "",
+  draftTitle: "",
+  titleEdit: null,
   messages: [],
   pendingImages: [],
   historyOpen: true,
@@ -967,7 +969,18 @@ const AuroraAiHub = {
                 <button type="button" class="icon-action-btn" id="aiHubToggleSbBtn" aria-controls="aiHubSidebar" title="Sohbet geçmişini göster / gizle" aria-label="Geçmişi aç/kapat">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="9" y1="3" x2="9" y2="21"></line></svg>
                 </button>
-                <span class="ai-hub-chat-title" id="aiHubChatTitle">Yeni Sohbet</span>
+                <button type="button" id="aiTitleTrigger" title="Sohbeti yeniden adlandır" aria-labelledby="aiHubChatTitle aiTitleAction" aria-controls="aiTitleForm" aria-expanded="false">
+                  <span class="ai-hub-chat-title" id="aiHubChatTitle">Yeni Sohbet</span>
+                  <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M15 5l4 4M4 20l5-1L21 7a2.83 2.83 0 0 0-4-4L5 15z"/></svg>
+                  <span hidden id="aiTitleAction">Sohbeti yeniden adlandır</span>
+                </button>
+                <form id="aiTitleForm" hidden novalidate>
+                  <input id="aiTitleInput" type="text" aria-label="Sohbet adı" autocomplete="off" placeholder="Sohbet adı" maxlength="80" enterkeyhint="done" required>
+                  <button type="button" id="aiTitleCancel" aria-label="Vazgeç" title="Vazgeç (Esc)">
+                    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                  </button>
+                  <button type="submit" id="aiTitleSave">Kaydet</button>
+                </form>
               </div>
               <div class="ai-hub-topbar-right">
                 <button type="button" class="ai-hub-prefs-btn" id="aiHubOpenPrefsBtn" title="AI Kişiselleştirme ve Talimatlar">
@@ -1068,6 +1081,43 @@ const AuroraAiHub = {
     this.setHistory(!this.compact.matches);
     this.compact.addEventListener("change", e => this.setHistory(!e.matches));
     $("aiHubNewChatBtn").addEventListener("click", () => this.startNewChat());
+    const titleInput = $("aiTitleInput");
+    $("aiTitleTrigger").addEventListener("click", () => {
+      if (this.sending || this.historyBusy) return Toast.show("İşlem tamamlanınca sohbet adını değiştirebilirsin.");
+      this.titleEdit = {id:this.activeSessionId};
+      titleInput.value = this.activeSessionId ? $("aiHubChatTitle").textContent : this.draftTitle;
+      $("aiTitleForm").hidden = false;
+      $("aiTitleTrigger").setAttribute("aria-expanded","true");
+      $("aiTitleForm").closest("header").classList.add("is-renaming");
+      titleInput.focus({preventScroll:true});
+      titleInput.select();
+    });
+    $("aiTitleCancel").onclick = () => this.closeTitleEditor(true);
+    $("aiTitleForm").addEventListener("keydown", e => {
+      if (e.key !== "Escape" || e.isComposing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.closeTitleEditor(true);
+    });
+    $("aiTitleForm").addEventListener("submit", async e => {
+      e.preventDefault();
+      const edit = this.titleEdit;
+      if (!edit || this.historyBusy || edit.id !== this.activeSessionId) return;
+      const title = titleInput.value.trim();
+      if (!title) {
+        titleInput.setAttribute("aria-invalid","true");
+        titleInput.focus();
+        return Toast.show("Sohbet adı boş olamaz.");
+      }
+      if (!edit.id) {
+        this.draftTitle = title;
+        $("aiHubChatTitle").textContent = title;
+      } else if (title !== $("aiHubChatTitle").textContent) {
+        if (!await this.changeChats("rename",[edit.id],title)) return;
+      }
+      if (this.titleEdit === edit) this.closeTitleEditor(true);
+    });
+    titleInput.addEventListener("input",()=>titleInput.removeAttribute("aria-invalid"));
     $("aiHubToggleSbBtn").addEventListener("click", () => this.setHistory(!this.historyOpen, true));
     for (const id of ["aiHistoryClose", "aiHistoryScrim"]) {
       $(id).addEventListener("click", () => this.setHistory(false, true));
@@ -1123,6 +1173,7 @@ const AuroraAiHub = {
       $("aiSuggestionStatus").textContent = "Yeni öneriler. " + this.lastStarters.join(", ");
     });
     window.addEventListener("aurora:viewchange",()=>{
+      if (Router.currentView !== "aurora-ai") this.closeTitleEditor();
       if (Router.currentView === "aurora-ai" && !this.messages.length) {
         this.refreshStarters();
         this.renderWelcomeContext();
@@ -1297,6 +1348,16 @@ const AuroraAiHub = {
     this.loadSessions();
   },
 
+  closeTitleEditor(focus = false) {
+    if (!this.titleEdit) return;
+    this.titleEdit = null;
+    $("aiTitleForm").hidden = true;
+    $("aiTitleForm").closest("header").classList.remove("is-renaming");
+    $("aiTitleTrigger").setAttribute("aria-expanded","false");
+    $("aiTitleInput").removeAttribute("aria-invalid");
+    if (focus) $("aiTitleTrigger").focus({preventScroll:true});
+  },
+
   historyHits: new Set(),
   selectedChats: new Set(),
   selecting: false,
@@ -1336,6 +1397,9 @@ const AuroraAiHub = {
     if (ids.includes(this.sendingId)) return Toast.show("Yanıt tamamlandığında bu sohbeti düzenleyebilirsin.");
     if (op === "purge" && !window.confirm(ids.length + " sohbet kalıcı olarak silinecek. Bu işlem geri alınamaz. Devam edilsin mi?")) return;
     this.historyBusy = true;
+    const editing = op === "rename";
+    const controls = editing ? [...$("aiTitleForm").elements] : [];
+    for (const control of controls) control.disabled = true;
     try {
       const d = op === "rename" ? await AuroraApi.ai.sessions.rename(ids[0],group)
         : await AuroraApi.ai.sessions.organize(ids,op,group);
@@ -1359,11 +1423,16 @@ const AuroraAiHub = {
       } else if (op === "rename" && chosen.has(this.activeSessionId)) {
         $("aiHubChatTitle").textContent = group;
       }
-      this.resetSelection();
+      if (editing) this.renderSessionList();
+      else this.resetSelection();
       this.loadSessions();
+      return true;
     } catch (_) {
       Toast.show("Sohbetler güncellenemedi. Tekrar dene.");
-    } finally { this.historyBusy = false; }
+    } finally {
+      this.historyBusy = false;
+      for (const control of controls) control.disabled = false;
+    }
   },
 
   renderSessionList() {
@@ -1415,39 +1484,37 @@ const AuroraAiHub = {
       if (n) {
         if (this.inTrash) button(bar,"Geri yükle",()=>this.changeChats("restore"));
         else {
-          const showForm = op => {this.historyForm=op;this.renderSessionList();$("chatGroupInput")?.focus();};
-          button(bar,"Grupla",()=>showForm("group"));
-          if (n===1) button(bar,"Adlandır",()=>showForm("rename"));
+          button(bar,"Grupla",()=>{
+            this.historyForm="group";
+            this.renderSessionList();
+            $("chatGroupInput")?.focus();
+          });
         }
         button(bar,this.inTrash?"Kalıcı sil":"Sil",()=>this.changeChats(this.inTrash?"purge":"trash"),"history-action danger");
       }
       tools.append(bar);
       if (n && this.historyForm) {
-        const op=this.historyForm, rename=op==="rename";
         const form=node("form","history-line");
         const field=node("input","ai-hub-search-input");
         field.id="chatGroupInput";
-        field.placeholder=rename?"Sohbet adı":"Grup adı";
+        field.placeholder="Grup adı";
         field.setAttribute("aria-label",field.placeholder);
-        field.maxLength=rename?80:36;
+        field.maxLength=36;
         field.required=true;
-        if (rename) field.value=this.sessions.find(s=>this.selectedChats.has(s.id))?.title || "";
         form.append(field);
         const submit=node("button","history-action","Kaydet");
         submit.type="submit";
         form.append(submit);
         form.addEventListener("submit",ev=>{
           ev.preventDefault();
-          if (field.value.trim()) this.changeChats(op,undefined,field.value.trim());
+          if (field.value.trim()) this.changeChats("group",undefined,field.value.trim());
         });
         tools.append(form);
-        if (!rename) {
-          const choices=node("div","history-line group-options");
-          button(choices,"Gruptan çıkar",()=>this.changeChats("group"));
-          for (const name of new Set(this.sessions.filter(s=>!s.trashed && s.groupName).map(s=>s.groupName)))
-            button(choices,name,()=>this.changeChats("group",undefined,name));
-          tools.append(choices);
-        }
+        const choices=node("div","history-line group-options");
+        button(choices,"Gruptan çıkar",()=>this.changeChats("group"));
+        for (const name of new Set(this.sessions.filter(s=>!s.trashed && s.groupName).map(s=>s.groupName)))
+          button(choices,name,()=>this.changeChats("group",undefined,name));
+        tools.append(choices);
       }
     } else if (this.undoChats.length && !this.inTrash) {
       button(tools,this.undoChats.length+" sohbet silindi · Geri al",()=>this.changeChats("restore",this.undoChats),"history-action undo-chat");
@@ -1507,6 +1574,8 @@ const AuroraAiHub = {
 
   sessionEpoch: 0,
   startNewChat() {
+    this.closeTitleEditor();
+    this.draftTitle = "";
     if (this.compact.matches) this.setHistory(false);
     this.inTrash = false;
     this.selecting = false;
@@ -1534,6 +1603,8 @@ const AuroraAiHub = {
       const d = await AuroraApi.ai.sessions.get(sessionId);
       if (epoch !== this.sessionEpoch) return;
       if (!d || !d.ok || !d.session) return;
+      this.closeTitleEditor();
+      this.draftTitle = "";
       this.activeSessionId = d.session.id;
       if (this.compact.matches) this.setHistory(false, true);
       this.messages = Array.isArray(d.session.messages) ? d.session.messages : [];
@@ -1547,8 +1618,10 @@ const AuroraAiHub = {
     if (message._pending) {
       container.setAttribute("role","status");
       container.setAttribute("aria-live","polite");
-      container.innerHTML = '<span class="ai-progress-label"></span><span class="ai-progress-dots" aria-hidden="true"><i></i><i></i><i></i></span>';
-      container.firstElementChild.textContent = message.content;
+      container.classList.add("ai-progress");
+      container.setAttribute("aria-atomic","true");
+      container.innerHTML = '<svg class="ai-pulse" width="32" height="24" viewBox="0 0 32 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 16C10 16 9 4 16 4S22 16 29 16"/><path d="M3 12C10 12 9 20 16 20S22 8 29 8"/><path d="M3 14Q7 4 16 12T29 10"/></svg><span class="ai-progress-label"></span>';
+      container.querySelector(".ai-progress-label").textContent = message.content;
       return;
     }
     const content = String(message.content || "").trim();
@@ -1703,7 +1776,7 @@ const AuroraAiHub = {
       item.className = `ai-hub-msg is-${m.role === "user" ? "user" : "assistant"}`;
       item._message = m;
       const imgTag = Number.isInteger(m.imagesCount) && m.imagesCount > 0 ? `<div class="ai-hub-msg-img-badge">${AURORA_ICONS.image}<span>${m.imagesCount} görsel eklendi</span></div>` : "";
-      item.innerHTML = `
+      item.innerHTML = m._pending ? '<div class="ai-progress"></div>' : `
         <div class="ai-hub-bubble">
           ${imgTag}
           <div class="chat-author">${m.role === "user" ? "Sen" : "Aurora AI"}</div>
@@ -1711,7 +1784,7 @@ const AuroraAiHub = {
         </div>
       `;
 
-      this.renderReply(item.querySelector(".ai-hub-msg-text"), m);
+      this.renderReply(item.querySelector(m._pending ? ".ai-progress" : ".ai-hub-msg-text"), m);
       if (m.role !== "user" && Array.isArray(m.actions) && m.actions.length) {
         const actsWrap = document.createElement("div");
         actsWrap.className = "ai-hub-actions";
@@ -1865,6 +1938,7 @@ const AuroraAiHub = {
   },
 
   async sendMessage(overrideText = "") {
+    if (this.titleEdit) return $("aiTitleInput").focus();
     if (this.sending) return;
     const inp = $("aiHubInput");
     const text = (overrideText || inp?.value || "").trim();
@@ -1887,11 +1961,12 @@ const AuroraAiHub = {
     // Create a persisted session on first message
     if (!this.activeSessionId) {
       try {
-        const sd = await AuroraApi.ai.sessions.create((text || "Görsel Analizi").slice(0, 52));
+        const sd = await AuroraApi.ai.sessions.create(this.draftTitle || (text || "Görsel Analizi").slice(0, 52));
         if (epoch !== this.sessionEpoch || !sd?.ok || !sd.session?.id) throw new Error();
         {
           this.activeSessionId = sd.session.id;
-          if (text) generateFor = sd.session.title;
+          if (text && !this.draftTitle) generateFor = sd.session.title;
+          this.draftTitle = "";
           if ($("aiHubChatTitle")) $("aiHubChatTitle").textContent = sd.session.title;
         }
       } catch {
@@ -1939,7 +2014,7 @@ const AuroraAiHub = {
           const p = ev?.payload;
           if (p?.sessionId !== targetSessionId || this.activeSessionId !== targetSessionId || p.phase !== "writing") return;
           const pending = this.messages.find(m => m._pending);
-          if (!pending) return;
+          if (!pending || pending.content === "Yanıt yazılıyor") return;
           pending.content = "Yanıt yazılıyor";
           const status = $("aiHubMessages")?.querySelector(".ai-progress-label");
           if (status) status.textContent = pending.content;

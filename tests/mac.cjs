@@ -119,13 +119,12 @@ async function checkMacWheel(page) {
       if(dispatch(nested,opts)) throw Error("Modified/horizontal/native wheel intercepted");
     }
     if(dispatch(nested.querySelector("textarea"),{})) throw Error("Editor scrolled outside itself");
-    for (let i=0; i<8; i++) if (!dispatch(nested.firstChild,{deltaY:.375})) throw Error("Unrouted precision delta");
-    if (nested.scrollTop!==3 || main.scrollTop!==0) throw Error("Fractional delta or nested panel lost");
-    nested.dispatchEvent(new Event("pointerdown",{bubbles:true}));
-    if (nested.hasAttribute("data-mac-scroll-input")) throw Error("Scrollbar gesture did not release");
+    // Untrusted DOM wheel events have no native default action. They must
+    // remain uncancelled and never trigger a manual scrollTop assignment.
+    for (let i=0; i<8; i++) if (dispatch(nested.firstChild,{deltaY:.375})) throw Error("Precision delta intercepted");
+    if (nested.scrollTop!==0 || main.scrollTop!==0) throw Error("Script scrolled a nested panel");
     nested.scrollTop=400;
-    if (!dispatch(nested,{deltaY:12}) || main.scrollTop!==12) throw Error("Gesture trapped in nested list");
-    main.scrollTop=0;
+    if (dispatch(nested,{deltaY:12}) || main.scrollTop!==0) throw Error("Native scroll chain intercepted");
     main.dispatchEvent(new Event("pointerdown",{bubbles:true}));
     nested.remove();
   });
@@ -141,8 +140,8 @@ async function checkMacWheel(page) {
     const frames = [];
     let guarded=0, lastMove=0, longestStill=0, previousY=null, measuredFrames=0;
     const positions=()=>samples.slice(0,4).map(el=>el.getBoundingClientRect().top);
-    let prev=0, raf, peak=0, events=0, stalled=0, glints=0, routed=0;
-    const onWheel=e=>{ if(e.defaultPrevented && scroller.hasAttribute("data-mac-scroll-input")) routed++; };
+    let prev=0, raf, peak=0, events=0, stalled=0, glints=0, cancelled=0, wheels=0;
+    const onWheel=e=>{ wheels++; if(e.defaultPrevented) cancelled++; };
     scroller.addEventListener("wheel",onWheel,{passive:true});
     const watch = new MutationObserver(records=>{glints+=records.length;});
     watch.observe(scroller,{attributes:true,subtree:true,attributeFilter:["data-glint"]});
@@ -172,7 +171,7 @@ async function checkMacWheel(page) {
       scroller.removeEventListener("wheel",onWheel);
       watch.disconnect();
       frames.sort((a,b)=>a-b);
-      return {peak,events,routed,guarded,glints,stalled,measuredFrames,longestStill,top:scroller.scrollTop,skyTop:field.getBoundingClientRect().top,
+      return {peak,events,wheels,cancelled,guarded,glints,stalled,measuredFrames,longestStill,top:scroller.scrollTop,skyTop:field.getBoundingClientRect().top,
         medianMs:frames[Math.floor(frames.length*.5)],p95Ms:frames[Math.floor(frames.length*.95)],
         continuous:motion.every((a,i)=>samples[i].getAnimations()[0]===a && a.currentTime>start[i])};
     };
@@ -187,12 +186,12 @@ async function checkMacWheel(page) {
   await page.waitForTimeout(100);
   const result=await page.evaluate(()=>window.finishWheelTest());
   console.log("WebKit wheel",JSON.stringify(result));
-  assert(result.routed>0,"WebKit did not use the Mac pixel input route");
+  assert(result.wheels>0 && result.cancelled===0,"Native WebKit scrolling was intercepted");
   assert(result.events>=2 && result.peak>120 && result.top<result.peak, "Wheel did not move both ways");
   assert(result.continuous && !result.stalled && Math.abs(result.skyTop)<=1);
   assert(result.measuredFrames>=10 && result.longestStill<120,"Stationary snow during momentum "+JSON.stringify(result));
   assert.equal(result.guarded,result.events);
-  await page.waitForFunction(()=>!document.querySelector("[data-mac-scrolling],[data-mac-scroll-input]"));
+  await page.waitForFunction(()=>!document.querySelector("[data-mac-scrolling],[data-aurora-gesture]"));
   // While a scroll is in progress, hover alone must not start a new highlight
   // or interfere with a click. After settling, the same button lights up again.
   const check = await page.evaluate(async () => {

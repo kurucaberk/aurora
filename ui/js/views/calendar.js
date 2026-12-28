@@ -1142,11 +1142,7 @@ const CalendarView = {
           }
           const reuseDay = this._renderedDate === this.selectedDate && !ViewScheduler.dirty.calendar;
           this.viewMode = m;
-          sw.querySelectorAll("[data-cal-mode]").forEach((b) => {
-            const act = b.dataset.calMode === m;
-            b.classList.toggle("is-active", act);
-            b.setAttribute("aria-selected", String(act));
-          });
+
           if (!reuseDay) return this.render();
           // Keep the selected day's list, draft form and schedule. Only mount the newly visible panel.
           this.syncCalendarModeUi();
@@ -1298,6 +1294,11 @@ const CalendarView = {
   },
 
   syncCalendarModeUi() {
+    document.querySelectorAll("#view-calendar [data-cal-mode]").forEach((button) => {
+      const active = button.dataset.calMode === this.viewMode;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-selected", String(active));
+    });
     const grid = $("calendarGrid");
     const weekdays = grid?.previousElementSibling;
     const timeline = $("calTimelinePane");

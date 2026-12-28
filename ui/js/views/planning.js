@@ -170,6 +170,7 @@ const DayPlan = (() => {
     if(CalendarView.editingId || $("calItemTitle")?.value.trim() || $("calItemContent")?.value.trim()){
       Toast.show("Takvimde bir taslağın var. Önce onu tamamla.");Router.navigate("calendar");return;
     }
+    if(t===null) CalendarView.viewMode="timeline";
     CalendarView.focusDate(date);
     Router.navigate("calendar");
     if(t===null)return;

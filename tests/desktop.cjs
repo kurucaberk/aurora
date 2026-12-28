@@ -755,6 +755,17 @@ async function run(browser) {
   await emulate("more");
   await page.waitForTimeout(350);
   assert.ok((await surfaces()).every(([,filter]) => filter === "none"));
+  const focusDate = await page.evaluate(() => {
+    DayPlan.open(25);
+    document.querySelector("#weekLoad button:nth-child(2)").click();
+    const date = DayPlan.week()[1].date;
+    document.querySelector("#planSlots button:last-child").click();
+    return date;
+  });
+  await page.waitForSelector('#view-calendar[data-mode="timeline"] #calTimelinePane');
+  assert.equal(await page.evaluate(() => CalendarView.selectedDate),focusDate);
+  assert.equal(await page.getAttribute('[data-cal-mode="timeline"]','aria-selected'),'true');
+
 }
 
 (async () => {

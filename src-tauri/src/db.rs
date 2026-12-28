@@ -744,6 +744,26 @@ impl Database {
         Ok(n > 0)
     }
 
+    // Only matching ids leave SQLite's owner. Never copy transcripts to the webview for filtering.
+    pub fn search_chats(&self, query: &str, trash: bool) -> Result<Vec<String>,String> {
+        let needle = tr_fold(query.trim());
+        if needle.chars().count()<2 { return Ok(vec![]); }
+        let conn = self.conn.lock().map_err(|_| "Veritabanı meşgul.")?;
+        let mut stmt = conn.prepare("SELECT m.session_id,m.content FROM chat_messages m
+            LEFT JOIN chat_organization o ON o.session_id=m.session_id
+            WHERE COALESCE(o.trashed,0)=?1 ORDER BY m.session_id").map_err(|e| e.to_string())?;
+        let mut matches = Vec::new();
+        let mut rows = stmt.query([trash]).map_err(|e|e.to_string())?;
+        while let Some(row) = rows.next().map_err(|e|e.to_string())? {
+            let id: String = row.get(0).map_err(|e|e.to_string())?;
+            if matches.last() == Some(&id) { continue; }
+            if let Ok(body) = row.get::<_,String>(1) {
+                if tr_fold(&body).contains(&needle) { matches.push(id); }
+            }
+        }
+        Ok(matches)
+    }
+
     pub fn organize_chats(&self, ids: &[String], op: &str, group: &str) -> Result<(), String> {
         let name = group.trim();
         if ids.is_empty() || name.chars().count() > 36 || name.chars().any(char::is_control) {
@@ -1769,6 +1789,8 @@ mod tests {
         assert!(db.organize_chats(&ids,"purge","").is_err());
         db.organize_chats(&ids, "trash", "").unwrap();
         assert!(db.list_chat_sessions(-1).iter().all(|s| s.trashed));
+        assert!(db.search_chats("soru",false).unwrap().is_empty());
+        assert_eq!(db.search_chats("SORU",true).unwrap().len(),2);
         assert!(!db.set_generated_title("one","Soru","Taslak").unwrap());
         db.organize_chats(&ids,"restore","").unwrap();
         assert!(db.list_chat_sessions(-1).iter().all(|s| !s.trashed && s.group_name=="Okul"));

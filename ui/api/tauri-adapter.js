@@ -115,6 +115,7 @@
       optimizePrompt: (payload) => invoke("ai_optimize_prompt", { payload }),
       sessions: {
         list: () => invokeSafe("list_chat_sessions"),
+        search: (query, trash) => invoke("search_chats",{query,trash}),
         organize: (ids, op, group) => invoke("organize_chats",{ids,op,group}),
         generateTitle: (id,expected) => invoke("generate_chat_title",{id,expected}),
         create: (title) => invoke("create_chat_session", { title: String(title || "Yeni Sohbet") }),

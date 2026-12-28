@@ -134,7 +134,7 @@ const CalendarView = {
     const customInp = $("calItemDurationCustom");
     if (!sel) return;
     const clamped = Math.max(15, Math.min(960, Math.round(Number(mins) || 60)));
-    const presetVals = new Set(["30", "45", "60", "90", "120", "180", "240", "300", "360", "480", "720"]);
+    const presetVals = new Set(["15", "25", "30", "45", "60", "90", "120", "180", "240", "300", "360", "480", "720"]);
     if (presetVals.has(String(clamped))) {
       sel.value = String(clamped);
       customWrap?.classList.add("is-hidden");
@@ -1176,6 +1176,8 @@ const CalendarView = {
       smartRow.className = "cal-smart-slot-row";
       smartRow.innerHTML = `
         <select id="calItemDuration" class="field-input cal-duration-select" aria-label="Süre">
+          <option value="15">15 dk</option>
+          <option value="25">25 dk</option>
           <option value="30">30 dk</option>
           <option value="45">45 dk</option>
           <option value="60" selected>1 saat</option>

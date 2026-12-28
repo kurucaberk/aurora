@@ -449,6 +449,7 @@ const ClockManager = {
     const minuteKey = `${today} ${DateUtils.pad(now.getHours())}:${DateUtils.pad(now.getMinutes())}`;
     const dateChanged = Boolean(this.lastDate && this.lastDate !== today);
     const minuteChanged = Boolean(this.lastMinute && this.lastMinute !== minuteKey);
+    if ((forceDom || minuteChanged) && Router.currentView === "home" && typeof DayPlan !== "undefined") DayPlan.render();
     if ((forceDom || minuteChanged || dateChanged) && typeof AmbientAiManager !== "undefined") {
       AmbientAiManager.updateLiveClock(now);
     }
@@ -500,9 +501,16 @@ const CommandPalette = {
     $("homeCmdTriggerBtn")?.addEventListener("click", () => this.open());
     $("sidebarBrandBtn")?.addEventListener("click", () => Router.navigate("home"));
 
-    overlay.addEventListener("click", (e) => {
-      if (e.target === overlay) this.close();
-    });
+    // The title bar may sit above the scrim. Treat a second press in either
+    // layer as one dismissal, without forwarding it to the underlying page.
+    window.addEventListener("click", (e) => {
+      if (!this.isOpen || trigger?.contains(e.target) || $("cmdDialog")?.contains(e.target)) return;
+      if (e.target === overlay || e.target.closest?.(".sidebar,.aurora-titlebar")) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.close();
+      }
+    }, true);
 
     input.addEventListener("input", () => {
       this.selectedIndex = 0;
@@ -628,6 +636,7 @@ const CommandPalette = {
       { kind: "Sayfa", title: "Aurora AI", meta: "Alt+5", run: () => Router.navigate("aurora-ai") },
       { kind: "Sayfa", title: "Ayarlar", meta: "Alt+6", run: () => Router.navigate("settings") },
       { kind: "Komut", title: "Açık / Koyu Tema Değiştir", meta: "Alt+T", run: () => ThemeManager.toggle() },
+      { kind: "Komut", title: "Odak zamanı bul", meta: "Haftalık yoğunluk ve boş saatler", run: () => DayPlan.open() },
       { kind: "Komut", title: "Yeni Not Oluştur", meta: "Notlar", run: () => { Router.navigate("notes"); NotesView.resetEditor(); $("noteTitleInput")?.focus(); } },
       { kind: "Komut", title: "Takvimi .ics Olarak Dışa Aktar", meta: "İndir", run: () => { AuroraApi.backup.exportIcs(); Toast.show("Takvim (.ics) indiriliyor"); } },
       { kind: "Komut", title: "JSON Yedek İndir", meta: "Yedek", run: () => { AuroraApi.backup.exportJson(); Toast.show("JSON yedek indiriliyor"); } },

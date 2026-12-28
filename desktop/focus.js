@@ -192,6 +192,7 @@
           this.stop();
           this.totalSec = mins * 60;
           this.remainingSec = this.totalSec;
+          if (typeof DayPlan !== "undefined") DayPlan.render();
           pop.querySelectorAll("[data-pomo-min]").forEach((b) => b.classList.toggle("is-selected", b === btn));
           this.render();
         });
@@ -207,6 +208,7 @@
         this.stop();
         this.remainingSec = this.totalSec;
         this.render();
+        if (typeof DayPlan !== "undefined") DayPlan.render();
       });
       document.getElementById("tbPomoZenBtn")?.addEventListener("click", () => {
         this.closePopover();
@@ -301,13 +303,24 @@
       else this.linkedTaskId = "";
     },
 
+    startBlock(minutes) {
+      if (this.running || ![5,15,25,45,60].includes(minutes)) return;
+      this.totalSec = this.remainingSec = minutes * 60;
+      this.linkedTaskId = "";
+      document.querySelectorAll("[data-pomo-min]").forEach(el=>el.classList.toggle("is-selected", +el.dataset.pomoMin===minutes));
+      this.refreshTaskOptions();
+      this.start();
+    },
+
     start() {
       if (this.running) return;
       if (this.remainingSec <= 0) this.remainingSec = this.totalSec;
       this.running = true;
       this.render();
+      const deadline = Date.now() + this.remainingSec * 1000;
+      if (typeof DayPlan !== "undefined") DayPlan.render();
       this.timerId = setInterval(async () => {
-        this.remainingSec -= 1;
+        this.remainingSec = Math.min(this.remainingSec,Math.ceil((deadline-Date.now())/1000));
         if (this.remainingSec <= 0) {
           this.remainingSec = 0;
           this.stop();
@@ -333,6 +346,7 @@
       clearInterval(this.timerId);
       this.timerId = null;
       this.render();
+      if (typeof DayPlan !== "undefined") DayPlan.render();
     },
 
     render() {

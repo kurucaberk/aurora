@@ -385,6 +385,7 @@ pub fn run() {
             commands::ai_polish,
             commands::ai_optimize_prompt,
             commands::list_chat_sessions,
+            commands::search_chats,
             commands::organize_chats,
             commands::generate_chat_title,
             commands::create_chat_session,

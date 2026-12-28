@@ -1335,7 +1335,9 @@ impl AiClient {
                 Response::Planner => None,
             };
             if let Some((reply,id,fallback)) = answer {
-                let actions: Vec<_> = id.and_then(crate::assistant::proposal).into_iter().collect();
+                let actions: Vec<_> = if id == Some("dayPlan") {
+                    vec![json!({"op":"dayPlan"})]
+                } else { id.and_then(crate::assistant::proposal).into_iter().collect() };
                 let session = db.append_chat_turn(session_id,message,&reply,&actions,0);
                 return json!({"reply":reply,"actions":actions,"session":session,"fallback":fallback});
             }

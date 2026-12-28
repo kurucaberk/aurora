@@ -229,6 +229,7 @@ const HomeView = {
 
   renderTodayPlans() {
     HabitChains.render();
+    DayPlan.render();
     const countEl = $("todayPlansCount");
     const bodyEl = $("todayPlansBody");
     const progressWrap = $("todayProgressWrap");

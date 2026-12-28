@@ -954,10 +954,10 @@ const AuroraAiHub = {
                 ${AURORA_ICONS.plus}<span>Yeni Sohbet</span>
               </button>
               <div class="ai-hub-search-wrap">
-                <input type="text" id="aiHubSearchInput" aria-label="Sohbetlerde ara" class="ai-hub-search-input" placeholder="Sohbetlerde ara..." />
+                <input type="text" id="aiHubSearchInput" aria-label="Sohbetlerde ara" class="ai-hub-search-input" placeholder="Başlık, grup veya mesaj ara" />
               </div>
             </div>
-            <div class="ai-hub-sb-label">Son Sohbetler</div>
+            <div id="aiHistoryTools" aria-label="Sohbet yönetimi" role="group"></div>
             <div class="ai-hub-session-list" id="aiHubSessionList"></div>
           </aside>
 
@@ -1102,6 +1102,19 @@ const AuroraAiHub = {
 
     $("aiHubSearchInput")?.addEventListener("input", (e) => {
       this.searchQuery = e.target.value.trim().toLocaleLowerCase("tr-TR");
+      clearTimeout(this.historySearchTimer);
+      this.historyHits = new Set();
+      const query=this.searchQuery, trash=this.inTrash;
+      if (query.length>1) this.historySearchTimer=setTimeout(async()=>{
+        try {
+          const ids=await AuroraApi.ai.sessions.search(query,trash);
+          if (query!==this.searchQuery || trash!==this.inTrash) return;
+          this.historyHits = new Set(ids);
+          this.renderSessionList();
+        } catch (_) { /* Title and preview filtering remains available. */ }
+      },240);
+      this.selectedChats.clear();
+      this.historyForm = "";
       this.renderSessionList();
     });
 
@@ -1284,53 +1297,221 @@ const AuroraAiHub = {
     this.loadSessions();
   },
 
+  historyHits: new Set(),
+  selectedChats: new Set(),
+  selecting: false,
+  inTrash: false,
+  undoChats: [],
+  listRequest: 0,
+
   async loadSessions() {
+    const request = ++this.listRequest;
     try {
       const d = await AuroraApi.ai.sessions.list();
-      if (d && d.ok && Array.isArray(d.sessions)) {
-        this.sessions = d.sessions;
-        this.renderSessionList();
-      }
+      if (request !== this.listRequest || !d?.ok || !Array.isArray(d.sessions)) return;
+      this.sessions = d.sessions;
+      this.renderSessionList();
     } catch (_) {}
   },
 
-  renderSessionList() {
-    const list = $("aiHubSessionList");
-    if (!list || Router.currentView !== "aurora-ai") return;
-    const key = JSON.stringify([this.activeSessionId, this.searchQuery, this.sessions.map(s => [s.id, s.title, s.preview])]);
-    if (this._listKey === key) return;
-    this._listKey = key;
-    const filtered = this.sessions.filter((s) => {
-      if (!this.searchQuery) return true;
-      return `${s.title} ${s.preview}`.toLocaleLowerCase("tr-TR").includes(this.searchQuery);
-    });
-    if (!filtered.length) {
-      list.innerHTML = `<div class="ai-hub-empty-sb">${this.searchQuery ? "Eşleşen sohbet yok" : "Henüz kayıtlı sohbet yok"}</div>`;
-      return;
-    }
-    const rows = document.createDocumentFragment();
-    filtered.forEach((s) => {
-      const row = document.createElement("div");
-      row.className = "ai-hub-session-row" + (s.id === this.activeSessionId ? " is-active" : "");
-      row.innerHTML = `
-        <button type="button" class="ai-hub-session-btn" title="${escapeHtml(s.title)}">
-          <span class="ai-hub-session-title">${escapeHtml(s.title)}</span>
-        </button>
-        <button type="button" class="ai-hub-session-del" title="Sohbeti Sil" aria-label="Sil">${ICON_CLOSE}</button>
-      `;
-      row.querySelector(".ai-hub-session-btn")?.addEventListener("click", () => this.openSession(s.id));
-      row.querySelector(".ai-hub-session-del")?.addEventListener("click", (e) => {
-        e.stopPropagation();
-        this.deleteSession(s.id);
-      });
-      rows.appendChild(row);
-    });
-    list.replaceChildren(rows);
+  async generateTitle(id, expected) {
+    try {
+      const result = await AuroraApi.ai.sessions.generateTitle(id,expected);
+      if (!result?.ok || !result.title) return;
+      if (this.activeSessionId === id && $("aiHubChatTitle")?.textContent === expected)
+        $("aiHubChatTitle").textContent = result.title;
+      await this.loadSessions();
+    } catch (_) { /* The original title is still saved. */ }
   },
+
+  resetSelection(selecting = false) {
+    this.selecting = selecting;
+    this.selectedChats.clear();
+    this.historyForm = "";
+    this.renderSessionList();
+  },
+
+  async changeChats(op, ids = Array.from(this.selectedChats), group = "") {
+    if (this.historyBusy || !ids.length) return;
+    if (ids.includes(this.sendingId)) return Toast.show("Yanıt tamamlandığında bu sohbeti düzenleyebilirsin.");
+    if (op === "purge" && !window.confirm(ids.length + " sohbet kalıcı olarak silinecek. Bu işlem geri alınamaz. Devam edilsin mi?")) return;
+    this.historyBusy = true;
+    try {
+      const d = op === "rename" ? await AuroraApi.ai.sessions.rename(ids[0],group)
+        : await AuroraApi.ai.sessions.organize(ids,op,group);
+      if (!d?.ok) throw Error();
+      this.listRequest++;
+      const chosen = new Set(ids);
+      if (op === "purge") this.sessions = this.sessions.filter(s => !chosen.has(s.id));
+      for (const s of this.sessions) {
+        if (!chosen.has(s.id)) continue;
+        if (op === "group") s.groupName = group;
+        if (op === "rename") s.title = group;
+        if (op === "trash" || op === "restore") s.trashed = op === "trash";
+      }
+      if (op === "trash") {
+        this.undoChats = [...ids];
+        if (chosen.has(this.activeSessionId)) this.startNewChat();
+        Toast.show(ids.length + " sohbet çöp kutusuna taşındı.");
+      } else if (op === "restore" || op === "purge") {
+        this.undoChats = this.undoChats.filter(id => !chosen.has(id));
+        if (op === "restore") Toast.show("Sohbetler geri yüklendi.");
+      } else if (op === "rename" && chosen.has(this.activeSessionId)) {
+        $("aiHubChatTitle").textContent = group;
+      }
+      this.resetSelection();
+      this.loadSessions();
+    } catch (_) {
+      Toast.show("Sohbetler güncellenemedi. Tekrar dene.");
+    } finally { this.historyBusy = false; }
+  },
+
+  renderSessionList() {
+    const list = $("aiHubSessionList"), tools = $("aiHistoryTools");
+    if (!list || !tools || Router.currentView !== "aurora-ai") return;
+    const key = JSON.stringify([this.activeSessionId,this.searchQuery,this.inTrash,this.selecting,
+      [...this.selectedChats],[...this.historyHits],this.undoChats,this.historyForm,this.sessions]);
+    if (key === this._listKey) return;
+    this._listKey = key;
+    const filtered = this.sessions.filter(s => Boolean(s.trashed) === this.inTrash &&
+      (!this.searchQuery || this.historyHits.has(s.id) || [s.title,s.preview,s.groupName].join(" ").toLocaleLowerCase("tr-TR").includes(this.searchQuery)));
+    const node = (tag,cls,label) => {
+      const el = document.createElement(tag);
+      el.className = cls;
+      if (label != null) el.textContent = label;
+      return el;
+    };
+    const button = (root,text,run,cls="history-action") => {
+      const b = node("button",cls,text);
+      b.type = "button";
+      b.addEventListener("click",run);
+      root.append(b);
+      return b;
+    };
+    const previous = document.activeElement;
+    const focusId = list.contains(previous) ? previous.closest("[data-chat]")?.dataset.chat : null;
+    const heading = node("div","history-line");
+    const n = this.selectedChats.size;
+    heading.append(node("strong","",this.selecting ? n+" seçili" : this.inTrash ? "Çöp kutusu" : "Sohbetler"));
+    if (filtered.length || this.selecting)
+      button(heading,this.selecting?"Vazgeç":"Seç",()=>this.resetSelection(!this.selecting));
+    if (!this.selecting) {
+      const count = this.sessions.filter(s=>s.trashed).length;
+      button(heading,this.inTrash?"Geri":"Çöp kutusu"+(count?" · "+count:""),()=>{
+        this.inTrash=!this.inTrash;
+        this.searchQuery = $("aiHubSearchInput").value = "";
+        this.resetSelection();
+      });
+    }
+    tools.replaceChildren(heading);
+    if (this.selecting) {
+      const bar = node("div","history-line");
+      const all = filtered.length && filtered.every(s=>this.selectedChats.has(s.id));
+      button(bar,all?"Seçimi kaldır":"Tümünü seç",()=>{
+        for (const s of filtered) all?this.selectedChats.delete(s.id):this.selectedChats.add(s.id);
+        this.historyForm = "";
+        this.renderSessionList();
+      });
+      if (n) {
+        if (this.inTrash) button(bar,"Geri yükle",()=>this.changeChats("restore"));
+        else {
+          const showForm = op => {this.historyForm=op;this.renderSessionList();$("chatGroupInput")?.focus();};
+          button(bar,"Grupla",()=>showForm("group"));
+          if (n===1) button(bar,"Adlandır",()=>showForm("rename"));
+        }
+        button(bar,this.inTrash?"Kalıcı sil":"Sil",()=>this.changeChats(this.inTrash?"purge":"trash"),"history-action danger");
+      }
+      tools.append(bar);
+      if (n && this.historyForm) {
+        const op=this.historyForm, rename=op==="rename";
+        const form=node("form","history-line");
+        const field=node("input","ai-hub-search-input");
+        field.id="chatGroupInput";
+        field.placeholder=rename?"Sohbet adı":"Grup adı";
+        field.setAttribute("aria-label",field.placeholder);
+        field.maxLength=rename?80:36;
+        field.required=true;
+        if (rename) field.value=this.sessions.find(s=>this.selectedChats.has(s.id))?.title || "";
+        form.append(field);
+        const submit=node("button","history-action","Kaydet");
+        submit.type="submit";
+        form.append(submit);
+        form.addEventListener("submit",ev=>{
+          ev.preventDefault();
+          if (field.value.trim()) this.changeChats(op,undefined,field.value.trim());
+        });
+        tools.append(form);
+        if (!rename) {
+          const choices=node("div","history-line group-options");
+          button(choices,"Gruptan çıkar",()=>this.changeChats("group"));
+          for (const name of new Set(this.sessions.filter(s=>!s.trashed && s.groupName).map(s=>s.groupName)))
+            button(choices,name,()=>this.changeChats("group",undefined,name));
+          tools.append(choices);
+        }
+      }
+    } else if (this.undoChats.length && !this.inTrash) {
+      button(tools,this.undoChats.length+" sohbet silindi · Geri al",()=>this.changeChats("restore",this.undoChats),"history-action undo-chat");
+    }
+    const groups = new Map();
+    for (const s of filtered) {
+      const name = s.groupName || "";
+      if (!groups.has(name)) groups.set(name,[]);
+      groups.get(name).push(s);
+    }
+    const rows=document.createDocumentFragment();
+    if (!filtered.length) rows.append(node("div","ai-hub-empty-sb",this.searchQuery?"Eşleşen sohbet yok":this.inTrash?"Çöp kutusu boş":"Henüz kayıtlı sohbet yok"));
+    let refocus;
+    for (const [name,items] of groups) {
+      const section=node("details","chat-group");
+      section.open = true;
+      const summary=node("summary","", (name || "Gruplanmamış")+" · "+items.length);
+      if (name || groups.size>1) section.append(summary);
+      const root = name || groups.size>1 ? section : rows;
+      if (root===section) rows.append(section);
+      for (const s of items) {
+        const selected=this.selectedChats.has(s.id);
+        const row=node("div","ai-hub-session-row"+(s.id===this.activeSessionId?" is-active":"")+(selected?" is-picked":""));
+        row.dataset.chat=s.id;
+        const pick = () => {
+          if (!this.selecting && !this.inTrash) return this.openSession(s.id);
+          this.selecting=true;
+          selected ? this.selectedChats.delete(s.id) : this.selectedChats.add(s.id);
+          this.historyForm="";
+          this.renderSessionList();
+        };
+        const open=button(row,"",pick,"ai-hub-session-btn");
+        open.title=s.title;
+        if (this.selecting || this.inTrash) open.setAttribute("aria-pressed",String(selected));
+        else if (s.id===this.activeSessionId) open.setAttribute("aria-current","true");
+        open.append(node("span","ai-hub-session-title",s.title));
+        const info=[];
+        if (s.updatedAt && Number.isFinite(Date.parse(s.updatedAt))) info.push(this.chatDate.format(new Date(s.updatedAt)));
+        if (Number.isInteger(s.messageCount)) info.push(s.messageCount+" mesaj");
+        if (info.length) open.append(node("small","chat-meta",info.join(" · ")));
+        if (!this.selecting) {
+          const action=this.inTrash?"Geri yükle":"Çöp kutusuna taşı";
+          const del=button(row,"",()=>this.changeChats(this.inTrash?"restore":"trash",[s.id]),"ai-hub-session-del");
+          if (this.inTrash) del.textContent="↶";
+          else del.innerHTML=ICON_CLOSE;
+          del.title=action;
+          del.setAttribute("aria-label",s.title+" · "+action);
+        }
+        if (s.id===focusId) refocus=open;
+        root.append(row);
+      }
+    }
+    list.replaceChildren(rows);
+    refocus?.focus({preventScroll:true});
+  },
+  chatDate: new Intl.DateTimeFormat("tr-TR",{day:"numeric",month:"short",year:"numeric"}),
 
   sessionEpoch: 0,
   startNewChat() {
     if (this.compact.matches) this.setHistory(false);
+    this.inTrash = false;
+    this.selecting = false;
+    this.selectedChats.clear();
+    this.historyForm = "";
     this.sessionEpoch++;
     this.activeSessionId = "";
     this.messages = [];
@@ -1359,20 +1540,6 @@ const AuroraAiHub = {
       if ($("aiHubChatTitle")) $("aiHubChatTitle").textContent = d.session.title || "Sohbet";
       this.renderMessages();
       this.renderSessionList();
-    } catch (_) {}
-  },
-
-  async deleteSession(sessionId) {
-    try {
-      const d = await AuroraApi.ai.sessions.delete(sessionId);
-      if (!d || !d.ok) return;
-      this.sessions = this.sessions.filter((s) => s.id !== sessionId);
-      if (this.activeSessionId === sessionId) {
-        this.startNewChat();
-      } else {
-        this.renderSessionList();
-      }
-      Toast.show("Sohbet silindi");
     } catch (_) {}
   },
 
@@ -1549,6 +1716,15 @@ const AuroraAiHub = {
         const actsWrap = document.createElement("div");
         actsWrap.className = "ai-hub-actions";
         m.actions.forEach((act) => {
+          if (act?.op === "dayPlan") {
+            const button=document.createElement("button");
+            button.type="button";
+            button.className="ai-hub-act-btn";
+            button.textContent="Uygun saatleri göster";
+            button.onclick=()=>DayPlan.open();
+            actsWrap.append(button);
+            return;
+          }
           if (act?.op === "annualPrompt") {
             const button = document.createElement("button");
             button.type = "button";
@@ -1707,6 +1883,7 @@ const AuroraAiHub = {
     this.pendingImages = [];
     this.renderPendingImages();
 
+    let generateFor = "";
     // Create a persisted session on first message
     if (!this.activeSessionId) {
       try {
@@ -1714,6 +1891,7 @@ const AuroraAiHub = {
         if (epoch !== this.sessionEpoch || !sd?.ok || !sd.session?.id) throw new Error();
         {
           this.activeSessionId = sd.session.id;
+          if (text) generateFor = sd.session.title;
           if ($("aiHubChatTitle")) $("aiHubChatTitle").textContent = sd.session.title;
         }
       } catch {
@@ -1730,6 +1908,7 @@ const AuroraAiHub = {
     }
 
     const targetSessionId = this.activeSessionId;
+    this.sendingId = targetSessionId;
     // A failed follow-up on an older build may sit between a draft and its correction.
     let draftIndex = this.messages.length - 1;
     const last = this.messages[draftIndex];
@@ -1793,6 +1972,7 @@ const AuroraAiHub = {
         this.renderMessages();
       }
       this.loadSessions();
+      if (generateFor && d?.reply?.trim()) this.generateTitle(targetSessionId,d.session?.title || generateFor);
     } catch (_) {
       if (this.activeSessionId === targetSessionId) {
         this.messages = this.messages.filter((m) => !m._pending);
@@ -1800,6 +1980,7 @@ const AuroraAiHub = {
         this.renderMessages();
       }
     } finally {
+      this.sendingId = "";
       if (typeof unlistenChunk === "function") {
         try { unlistenChunk(); } catch {}
       }

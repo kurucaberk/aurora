@@ -70,11 +70,42 @@ async function checkWeekInChat(page) {
     document.querySelector("#aiHubSuggestions [data-starter]").click();
     if (input.value!=="Gönderilmemiş metin" || AuroraAiHub.sending) throw Error("Lost draft");
     input.value="";
+    const sample=document.createElement("div");
+    AuroraAiHub.renderReply(sample,{_pending:true,content:"Düşünüyor"});
+    if (sample.getAttribute("role")!=="status" || sample.querySelectorAll(".ai-progress-dots i").length!==3) throw Error("Missing status");
     AuroraAiHub.startNewChat();
     if (new Set([...next,...prompts()]).size!==10) throw Error("New chat repeated prompts");
   });
   const count = () => page.evaluate(()=>DataStore.getAllItems().filter(i=>i.title==="Final haftası" && !i.time && i.type==="event").length);
   const before=await count();
+  await page.waitForSelector("#aiHubSessionList",{state:"attached"});
+  await page.evaluate(async()=>{
+    const hub = AuroraAiHub;
+    await hub.loadSessions();
+    const old = hub.sessions;
+    const api = AuroraApi.ai.sessions;
+    const original = {list:api.list,organize:api.organize};
+    const sessions=["Fizik","Kimya"].map((title,i)=>({title,id:String(i),messageCount:2}));
+    try {
+      api.list=async()=>({ok:true,sessions});
+      api.organize=async()=>({ok:true});
+      await hub.loadSessions();
+      hub.resetSelection(true);
+      const rows=()=>document.querySelectorAll("#aiHubSessionList .ai-hub-session-btn");
+      rows()[0].click();rows()[1].click();
+      if (hub.selectedChats.size!==2) throw Error("Chat selection");
+      await hub.changeChats("group",undefined,"Okul");
+      if (!document.querySelector("#aiHubSessionList summary")?.textContent.includes("Okul")) throw Error("Chat grouping");
+      await hub.changeChats("trash",["0","1"]);
+      if (rows().length || !document.querySelector(".undo-chat")) throw Error("Chat trash");
+      await hub.changeChats("restore",hub.undoChats);
+      if (rows().length!==2 || sessions[0].groupName!=="Okul") throw Error("Chat restore");
+    } finally {
+      Object.assign(api,original);
+      hub.sessions=old;
+      hub.resetSelection();
+    }
+  });
   await page.fill("#aiHubInput","öbür haftam final haftası işaret o haftayı");
   await page.click("#aiHubSendBtn");
   const btn=page.locator('#aiHubMessages [data-week-start="2026-12-21"]').last();
@@ -476,6 +507,17 @@ async function run(browser) {
     }
     await Promise.all(pop.getAnimations().map(a=>a.finished));
     if (!pop.classList.contains("is-hidden")) throw Error("Focus did not close");
+    const date="2026-12-16",prev="2026-12-15";
+    const data = [
+      {date:prev,time:"23:30",title:"Önceki gün",durationMin:90},
+      {date,time:"09:00",title:"Ödev",durationMin:60},
+      {date,time:"09:30",title:"Ders",durationMin:90},
+      {date,time:"12:00",title:"Tamam",completed:true},
+      {date,time:"",title:"Tüm gün"}
+    ];
+    const day=DayPlan.analyze(data,date,prev,0,780,555,25);
+    if(day.occupied!==180 || day.available!==120 || day.immediate || day.conflicts.length!==1 ||
+       day.slots[0]!==660 || day.notes[0]!=="Tüm gün") throw Error("Day planner "+JSON.stringify(day));
     const originalDay=CalendarView.selectedDate;
     CalendarView.focusDate("2020-12-26");
     if ($("calItemType").value!=="anniversary" || !$("calItemType").querySelector('[value="event"]').disabled) throw Error("Past day guard");
@@ -556,7 +598,9 @@ async function run(browser) {
   assert.equal(await trigger.getAttribute("aria-expanded"),"true");
   assert.notEqual(await trigger.evaluate(n=>getComputedStyle(n).boxShadow),"none");
   const rect = await trigger.boundingBox();
+  console.log("Search hit",await page.evaluate(([x,y])=>document.elementsFromPoint(x,y).map(el=>el.id||el.className).slice(0,6),[rect.x+rect.width/2,rect.y+rect.height/2]));
   await page.mouse.click(rect.x+rect.width/2,rect.y+rect.height/2);
+  console.log("Toggle state",await page.evaluate(()=>[CommandPalette.isOpen,$("cmdOverlay").className,$("cmdPaletteBtn").getAttribute("aria-expanded")]));
   await page.waitForSelector("#cmdOverlay.is-hidden",{state:"attached",timeout:1000});
   assert.equal(await trigger.getAttribute("aria-expanded"),"false");
   await trigger.click();

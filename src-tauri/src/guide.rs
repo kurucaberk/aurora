@@ -153,6 +153,9 @@ pub(crate) fn route(message: &str, history: &[Value], summary: &Value) -> Respon
     if matches!(q, "tesekkurler" | "tesekkur ederim" | "sag ol" | "sagol") {
         return Local("Rica ederim! Başka bir şeye takılırsan buradayım.".into(),None);
     }
+    if matches!(q,"odak zamani bul"|"simdi neye vaktim var"|"haftalik yogunlugu goster"|"odak zamani"|"ne zaman odaklanabilirim") {
+        return Local("Yedi günlük görünümde uygun aralığı ve süreyi seç. Odak Stüdyosu’nu hemen başlatabilir veya takvime bir plan hazırlayabilirsin.".into(),Some("dayPlan"));
+    }
     if overview(q) {
         return Local("Planlarını düzenlemene ve Aurora’yı kullanmana yardımcı olabilirim. Şunları deneyebilirsin\n\n- **Takvim** — “Yarın 14.30’da proje toplantısı ekle.”\n- **Rutinler** — “Yarınki rutinlerim neler?”\n- **Özel günler** — “12 Haziran’ı evlilik yıl dönümüm olarak kaydet.”\n- **Alışkanlıklar** — “Zinciri kırma nasıl çalışır?”\n\nBaşka örnekler için “başka” yazabilirsin.".into(),None);
     }

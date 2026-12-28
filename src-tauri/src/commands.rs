@@ -290,6 +290,11 @@ pub fn list_chat_sessions(state: State<'_, AppState>) -> Value {
 }
 
 #[tauri::command]
+pub async fn search_chats(query: String, trash: bool, state: State<'_, AppState>) -> Result<Vec<String>,String> {
+    state.db.search_chats(&query,trash)
+}
+
+#[tauri::command]
 pub fn organize_chats(ids: Vec<String>, op: String, group: String, state: State<'_, AppState>) -> Result<Value,String> {
     state.db.organize_chats(&ids,&op,&group)?;
     Ok(json!({"ok":true}))

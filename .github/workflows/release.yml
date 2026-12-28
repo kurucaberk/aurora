@@ -249,6 +249,35 @@ jobs:
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
 
+      - name: Verify AppKit linkage on arm64 and x86_64
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Rust links with -nodefaultlibs. Objective-C @available requires
+          # __isPlatformVersionAtLeast from the active Xcode's compiler-rt.
+          runtime="$(xcrun --sdk macosx clang -print-resource-dir)/lib/darwin/libclang_rt.osx.a"
+          test -s "$runtime"
+          export CARGO_ENCODED_RUSTFLAGS="-Clink-arg=$runtime"
+          echo "CARGO_ENCODED_RUSTFLAGS=$CARGO_ENCODED_RUSTFLAGS" >> "$GITHUB_ENV"
+
+          # Exercise the actual foreground object before the full Tauri build.
+          probe="$(mktemp -d "$RUNNER_TEMP/aurora-link.XXXXXX")"
+          mkdir "$probe/src"
+          printf '%s\n' '[package]' 'name="aurora-link"' 'version="0.0.0"' 'edition="2021"' > "$probe/Cargo.toml"
+          cat > "$probe/src/main.rs" <<'RS'
+          extern "C" { fn aurora_bring_forward(window: *mut std::ffi::c_void); }
+          fn main() { unsafe { aurora_bring_forward(std::ptr::null_mut()) } }
+          RS
+          for arch in arm64 x86_64; do
+            target="$arch-apple-darwin"
+            if [[ "$arch" == arm64 ]]; then target=aarch64-apple-darwin; fi
+            xcrun --sdk macosx clang -arch "$arch" -mmacosx-version-min=12.0 -fobjc-arc -fblocks \
+              -c src-tauri/src/platform/foreground.m -o "$probe/$arch.o"
+            MACOSX_DEPLOYMENT_TARGET=12.0 cargo rustc --manifest-path "$probe/Cargo.toml" \
+              --offline --release --target "$target" -- -Clink-arg="$probe/$arch.o" \
+              -l framework=AppKit -l framework=Foundation -l objc
+          done
+
       - name: Cargo önbelleği
         uses: swatinem/rust-cache@v2
         with:

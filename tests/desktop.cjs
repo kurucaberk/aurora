@@ -136,6 +136,18 @@ async function checkWeekInChat(page) {
   await page.press("#aiTitleInput","Enter");
   await page.waitForFunction(()=>document.querySelector("#aiHubChatTitle").textContent==="Final takvimi");
   assert(await page.evaluate(()=>window.calls.some(c=>c.cmd==="rename_chat_session" && c.args.id==="week")));
+  await page.evaluate(()=>{
+    const input=document.querySelector("#aiHubInput");
+    const id=AuroraAiHub.activeSessionId;
+    input.value="Taslak";
+    AuroraAiHub.switchDraft("other");
+    if(input.value) throw Error("Draft crossed sessions");
+    AuroraAiHub.activeSessionId="other";
+    AuroraAiHub.switchDraft(id);
+    AuroraAiHub.activeSessionId=id;
+    if(input.value!=="Taslak") throw Error("Draft lost");
+    input.value="";
+  });
 }
 
 async function checkSnow(page, reduced) {

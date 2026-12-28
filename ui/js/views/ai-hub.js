@@ -1007,6 +1007,10 @@ const AuroraAiHub = {
             </div>
 
             <div class="ai-hub-composer-wrap" id="aiHubDropArea">
+              <button type="button" id="aiJumpReply" hidden>
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16M5 13l7 7 7-7"/></svg>
+                Son yanıta git
+              </button>
               <div class="ai-hub-img-strip is-hidden" id="aiHubImgStrip"></div>
               <form class="ai-hub-composer" id="aiHubForm">
                 <input type="file" id="aiHubFileInput" accept="image/*" multiple class="is-hidden" />
@@ -1081,6 +1085,18 @@ const AuroraAiHub = {
     this.setHistory(!this.compact.matches);
     this.compact.addEventListener("change", e => this.setHistory(!e.matches));
     $("aiHubNewChatBtn").addEventListener("click", () => this.startNewChat());
+    const stage = $("aiHubStage");
+    const jump = $("aiJumpReply");
+    jump.onclick = () => {
+      const latest = $("aiHubMessages").lastElementChild;
+      if (!latest) return;
+      stage.focus({preventScroll:true});
+      latest.scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches ? "instant" : "smooth"});
+      jump.hidden = true;
+    };
+    stage.addEventListener("scroll",()=>{
+      if (!jump.hidden && stage.scrollHeight-stage.scrollTop-stage.clientHeight < 48) jump.hidden = true;
+    },{passive:true});
     const titleInput = $("aiTitleInput");
     $("aiTitleTrigger").addEventListener("click", () => {
       if (this.sending || this.historyBusy) return Toast.show("İşlem tamamlanınca sohbet adını değiştirebilirsin.");
@@ -1284,6 +1300,7 @@ const AuroraAiHub = {
   },
 
   async addImagesFromFiles(files) {
+    const attachments = this.pendingImages;
     for (const f of files) {
       if (this.pendingImages.length >= 5) {
         Toast.show("En fazla 5 görsel eklenebilir");
@@ -1291,7 +1308,8 @@ const AuroraAiHub = {
       }
       try {
         const dataUrl = await VisionView.compressImage(f, 1280, 0.80);
-        this.pendingImages.push({ name: f.name || "Görsel", dataUrl });
+        if (attachments !== this.pendingImages || attachments.length >= 5) return;
+        attachments.push({ name: f.name || "Görsel", dataUrl });
       } catch (_) {}
     }
     this.renderPendingImages();
@@ -1358,6 +1376,7 @@ const AuroraAiHub = {
     if (focus) $("aiTitleTrigger").focus({preventScroll:true});
   },
 
+  collapsedGroups: new Set(),
   historyHits: new Set(),
   selectedChats: new Set(),
   selecting: false,
@@ -1406,7 +1425,10 @@ const AuroraAiHub = {
       if (!d?.ok) throw Error();
       this.listRequest++;
       const chosen = new Set(ids);
-      if (op === "purge") this.sessions = this.sessions.filter(s => !chosen.has(s.id));
+      if (op === "purge") {
+        this.sessions = this.sessions.filter(s => !chosen.has(s.id));
+        for (const id of chosen) this.drafts.delete(id);
+      }
       for (const s of this.sessions) {
         if (!chosen.has(s.id)) continue;
         if (op === "group") s.groupName = group;
@@ -1530,7 +1552,13 @@ const AuroraAiHub = {
     let refocus;
     for (const [name,items] of groups) {
       const section=node("details","chat-group");
-      section.open = true;
+      section.dataset.group = name;
+      section.open = !!this.searchQuery || !this.collapsedGroups.has(name);
+      section.addEventListener("toggle", () => {
+        if (!section.isConnected || this.searchQuery) return;
+        if (section.open) this.collapsedGroups.delete(name);
+        else this.collapsedGroups.add(name);
+      });
       const summary=node("summary","", (name || "Gruplanmamış")+" · "+items.length);
       if (name || groups.size>1) section.append(summary);
       const root = name || groups.size>1 ? section : rows;
@@ -1554,6 +1582,7 @@ const AuroraAiHub = {
         const info=[];
         if (s.updatedAt && Number.isFinite(Date.parse(s.updatedAt))) info.push(this.chatDate.format(new Date(s.updatedAt)));
         if (Number.isInteger(s.messageCount)) info.push(s.messageCount+" mesaj");
+        if (this.drafts.has(s.id)) info.unshift("Taslak");
         if (info.length) open.append(node("small","chat-meta",info.join(" · ")));
         if (!this.selecting) {
           const action=this.inTrash?"Geri yükle":"Çöp kutusuna taşı";
@@ -1572,10 +1601,30 @@ const AuroraAiHub = {
   },
   chatDate: new Intl.DateTimeFormat("tr-TR",{day:"numeric",month:"short",year:"numeric"}),
 
+  // Unsaved text and compressed attachments never cross conversation boundaries.
+  // Keep a bounded in-memory set only. Nothing is written to localStorage.
+  drafts: new Map(),
+  switchDraft(next) {
+    const current = this.activeSessionId;
+    if (next === current) return;
+    const input = $("aiHubInput");
+    const draft = this.drafts.get(next);
+    this.drafts.delete(next);
+    if (input.value || this.pendingImages.length || this.draftTitle) {
+      this.drafts.set(current,{text:input.value,images:this.pendingImages,title:this.draftTitle});
+      if (this.drafts.size>8) this.drafts.delete(this.drafts.keys().next().value);
+    }
+    this.draftTitle = draft?.title || "";
+    this.pendingImages = draft?.images || [];
+    input.value = draft?.text || "";
+    input.dispatchEvent(new Event("input"));
+    this.renderPendingImages();
+  },
+
   sessionEpoch: 0,
   startNewChat() {
     this.closeTitleEditor();
-    this.draftTitle = "";
+    this.switchDraft("");
     if (this.compact.matches) this.setHistory(false);
     this.inTrash = false;
     this.selecting = false;
@@ -1585,9 +1634,7 @@ const AuroraAiHub = {
     this.activeSessionId = "";
     this.messages = [];
     this.refreshStarters();
-    this.pendingImages = [];
-    this.renderPendingImages();
-    if ($("aiHubChatTitle")) $("aiHubChatTitle").textContent = "Yeni Sohbet";
+    if ($("aiHubChatTitle")) $("aiHubChatTitle").textContent = this.draftTitle || "Yeni Sohbet";
     this.renderMessages();
     this.renderSessionList();
     $("aiHubInput")?.focus();
@@ -1604,7 +1651,7 @@ const AuroraAiHub = {
       if (epoch !== this.sessionEpoch) return;
       if (!d || !d.ok || !d.session) return;
       this.closeTitleEditor();
-      this.draftTitle = "";
+      this.switchDraft(d.session.id);
       this.activeSessionId = d.session.id;
       if (this.compact.matches) this.setHistory(false, true);
       this.messages = Array.isArray(d.session.messages) ? d.session.messages : [];
@@ -1752,12 +1799,15 @@ const AuroraAiHub = {
     pill.classList.remove("is-hidden");
   },
 
-  renderMessages() {
+  renderMessages(incoming = false) {
     const welcome = $("aiHubWelcome");
     const box = $("aiHubMessages");
     const stage = $("aiHubStage");
     if (!box) return;
-
+    const reading = incoming && stage?.clientHeight > 0 &&
+      stage.scrollHeight - stage.clientHeight - stage.scrollTop > 56;
+    $("aiJumpReply").hidden = !reading;
+    this.followOnReturn = false;
     if (!this.messages.length) {
       welcome?.classList.remove("is-hidden");
       if (!this.lastStarters) this.refreshStarters();
@@ -1926,10 +1976,14 @@ const AuroraAiHub = {
     });
     while (box.childElementCount > this.messages.length) box.lastElementChild.remove();
 
-    if (stage) {
+    if (stage && !reading) {
+      const latest = box.lastElementChild;
       const follow = () => {
+        if (!latest?.isConnected || latest !== box.lastElementChild) return;
         if (stage.clientHeight) {
-          stage.scrollTop = stage.scrollHeight;
+          if (incoming && latest.offsetHeight > stage.clientHeight - 40) {
+            stage.scrollTop += latest.getBoundingClientRect().top - stage.getBoundingClientRect().top - 12;
+          } else stage.scrollTop = stage.scrollHeight;
           this.followOnReturn = false;
         } else this.followOnReturn = true;
       };
@@ -2044,7 +2098,7 @@ const AuroraAiHub = {
         if (d?.session?.title && $("aiHubChatTitle")) {
           $("aiHubChatTitle").textContent = d.session.title;
         }
-        this.renderMessages();
+        this.renderMessages(true);
       }
       this.loadSessions();
       if (generateFor && d?.reply?.trim()) this.generateTitle(targetSessionId,d.session?.title || generateFor);
@@ -2052,7 +2106,7 @@ const AuroraAiHub = {
       if (this.activeSessionId === targetSessionId) {
         this.messages = this.messages.filter((m) => !m._pending);
         this.messages.push({ role: "assistant", _failed: true, content: "Bağlantı hatası oluştu, lütfen tekrar dene.", actions: [] });
-        this.renderMessages();
+        this.renderMessages(true);
       }
     } finally {
       this.sendingId = "";
@@ -2061,7 +2115,7 @@ const AuroraAiHub = {
       }
       this.sending = false;
       if (sendBtn) sendBtn.disabled = false;
-      if (epoch === this.sessionEpoch && Router.currentView === "aurora-ai" && !this.settingsOpen && document.activeElement === document.body) inp?.focus({preventScroll:true});
+      if (!this.compact.matches && epoch === this.sessionEpoch && Router.currentView === "aurora-ai" && !this.settingsOpen && document.activeElement === document.body) inp?.focus({preventScroll:true});
     }
   },
 };

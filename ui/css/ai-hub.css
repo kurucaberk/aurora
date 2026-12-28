@@ -793,6 +793,32 @@ html.web-app .notes-past-section {
   50% { transform:scaleY(1.08) translateY(-1px); opacity:1 }
 }
 @keyframes aurora-breathe { 50% { opacity:.76 } }
+#aiHubDropArea { position:relative; }
+#aiJumpReply:not([hidden]) {
+  position:absolute; bottom:calc(100% + 10px); left:50%; transform:translateX(-50%);
+  z-index:3; display:flex; gap:6px; align-items:center; border-radius:999px;
+  color:var(--text); background-color:rgba(var(--glass-base), .97);
+  background-image:var(--glass-sheen); border:1px solid var(--glass-edge);
+  box-shadow:var(--glass-shadow); font-size:13px; font-weight:650;
+  padding:0 16px; min-height:40px; white-space:nowrap; cursor:pointer;
+}
+#aiJumpReply svg { color:var(--accent) }
+#aiHubStage .ai-hub-msg { scroll-margin-top:12px }
+#aiHubSessionList .chat-group > summary { display:flex; align-items:center; gap:8px; min-height:36px }
+#aiHubSessionList .chat-group > summary::-webkit-details-marker { display:none }
+.chat-group > summary::before {
+  content:""; flex:none; height:6px; width:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0;
+  transform:rotate(-45deg);
+}
+.chat-group[open] > summary::before { transform:rotate(45deg) }
+@media (prefers-reduced-motion:no-preference) {
+  .chat-group > summary::before { transition:transform 150ms ease }
+}
+@media (max-width:768px) {
+  html body #aiHubDropArea { padding:8px 10px !important }
+  html body #aiHubForm { gap:4px; padding:4px 6px !important }
+  #aiHubSessionList .chat-group > summary, #aiJumpReply:not([hidden]) { min-height:44px }
+}
 #aiHistoryTools {display:grid;gap:5px;padding:6px 10px;max-height:40%;overflow:auto;flex:none}
 #aiHistoryTools .history-line {display:flex;gap:4px;align-items:center;flex-wrap:wrap;font-size:12px}
 #aiHistoryTools strong {margin-inline-end:auto;font-size:12px;color:var(--muted)}
@@ -817,4 +843,4 @@ html.web-app .notes-past-section {
 }
 #aiHubSessionList .ai-hub-session-btn[aria-pressed=true]::before {border:3px double var(--accent);background:var(--accent);background-clip:content-box}
 #aiHubSessionList .ai-hub-session-btn[aria-pressed] > * {grid-column:2}
-@media (pointer:coarse) {#aiHistoryTools .history-action {min-height:40px}}
+@media (pointer:coarse) {#aiHistoryTools .history-action {min-height:44px}}

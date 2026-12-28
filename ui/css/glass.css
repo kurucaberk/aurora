@@ -1098,24 +1098,6 @@ html:root:root:root body .segmented-control[data-lg-track] > .segment-btn.is-sel
   transition: color 200ms ease, transform 140ms cubic-bezier(0.32, 1.18, 0.36, 1) !important;
 }
 
-/* Item 5: Prominent Apple Liquid Glass halo ring around top-right profile button when Settings is active */
-html[data-theme="dark"] body .sidebar .nav-item[data-view="settings"].is-active,
-html[data-theme="dark"] body .sidebar-footer .nav-item[data-view="settings"].is-active {
-  box-shadow:
-    0 0 0 2.5px rgba(104, 248, 218, 0.92),
-    0 0 16px rgba(104, 248, 218, 0.48),
-    inset 0 1px 1px rgba(255, 255, 255, 0.65) !important;
-  transform: scale(1.06);
-}
-html:not([data-theme="dark"]) body .sidebar .nav-item[data-view="settings"].is-active,
-html:not([data-theme="dark"]) body .sidebar-footer .nav-item[data-view="settings"].is-active {
-  box-shadow:
-    0 0 0 2.5px #007d6a,
-    0 0 14px rgba(0, 125, 106, 0.38),
-    inset 0 1px 1px rgba(255, 255, 255, 0.90) !important;
-  transform: scale(1.06);
-}
-
 /* Item 6: Glossy Apple Liquid Glass specular dome texture on "Yeni Ekle" (#northAdd) & "Masaüstünü İndir" (.demo-bar-btn.is-primary) */
 html:not([data-glass="off"]) body :is(#northAdd, .demo-bar-btn.is-primary) {
   background-color: var(--accent) !important;
@@ -1337,20 +1319,10 @@ html:root:root:root:not([data-glass="off"]) body :is(.sidebar #northAdd, #northA
     0 6px 18px -4px rgba(0, 68, 56, 0.34) !important;
 }
 
-/* 9. Top-right settings profile halo ring */
-html:root:root:root[data-theme="dark"] body :is(.sidebar, .sidebar-footer) .nav-item[data-view="settings"].is-active {
-  box-shadow:
-    0 0 0 2.5px rgba(104, 248, 218, 0.92),
-    0 0 16px rgba(104, 248, 218, 0.48),
-    inset 0 1px 1px rgba(255, 255, 255, 0.65) !important;
-  transform: scale(1.06);
-}
-html:root:root:root:not([data-theme="dark"]) body :is(.sidebar, .sidebar-footer) .nav-item[data-view="settings"].is-active {
-  box-shadow:
-    0 0 0 2.5px #007d6a,
-    0 0 14px rgba(0, 125, 106, 0.38),
-    inset 0 1px 1px rgba(255, 255, 255, 0.90) !important;
-  transform: scale(1.06);
+/* The portrait is the control. Only Tab navigation adds a focus outline. */
+html:root:root body .sidebar .sidebar-footer .nav-item[data-view="settings"] {
+  box-shadow: none !important;
+  border-color: transparent !important;
 }
 
 /* 10. Desktop titlebar / popover buttons Liquid Glass parity (matches web buttons, zero layout shift on hover) */

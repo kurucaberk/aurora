@@ -263,7 +263,7 @@ html:root:root body #seasonalAuroraTopGlow {
   order:4;width:38px;height:38px;min-height:38px;margin:0;padding:0;border-radius:50%;border:1px solid #ffffff30;
   color:#f3faff;background:#1a3345dd;display:grid;place-items:center
  }
- html:root body .sidebar-footer .nav-item[data-view=settings]:is(:hover,.is-active) {border-color:#a0f6d8;color:#a0f6d8}
+ html:root body .sidebar-footer .nav-item[data-view=settings]:hover {color:#a0f6d8}
  .profile-initials {display:block;font-weight:750;font-size:13px}
  html body .sidebar #northAdd {font-size:14px;padding:0 21px;gap:9px;height:44px;background:#a0f6d8;color:#06202a}
  #northAdd:hover {opacity:.92}

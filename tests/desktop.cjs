@@ -242,6 +242,17 @@ async function checkChainLayout(browser) {
       if (width===390) await page.locator("#habitChains").screenshot({path:"desktop-chain-"+theme+".png",animations:"disabled"});
     }
   }
+  const profile = page.locator('.sidebar-footer .nav-item[data-view=settings]');
+  await profile.click();
+  await page.waitForSelector('#view-settings.is-active');
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate(t=>ThemeManager.apply(t),theme);
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    assert.deepEqual(await profile.evaluate(el=>{
+      const css=getComputedStyle(el);
+      return [css.outlineStyle,css.boxShadow,css.borderTopColor,el.hasAttribute("data-glint")];
+    }),["none","none","rgba(0, 0, 0, 0)",false]);
+  }
   assert.deepEqual(errors,[]);
   await page.close();
 }

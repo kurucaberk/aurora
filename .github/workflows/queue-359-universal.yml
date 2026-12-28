@@ -1,0 +1,23 @@
+name: Queue Aurora 3.5.9 Universal
+on:
+  push:
+    branches: ['queue/aurora-3.5.9-universal']
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify the tested sources, existing tag and build workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh run view 52186724537 --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
+          test "$(gh run view 52186724537 --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = "11bc8aa631fe1b14ade7ba0f9c952ef328cf5aa93c904162d461ef02733f0fd0"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v3.5.9" --jq .object.sha)" = "afc3a16d5006bec0bf0010c6f8ef46bf75492faf5bc9cc960b5cddb09ac3592d"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/3.5.9" --jq .object.sha)" = "48078c609bf7580652013c4da9f6cf91d61113dd464d683f4bb021fd0b667a0d"
+          if gh release view v3.5.9 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 1; fi
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref release/3.5.9 -f tag=v3.5.9 -f create_tag=false -f windows_only=false -f use_intel_runner=true

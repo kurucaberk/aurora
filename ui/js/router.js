@@ -501,16 +501,17 @@ const CommandPalette = {
     $("homeCmdTriggerBtn")?.addEventListener("click", () => this.open());
     $("sidebarBrandBtn")?.addEventListener("click", () => Router.navigate("home"));
 
-    // The title bar may sit above the scrim. Treat a second press in either
-    // layer as one dismissal, without forwarding it to the underlying page.
+    // Title-bar and sidebar handlers also dismiss overlays in capture phase.
+    // Consume the second press before it can dismiss and then reopen search.
     window.addEventListener("click", (e) => {
-      if (!this.isOpen || trigger?.contains(e.target) || $("cmdDialog")?.contains(e.target)) return;
-      if (e.target === overlay || e.target.closest?.(".sidebar,.aurora-titlebar")) {
-        e.preventDefault();
-        e.stopPropagation();
-        this.close();
-      }
+      if (!this.isOpen || !trigger?.contains(e.target)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.close();
     }, true);
+    overlay.addEventListener("click", e => {
+      if (e.target === overlay) this.close();
+    });
 
     input.addEventListener("input", () => {
       this.selectedIndex = 0;

@@ -598,9 +598,7 @@ async function run(browser) {
   assert.equal(await trigger.getAttribute("aria-expanded"),"true");
   assert.notEqual(await trigger.evaluate(n=>getComputedStyle(n).boxShadow),"none");
   const rect = await trigger.boundingBox();
-  console.log("Search hit",await page.evaluate(([x,y])=>document.elementsFromPoint(x,y).map(el=>el.id||el.className).slice(0,6),[rect.x+rect.width/2,rect.y+rect.height/2]));
   await page.mouse.click(rect.x+rect.width/2,rect.y+rect.height/2);
-  console.log("Toggle state",await page.evaluate(()=>[CommandPalette.isOpen,$("cmdOverlay").className,$("cmdPaletteBtn").getAttribute("aria-expanded")]));
   await page.waitForSelector("#cmdOverlay.is-hidden",{state:"attached",timeout:1000});
   assert.equal(await trigger.getAttribute("aria-expanded"),"false");
   await trigger.click();

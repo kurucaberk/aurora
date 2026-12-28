@@ -969,18 +969,12 @@ const AuroraAiHub = {
                 <button type="button" class="icon-action-btn" id="aiHubToggleSbBtn" aria-controls="aiHubSidebar" title="Sohbet geçmişini göster / gizle" aria-label="Geçmişi aç/kapat">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="9" y1="3" x2="9" y2="21"></line></svg>
                 </button>
-                <button type="button" id="aiTitleTrigger" title="Sohbeti yeniden adlandır" aria-labelledby="aiHubChatTitle aiTitleAction" aria-controls="aiTitleForm" aria-expanded="false">
-                  <span class="ai-hub-chat-title" id="aiHubChatTitle">Yeni Sohbet</span>
-                  <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M15 5l4 4M4 20l5-1L21 7a2.83 2.83 0 0 0-4-4L5 15z"/></svg>
-                  <span hidden id="aiTitleAction">Sohbeti yeniden adlandır</span>
-                </button>
-                <form id="aiTitleForm" hidden novalidate>
-                  <input id="aiTitleInput" type="text" aria-label="Sohbet adı" autocomplete="off" placeholder="Sohbet adı" maxlength="80" enterkeyhint="done" required>
-                  <button type="button" id="aiTitleCancel" aria-label="Vazgeç" title="Vazgeç (Esc)">
-                    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                <div class="ai-title-slot">
+                  <button type="button" id="aiTitleTrigger" class="ai-hub-chat-title" title="Sohbeti yeniden adlandır" aria-labelledby="aiHubChatTitle aiTitleAction">
+                    <span id="aiHubChatTitle">Yeni Sohbet</span><span hidden id="aiTitleAction">Sohbeti yeniden adlandır</span>
                   </button>
-                  <button type="submit" id="aiTitleSave">Kaydet</button>
-                </form>
+                  <input id="aiTitleInput" aria-label="Sohbet adı" type="text" autocomplete="off" maxlength="80" enterkeyhint="done" hidden>
+                </div>
               </div>
               <div class="ai-hub-topbar-right">
                 <button type="button" class="ai-hub-prefs-btn" id="aiHubOpenPrefsBtn" title="AI Kişiselleştirme ve Talimatlar">
@@ -1100,40 +1094,21 @@ const AuroraAiHub = {
     const titleInput = $("aiTitleInput");
     $("aiTitleTrigger").addEventListener("click", () => {
       if (this.sending || this.historyBusy) return Toast.show("İşlem tamamlanınca sohbet adını değiştirebilirsin.");
-      this.titleEdit = {id:this.activeSessionId};
-      titleInput.value = this.activeSessionId ? $("aiHubChatTitle").textContent : this.draftTitle;
-      $("aiTitleForm").hidden = false;
-      $("aiTitleTrigger").setAttribute("aria-expanded","true");
-      $("aiTitleForm").closest("header").classList.add("is-renaming");
+      const original = $("aiHubChatTitle").textContent;
+      this.titleEdit = {id:this.activeSessionId,original};
+      titleInput.value = original;
+      $("aiTitleTrigger").hidden = true;
+      titleInput.hidden = false;
       titleInput.focus({preventScroll:true});
       titleInput.select();
     });
-    $("aiTitleCancel").onclick = () => this.closeTitleEditor(true);
-    $("aiTitleForm").addEventListener("keydown", e => {
-      if (e.key !== "Escape" || e.isComposing) return;
+    titleInput.addEventListener("keydown", e => {
+      if (e.isComposing || !["Enter","Escape"].includes(e.key)) return;
       e.preventDefault();
       e.stopPropagation();
-      this.closeTitleEditor(true);
+      this.closeTitleEditor(true, e.key === "Enter");
     });
-    $("aiTitleForm").addEventListener("submit", async e => {
-      e.preventDefault();
-      const edit = this.titleEdit;
-      if (!edit || this.historyBusy || edit.id !== this.activeSessionId) return;
-      const title = titleInput.value.trim();
-      if (!title) {
-        titleInput.setAttribute("aria-invalid","true");
-        titleInput.focus();
-        return Toast.show("Sohbet adı boş olamaz.");
-      }
-      if (!edit.id) {
-        this.draftTitle = title;
-        $("aiHubChatTitle").textContent = title;
-      } else if (title !== $("aiHubChatTitle").textContent) {
-        if (!await this.changeChats("rename",[edit.id],title)) return;
-      }
-      if (this.titleEdit === edit) this.closeTitleEditor(true);
-    });
-    titleInput.addEventListener("input",()=>titleInput.removeAttribute("aria-invalid"));
+    titleInput.addEventListener("blur", () => this.closeTitleEditor(false,true));
     $("aiHubToggleSbBtn").addEventListener("click", () => this.setHistory(!this.historyOpen, true));
     for (const id of ["aiHistoryClose", "aiHistoryScrim"]) {
       $(id).addEventListener("click", () => this.setHistory(false, true));
@@ -1366,14 +1341,21 @@ const AuroraAiHub = {
     this.loadSessions();
   },
 
-  closeTitleEditor(focus = false) {
-    if (!this.titleEdit) return;
+  closeTitleEditor(focus = false, save = false) {
+    const edit = this.titleEdit;
+    if (!edit) return;
     this.titleEdit = null;
-    $("aiTitleForm").hidden = true;
-    $("aiTitleForm").closest("header").classList.remove("is-renaming");
-    $("aiTitleTrigger").setAttribute("aria-expanded","false");
-    $("aiTitleInput").removeAttribute("aria-invalid");
+    const input = $("aiTitleInput");
+    const title = input.value.trim();
+    input.hidden = true;
+    $("aiTitleTrigger").hidden = false;
     if (focus) $("aiTitleTrigger").focus({preventScroll:true});
+    if (!save || !title || edit.id !== this.activeSessionId || title === edit.original) return;
+    if (edit.id) this.changeChats("rename",[edit.id],title);
+    else {
+      this.draftTitle = title;
+      $("aiHubChatTitle").textContent = title;
+    }
   },
 
   collapsedGroups: new Set(),
@@ -1417,8 +1399,6 @@ const AuroraAiHub = {
     if (op === "purge" && !window.confirm(ids.length + " sohbet kalıcı olarak silinecek. Bu işlem geri alınamaz. Devam edilsin mi?")) return;
     this.historyBusy = true;
     const editing = op === "rename";
-    const controls = editing ? [...$("aiTitleForm").elements] : [];
-    for (const control of controls) control.disabled = true;
     try {
       const d = op === "rename" ? await AuroraApi.ai.sessions.rename(ids[0],group)
         : await AuroraApi.ai.sessions.organize(ids,op,group);
@@ -1453,7 +1433,6 @@ const AuroraAiHub = {
       Toast.show("Sohbetler güncellenemedi. Tekrar dene.");
     } finally {
       this.historyBusy = false;
-      for (const control of controls) control.disabled = false;
     }
   },
 

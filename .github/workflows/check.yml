@@ -154,6 +154,8 @@ jobs:
       - name: Validate current published release assets without executing them
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/')
         timeout-minutes: 4
+        env:
+          AURORA_CI_RELEASE_TOKEN: ${{ github.token }}
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib -- --ignored published_update_integrity --nocapture
 
   interface:

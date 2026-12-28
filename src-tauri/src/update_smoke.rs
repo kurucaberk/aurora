@@ -198,8 +198,8 @@ fn published_update_integrity() {
         assert_eq!(info["hasUpdate"],updater::is_newer_version(tag,APP_VERSION));
         let http = reqwest::Client::builder().https_only(true)
             .user_agent("Aurora-release-integrity-check").timeout(Duration::from_secs(90)).build().unwrap();
-        let release: Value = http.get(format!(
-            "https://api.github.com/repos/{DEFAULT_GITHUB_REPO}/releases/tags/{tag}"))
+        let tag_url = format!("https://api.github.com/repos/{DEFAULT_GITHUB_REPO}/releases/tags/{tag}");
+        let release: Value = updater::ci_release_get(&http, &tag_url)
             .send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
         let next = package(&release,tag,url,true,false).unwrap();
         let manifest = http.get(sums).send().await.unwrap().error_for_status().unwrap();

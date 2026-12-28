@@ -256,6 +256,43 @@ fn streaming_checks_size_digest_and_preserves_unrecognized_files() {
     });
 }
 
+// A hosted runner shares its anonymous GitHub API quota. Only the opt-in
+// integrity test receives a read-only Actions token, never the installed app.
+#[cfg(test)]
+fn ci_release_endpoint(url: &str) -> bool {
+    let prefix = format!("https://api.github.com/repos/{DEFAULT_GITHUB_REPO}/releases");
+    url == format!("{prefix}?per_page=10")
+        || url == format!("{prefix}/latest")
+        || url.strip_prefix(&format!("{prefix}/tags/")).is_some_and(stable_tag)
+}
+
+#[cfg(test)]
+pub(crate) fn ci_release_get(client: &reqwest::Client, url: &str) -> reqwest::RequestBuilder {
+    let request = client.get(url);
+    if ci_release_endpoint(url) {
+        if let Ok(token) = std::env::var("AURORA_CI_RELEASE_TOKEN") {
+            if !token.is_empty() { return request.bearer_auth(token); }
+        }
+    }
+    request
+}
+
+#[test]
+fn ci_auth_only_for_aurora_release_metadata() {
+    let api = format!("https://api.github.com/repos/{DEFAULT_GITHUB_REPO}/releases");
+    for suffix in ["?per_page=10", "/latest", "/tags/v3.5.9"] {
+        assert!(ci_release_endpoint(&format!("{api}{suffix}")));
+    }
+    for url in [
+        format!("{api}/download/v3.5.9/Aurora.exe"),
+        format!("{api}/tags/v3.5.9/other"),
+        format!("https://github.com/{DEFAULT_GITHUB_REPO}/releases/latest"),
+        "https://api.github.com/repos/other/repo/releases/latest".to_string(),
+    ] {
+        assert!(!ci_release_endpoint(&url));
+    }
+}
+
 pub async fn check_for_updates(repo_override: &str, configured_repo: &str) -> Value {
     let raw_repo = if !repo_override.trim().is_empty() {
         repo_override
@@ -286,7 +323,11 @@ pub async fn check_for_updates(repo_override: &str, configured_repo: &str) -> Va
     let url = format!("https://api.github.com/repos/{repo}/releases?per_page=10");
     #[cfg(not(windows))]
     let url = format!("https://api.github.com/repos/{repo}/releases/latest");
-    let resp = match client.get(&url).header("Accept", "application/vnd.github+json").send().await {
+    #[cfg(test)]
+    let request = ci_release_get(&client, &url);
+    #[cfg(not(test))]
+    let request = client.get(&url);
+    let resp = match request.header("Accept", "application/vnd.github+json").send().await {
         Ok(r) => r,
         Err(e) => {
             return json!({

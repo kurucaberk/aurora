@@ -761,6 +761,25 @@ async function run(browser) {
       summary("Kahve",[{title:"Kahve",kind:"meetup"}]),summary("Uçak bileti al")];
   }),["Saat 11:00 · Toplantınız var — Ekip Haftalık Toplantısı","Saat 11:00 · Uçuşunuz var.",
     "Saat 11:00 · Akşam yemeğiniz var.","Saat 11:00 · Buluşmanız var — Kahve","Saat 11:00 · Uçak bileti al"]);
+  await page.evaluate(async () => {
+    const hub = AuroraAiHub;
+    Router.navigate("aurora-ai");
+    hub.startNewChat();
+    const title = document.getElementById("aiHubChatTitle");
+    const rename = () => {
+      document.getElementById("aiTitleTrigger").click();
+      document.getElementById("aiTitleInput").value = "xxx";
+      hub.closeTitleEditor(false,true);
+      if (title.textContent !== "xxx") throw Error("Temporary title");
+    };
+    rename();
+    document.getElementById("aiHubNewChatBtn").click();
+    if (hub.draftTitle || title.textContent !== "Yeni Sohbet") throw Error("New chat title leaked");
+    rename();
+    Router.navigate("home");
+    if (hub.draftTitle || title.textContent !== "Yeni Sohbet") throw Error("Draft title survived exit");
+    
+  });
   const focusDate = await page.evaluate(() => {
     DayPlan.open(25);
     document.querySelector("#weekLoad button:nth-child(2)").click();

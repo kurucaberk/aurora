@@ -340,6 +340,7 @@ const Router = {
       PerfManager.beginViewSwitch(160);
     }
 
+    if (this.currentView === "aurora-ai" && view !== "aurora-ai") AuroraAiHub.resetDraftTitle();
     if (this.currentView === "aurora-ai" && AuroraAiHub.settingsOpen) AuroraAiHub.closeSettingsDrawer();
 
     this.currentView = view;

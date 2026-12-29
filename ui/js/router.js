@@ -430,7 +430,8 @@ const ClockManager = {
 
     if (isHomeVisible) {
       const name = DataStore.getUserSettings().name.trim();
-      const g = this.greeting(now.getHours());
+      const greeting = this.greeting(now.getHours());
+      const g = Regions.en() && greeting==="İyi öğlenler"?"Good afternoon":Regions.text(greeting);
       const greetEl = $("greetingTitle");
       const nextGreet = name ? `${g}, ${name}` : g;
       if (greetEl && greetEl.textContent !== nextGreet) greetEl.textContent = nextGreet;

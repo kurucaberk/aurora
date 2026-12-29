@@ -513,8 +513,8 @@ const DateTimeParser = {
     }
 
     if (!date) {
-      const mBugun = this._matchBounded(norm, "bugun(?:'?(?:d[ae]|e))?");
-      const mYarin = !mBugun ? this._matchBounded(norm, "yarin(?:'?(?:d[ae]|a))?|ertesi\\s+gun(?:'?(?:d[ae]|e))?") : null;
+      const mBugun = this._matchBounded(norm, "today|bugun(?:'?(?:d[ae]|e))?");
+      const mYarin = !mBugun ? this._matchBounded(norm, "tomorrow|yarin(?:'?(?:d[ae]|a))?|ertesi\\s+gun(?:'?(?:d[ae]|e))?") : null;
       const mObur = (!mBugun && !mYarin) ? this._matchBounded(norm, "obur\\s+gun|yarindan\\s+sonra") : null;
 
       if (mBugun) {
@@ -588,10 +588,20 @@ const DateTimeParser = {
       }
     }
 
+    if (!date) {
+      const weekday=/(?:^|\s)(?:(next)\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i.exec(norm);
+      if(weekday){
+        const dow="sunday monday tuesday wednesday thursday friday saturday".split(" ").indexOf(weekday[2]);
+        let delta=(dow+7-today.getDay())%7;
+        if(weekday[1] && !delta) delta=7;
+        date=DateUtils.toLocalDateStr(DateUtils.addDays(today,delta));
+        dateSpans.push([weekday.index,weekday.index+weekday[0].length]);
+      }
+    }
     // One match owns both the parsed clock and the full span removed from the title.
     // Never backtrack to just the hour when a minute component is present.
     const clock = this._matchBounded(timeNorm,
-      String.raw`(?:saat\s+)?([01]?\d|2[0-3])[.:]([0-5]\d)(?:'?[dt][ae])?`) ||
+      String.raw`(?:(?:saat|at)\s+)?([01]?\d|2[0-3])[.:]([0-5]\d)(?:'?[dt][ae])?`) ||
       this._matchBounded(timeNorm, String.raw`saat\s+([01]?\d|2[0-3])(?![.:]\d)(?:'?[dt][ae])?`);
     if (clock) {
       const [, , , hour, minute = "00"] = clock.match;

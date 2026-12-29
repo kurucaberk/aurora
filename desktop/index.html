@@ -50,6 +50,7 @@
     catch { setAuroraGlass(true); }
   </script>
   <script src="ui/js/glass.js?v=glass360s" defer></script>
+  <link rel="stylesheet" href="ui/css/regions.css?v=362" />
 </head>
 <body>
   <div class="app-shell">
@@ -143,6 +144,7 @@
               </button>
             </div>
             <div class="hero-meta-row">
+              <button class="region-choice" type="button" id="regionShortcut" aria-label="Dil ve bölge · Language and region">Türkçe · EN</button>
               <span class="role-badge" id="homeRoleBadge">Öğrenci</span>
               <div class="live-datetime">
                 <span id="liveDate"></span>
@@ -482,6 +484,7 @@
               <button type="button" class="filter-pill" data-year-filter="2029">2029</button>
             </div>
           </header>
+          <button class="region-choice" type="button" id="regionManage">Ülke veya bölge ekle</button>
           <div class="holidays-grid" id="holidaysGrid"></div>
         </div>
       </section>
@@ -555,6 +558,7 @@
           </header>
 
           <div class="settings-stack">
+            <section class="settings-card region-ui" id="regionPanel" aria-label="Dil ve bölge · Language and region"></section>
             <div class="settings-card">
               <div class="settings-row-header">
                 <label class="settings-label" for="settingNameInput">Adın</label>
@@ -725,20 +729,21 @@
 
   <script src="ui/api/tauri-adapter.js?v=history1" defer></script>
   <script src="ui/api/client.js?v=history1" defer></script>
-  <script src="ui/js/utils.js?v=ai342" defer></script>
+  <script src="ui/js/regions.js?v=362" defer></script>
+  <script src="ui/js/utils.js?v=362" defer></script>
   <script src="ui/js/store.js?v=milestone1" defer></script>
-  <script src="ui/js/router.js?v=chatreset2" defer></script>
+  <script src="ui/js/router.js?v=362" defer></script>
   <script src="ui/js/views/planning.js?v=chatreset2" defer></script>
   <script src="ui/js/views/home.js?v=nav360" defer></script>
   <script src="ui/js/views/notes.js" defer></script>
   <script src="ui/js/views/calendar.js?v=day360" defer></script>
-  <script src="ui/js/views/calendar-timeline.js?v=event360" defer></script>
+  <script src="ui/js/views/calendar-timeline.js?v=362" defer></script>
   <script src="ui/js/views/settings.js?v=ai342" defer></script>
   <script src="ui/js/views/vision.js" defer></script>
   <script src="desktop/assistant.js" defer></script>
-  <script src="ui/js/views/ai-hub.js?v=nav360" defer></script>
+  <script src="ui/js/views/ai-hub.js?v=362" defer></script>
   <script src="ui/js/bootstrap.js?v=ai342" defer></script>
-  <script src="ui/js/holidays.js" defer></script>
+  <script src="ui/js/holidays.js?v=362" defer></script>
   <script src="ui/js/picker.js" defer></script>
   <script src="ui/js/ai.js?v=nav360" defer></script>
   <script src="ui/js/seasonal.js?v=macSnow2" defer></script>

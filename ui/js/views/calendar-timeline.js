@@ -133,22 +133,13 @@ Object.assign(CalendarView, {
       }
     }
 
-    const fixedHolidays = {
-      "01-01": "Yılbaşı",
-      "04-23": "23 Nisan Ulusal Egemenlik ve Çocuk Bayramı",
-      "05-01": "Emek ve Dayanışma Günü",
-      "05-19": "19 Mayıs Atatürk'ü Anma, Gençlik ve Spor Bayramı",
-      "07-15": "Demokrasi ve Millî Birlik Günü",
-      "08-30": "30 Ağustos Zafer Bayramı",
-      "10-29": "29 Ekim Cumhuriyet Bayramı",
-    };
     const mmDd = dNorm.slice(5, 10);
     const restKeywords = ["tatil", "yilbasi", "bayram", "izin", "dinlen", "mola", "gezi", "seyahat", "dogum gun"];
     const restAllDay = activeAllDay.find((it) => {
       const f = DateTimeParser.normalize(it.title || "");
       return restKeywords.some((k) => f.includes(k)) || (it.tags || []).some((t) => ["tatil", "dinlenme", "mola", "seyahat"].includes(t));
     });
-    const holidayLabel = (clientCtx.holiday && clientCtx.holiday.name) || fixedHolidays[mmDd] || (restAllDay ? restAllDay.title : "");
+    const holidayLabel = (clientCtx.holiday?.planningType && clientCtx.holiday.name) || (restAllDay ? restAllDay.title : "");
     const isNewYear = mmDd === "01-01" || DateTimeParser.normalize(holidayLabel).includes("yilbasi");
 
     let nextEvent = null;

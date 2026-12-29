@@ -374,6 +374,7 @@ pub fn run() {
             commands::export_file,
             ambient::ambient_recording,
             commands::ai_get_daily,
+            commands::region_pack,
             commands::ai_get_ambient,
             commands::ai_get_status,
             commands::ai_test,

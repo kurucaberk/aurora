@@ -1,0 +1,21 @@
+/* Classic language and calendar preferences */
+.region-ui {color:var(--text); font:inherit}
+.region-heading,.region-row,.region-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.region-heading h2 {font-size:1rem;margin:0 auto 0 0}
+.region-row {justify-content:space-between;padding:12px 0;border-top:1px solid var(--border)}
+.region-row strong {font-size:.89rem}
+.region-row small {display:block;opacity:.8;font-size:.78rem;margin-top:4px}
+.region-ui p,#packStatus {font-size:.84rem;line-height:1.55;margin:7px 0}
+#packStatus:empty {display:none}
+.region-ui summary {cursor:pointer;color:var(--accent);font-weight:700;padding:10px 0}
+button.region-choice {font:inherit;font-size:.83rem;font-weight:650;min-height:36px;cursor:pointer;padding:6px 12px;
+ color:var(--text);border:1px solid var(--border);background:var(--accent-soft);border-radius:14px}
+.region-choice[aria-pressed="true"],button.region-choice:hover {border-color:var(--accent);color:var(--accent)}
+#regionPanel {scroll-margin-top:70px;display:block}
+#regionPanel[aria-busy="true"] button {pointer-events:none;opacity:.65}
+#regionManage {align-self:flex-start;margin:0 0 10px}
+#regionShortcut {font-size:.77rem;min-height:28px;padding:3px 9px;white-space:nowrap}
+.hero-meta-row:has(#regionShortcut) {flex-wrap:wrap;gap:8px}
+.region-ui :focus-visible,.region-choice:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+@media (pointer:coarse) {.region-actions button,.region-heading button {min-height:44px}}
+@media (max-width:600px){.region-actions{width:100%}.region-row{gap:6px}.region-row .region-choice{flex:auto}}

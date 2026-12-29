@@ -916,3 +916,42 @@ pub async fn desktop_download_update(download_url:String,asset_name:String,revea
     if reveal { app.opener().open_path(dir.to_string_lossy().to_string(),None::<&str>).map_err(|e|e.to_string())?; }
     Ok(json!({"ok":true,"file":file}))
 }
+
+// Resolve a closed set of public data files. No user data, cookies or provider
+// credentials leave the device. Validate cached and downloaded bytes alike.
+#[tauri::command]
+pub async fn region_pack(id: String, cached: Option<String>) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let expected = match id.as_str() {
+        "TR" => "22b88fc4c3ab25810b41c055cc98af0f3274c29994b8d65224a64571011e963f",
+        "US" => "0e4f4fff441e0cf46a71f796fee0d97a6fca423658622d2aa075e3cba2c2dd5a",
+        "DE" => "5654bed871253f8eafd085a123bdbd82212047bf2be84c85794fe64408304abd",
+        "DE-BE" => "618bd19dbd6a9bfe45af5a1c8baeab75985200bdeee2279dc7ff48d5325c9de1",
+        "DE-BY" => "a7ca20f3b2303c0a394f73e430703ba99b9d42b90fb0f89398ce882b2f2b884c",
+        "GB-EAW" => "e56384993d54c30d484114be415c38638502134023d6198cbb5e605cf6291c52",
+        "en" => "a6442a35dc7b5325c79ddf0ef7a67e4d5fcdfa8971bfe12f0ab33b3e6359df50",
+        _ => return Err("Unknown regional package".into()),
+    };
+    let raw = match cached {
+        Some(data) => data,
+        None => {
+            let client = reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(std::time::Duration::from_secs(15))
+                .build().map_err(|e| e.to_string())?;
+            let url = format!("https://kurucaberk.github.io/aurora-web/packs/v1/{id}.json");
+            let mut response = client.get(url).send().await.and_then(|r| r.error_for_status())
+                .map_err(|e| e.to_string())?;
+            let mut bytes = Vec::new();
+            while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+                if bytes.len() + chunk.len() > 120_000 { return Err("Package too large".into()); }
+                bytes.extend_from_slice(&chunk);
+            }
+            String::from_utf8(bytes).map_err(|e| e.to_string())?
+        }
+    };
+    if raw.len() > 120_000 || format!("{:x}", Sha256::digest(raw.as_bytes())) != expected {
+        return Err("Invalid regional package".into());
+    }
+    Ok(raw)
+}

@@ -1,0 +1,567 @@
+{
+ "schema": 1,
+ "id": "DE",
+ "source": "https://www.bundesbank.de/en/tasks/payment-systems/services/holidays",
+ "years": {
+  "2026": [
+   [
+    "new",
+    "New Year’s Day",
+    "Neujahr",
+    "2026-01-01"
+   ],
+   [
+    "good",
+    "Good Friday",
+    "Karfreitag",
+    "2026-04-03"
+   ],
+   [
+    "easter",
+    "Easter Monday",
+    "Ostermontag",
+    "2026-04-06"
+   ],
+   [
+    "labour",
+    "Labour Day",
+    "Tag der Arbeit",
+    "2026-05-01"
+   ],
+   [
+    "ascension",
+    "Ascension Day",
+    "Christi Himmelfahrt",
+    "2026-05-14"
+   ],
+   [
+    "whit",
+    "Whit Monday",
+    "Pfingstmontag",
+    "2026-05-25"
+   ],
+   [
+    "unity",
+    "German Unity Day",
+    "Tag der Deutschen Einheit",
+    "2026-10-03"
+   ],
+   [
+    "xmas",
+    "Christmas Day",
+    "1. Weihnachtstag",
+    "2026-12-25"
+   ],
+   [
+    "boxing",
+    "Second Day of Christmas",
+    "2. Weihnachtstag",
+    "2026-12-26"
+   ]
+  ],
+  "2027": [
+   [
+    "new",
+    "New Year’s Day",
+    "Neujahr",
+    "2027-01-01"
+   ],
+   [
+    "good",
+    "Good Friday",
+    "Karfreitag",
+    "2027-03-26"
+   ],
+   [
+    "easter",
+    "Easter Monday",
+    "Ostermontag",
+    "2027-03-29"
+   ],
+   [
+    "labour",
+    "Labour Day",
+    "Tag der Arbeit",
+    "2027-05-01"
+   ],
+   [
+    "ascension",
+    "Ascension Day",
+    "Christi Himmelfahrt",
+    "2027-05-06"
+   ],
+   [
+    "whit",
+    "Whit Monday",
+    "Pfingstmontag",
+    "2027-05-17"
+   ],
+   [
+    "unity",
+    "German Unity Day",
+    "Tag der Deutschen Einheit",
+    "2027-10-03"
+   ],
+   [
+    "xmas",
+    "Christmas Day",
+    "1. Weihnachtstag",
+    "2027-12-25"
+   ],
+   [
+    "boxing",
+    "Second Day of Christmas",
+    "2. Weihnachtstag",
+    "2027-12-26"
+   ]
+  ],
+  "2028": [
+   [
+    "new",
+    "New Year’s Day",
+    "Neujahr",
+    "2028-01-01"
+   ],
+   [
+    "good",
+    "Good Friday",
+    "Karfreitag",
+    "2028-04-14"
+   ],
+   [
+    "easter",
+    "Easter Monday",
+    "Ostermontag",
+    "2028-04-17"
+   ],
+   [
+    "labour",
+    "Labour Day",
+    "Tag der Arbeit",
+    "2028-05-01"
+   ],
+   [
+    "ascension",
+    "Ascension Day",
+    "Christi Himmelfahrt",
+    "2028-05-25"
+   ],
+   [
+    "whit",
+    "Whit Monday",
+    "Pfingstmontag",
+    "2028-06-05"
+   ],
+   [
+    "unity",
+    "German Unity Day",
+    "Tag der Deutschen Einheit",
+    "2028-10-03"
+   ],
+   [
+    "xmas",
+    "Christmas Day",
+    "1. Weihnachtstag",
+    "2028-12-25"
+   ],
+   [
+    "boxing",
+    "Second Day of Christmas",
+    "2. Weihnachtstag",
+    "2028-12-26"
+   ]
+  ],
+  "2029": [
+   [
+    "new",
+    "New Year’s Day",
+    "Neujahr",
+    "2029-01-01"
+   ],
+   [
+    "good",
+    "Good Friday",
+    "Karfreitag",
+    "2029-03-30"
+   ],
+   [
+    "easter",
+    "Easter Monday",
+    "Ostermontag",
+    "2029-04-02"
+   ],
+   [
+    "labour",
+    "Labour Day",
+    "Tag der Arbeit",
+    "2029-05-01"
+   ],
+   [
+    "ascension",
+    "Ascension Day",
+    "Christi Himmelfahrt",
+    "2029-05-10"
+   ],
+   [
+    "whit",
+    "Whit Monday",
+    "Pfingstmontag",
+    "2029-05-21"
+   ],
+   [
+    "unity",
+    "German Unity Day",
+    "Tag der Deutschen Einheit",
+    "2029-10-03"
+   ],
+   [
+    "xmas",
+    "Christmas Day",
+    "1. Weihnachtstag",
+    "2029-12-25"
+   ],
+   [
+    "boxing",
+    "Second Day of Christmas",
+    "2. Weihnachtstag",
+    "2029-12-26"
+   ]
+  ],
+  "2030": [
+   [
+    "new",
+    "New Year’s Day",
+    "Neujahr",
+    "2030-01-01"
+   ],
+   [
+    "good",
+    "Good Friday",
+    "Karfreitag",
+    "2030-04-19"
+   ],
+   [
+    "easter",
+    "Easter Monday",
+    "Ostermontag",
+    "2030-04-22"
+   ],
+   [
+    "labour",
+    "Labour Day",
+    "Tag der Arbeit",
+    "2030-05-01"
+   ],
+   [
+    "ascension",
+    "Ascension Day",
+    "Christi Himmelfahrt",
+    "2030-05-30"
+   ],
+   [
+    "whit",
+    "Whit Monday",
+    "Pfingstmontag",
+    "2030-06-10"
+   ],
+   [
+    "unity",
+    "German Unity Day",
+    "Tag der Deutschen Einheit",
+    "2030-10-03"
+   ],
+   [
+    "xmas",
+    "Christmas Day",
+    "1. Weihnachtstag",
+    "2030-12-25"
+   ],
+   [
+    "boxing",
+    "Second Day of Christmas",
+    "2. Weihnachtstag",
+    "2030-12-26"
+   ]
+  ],
+  "2031": [
+   [
+    "new",
+    "New Year’s Day",
+    "Neujahr",
+    "2031-01-01"
+   ],
+   [
+    "good",
+    "Good Friday",
+    "Karfreitag",
+    "2031-04-11"
+   ],
+   [
+    "easter",
+    "Easter Monday",
+    "Ostermontag",
+    "2031-04-14"
+   ],
+   [
+    "labour",
+    "Labour Day",
+    "Tag der Arbeit",
+    "2031-05-01"
+   ],
+   [
+    "ascension",
+    "Ascension Day",
+    "Christi Himmelfahrt",
+    "2031-05-22"
+   ],
+   [
+    "whit",
+    "Whit Monday",
+    "Pfingstmontag",
+    "2031-06-02"
+   ],
+   [
+    "unity",
+    "German Unity Day",
+    "Tag der Deutschen Einheit",
+    "2031-10-03"
+   ],
+   [
+    "xmas",
+    "Christmas Day",
+    "1. Weihnachtstag",
+    "2031-12-25"
+   ],
+   [
+    "boxing",
+    "Second Day of Christmas",
+    "2. Weihnachtstag",
+    "2031-12-26"
+   ]
+  ],
+  "2032": [
+   [
+    "new",
+    "New Year’s Day",
+    "Neujahr",
+    "2032-01-01"
+   ],
+   [
+    "good",
+    "Good Friday",
+    "Karfreitag",
+    "2032-03-26"
+   ],
+   [
+    "easter",
+    "Easter Monday",
+    "Ostermontag",
+    "2032-03-29"
+   ],
+   [
+    "labour",
+    "Labour Day",
+    "Tag der Arbeit",
+    "2032-05-01"
+   ],
+   [
+    "ascension",
+    "Ascension Day",
+    "Christi Himmelfahrt",
+    "2032-05-06"
+   ],
+   [
+    "whit",
+    "Whit Monday",
+    "Pfingstmontag",
+    "2032-05-17"
+   ],
+   [
+    "unity",
+    "German Unity Day",
+    "Tag der Deutschen Einheit",
+    "2032-10-03"
+   ],
+   [
+    "xmas",
+    "Christmas Day",
+    "1. Weihnachtstag",
+    "2032-12-25"
+   ],
+   [
+    "boxing",
+    "Second Day of Christmas",
+    "2. Weihnachtstag",
+    "2032-12-26"
+   ]
+  ],
+  "2033": [
+   [
+    "new",
+    "New Year’s Day",
+    "Neujahr",
+    "2033-01-01"
+   ],
+   [
+    "good",
+    "Good Friday",
+    "Karfreitag",
+    "2033-04-15"
+   ],
+   [
+    "easter",
+    "Easter Monday",
+    "Ostermontag",
+    "2033-04-18"
+   ],
+   [
+    "labour",
+    "Labour Day",
+    "Tag der Arbeit",
+    "2033-05-01"
+   ],
+   [
+    "ascension",
+    "Ascension Day",
+    "Christi Himmelfahrt",
+    "2033-05-26"
+   ],
+   [
+    "whit",
+    "Whit Monday",
+    "Pfingstmontag",
+    "2033-06-06"
+   ],
+   [
+    "unity",
+    "German Unity Day",
+    "Tag der Deutschen Einheit",
+    "2033-10-03"
+   ],
+   [
+    "xmas",
+    "Christmas Day",
+    "1. Weihnachtstag",
+    "2033-12-25"
+   ],
+   [
+    "boxing",
+    "Second Day of Christmas",
+    "2. Weihnachtstag",
+    "2033-12-26"
+   ]
+  ],
+  "2034": [
+   [
+    "new",
+    "New Year’s Day",
+    "Neujahr",
+    "2034-01-01"
+   ],
+   [
+    "good",
+    "Good Friday",
+    "Karfreitag",
+    "2034-04-07"
+   ],
+   [
+    "easter",
+    "Easter Monday",
+    "Ostermontag",
+    "2034-04-10"
+   ],
+   [
+    "labour",
+    "Labour Day",
+    "Tag der Arbeit",
+    "2034-05-01"
+   ],
+   [
+    "ascension",
+    "Ascension Day",
+    "Christi Himmelfahrt",
+    "2034-05-18"
+   ],
+   [
+    "whit",
+    "Whit Monday",
+    "Pfingstmontag",
+    "2034-05-29"
+   ],
+   [
+    "unity",
+    "German Unity Day",
+    "Tag der Deutschen Einheit",
+    "2034-10-03"
+   ],
+   [
+    "xmas",
+    "Christmas Day",
+    "1. Weihnachtstag",
+    "2034-12-25"
+   ],
+   [
+    "boxing",
+    "Second Day of Christmas",
+    "2. Weihnachtstag",
+    "2034-12-26"
+   ]
+  ],
+  "2035": [
+   [
+    "new",
+    "New Year’s Day",
+    "Neujahr",
+    "2035-01-01"
+   ],
+   [
+    "good",
+    "Good Friday",
+    "Karfreitag",
+    "2035-03-23"
+   ],
+   [
+    "easter",
+    "Easter Monday",
+    "Ostermontag",
+    "2035-03-26"
+   ],
+   [
+    "labour",
+    "Labour Day",
+    "Tag der Arbeit",
+    "2035-05-01"
+   ],
+   [
+    "ascension",
+    "Ascension Day",
+    "Christi Himmelfahrt",
+    "2035-05-03"
+   ],
+   [
+    "whit",
+    "Whit Monday",
+    "Pfingstmontag",
+    "2035-05-14"
+   ],
+   [
+    "unity",
+    "German Unity Day",
+    "Tag der Deutschen Einheit",
+    "2035-10-03"
+   ],
+   [
+    "xmas",
+    "Christmas Day",
+    "1. Weihnachtstag",
+    "2035-12-25"
+   ],
+   [
+    "boxing",
+    "Second Day of Christmas",
+    "2. Weihnachtstag",
+    "2035-12-26"
+   ]
+  ]
+ }
+}

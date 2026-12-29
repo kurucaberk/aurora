@@ -48,70 +48,6 @@ const ROLE_CONFIG = {
   },
 };
 
-/* 2026–2035 Türkiye Diyanet Resmi Dini Bayram Tablosu */
-const ISLAMIC_HOLIDAY_TABLE = {
-  2026: {
-    ramazanArefe: "2026-03-19",
-    ramazanDays: ["2026-03-20", "2026-03-21", "2026-03-22"],
-    kurbanArefe: "2026-05-26",
-    kurbanDays: ["2026-05-27", "2026-05-28", "2026-05-29", "2026-05-30"],
-  },
-  2027: {
-    ramazanArefe: "2027-03-08",
-    ramazanDays: ["2027-03-09", "2027-03-10", "2027-03-11"],
-    kurbanArefe: "2027-05-15",
-    kurbanDays: ["2027-05-16", "2027-05-17", "2027-05-18", "2027-05-19"],
-  },
-  2028: {
-    ramazanArefe: "2028-02-26",
-    ramazanDays: ["2028-02-27", "2028-02-28", "2028-02-29"],
-    kurbanArefe: "2028-05-04",
-    kurbanDays: ["2028-05-05", "2028-05-06", "2028-05-07", "2028-05-08"],
-  },
-  2029: {
-    ramazanArefe: "2029-02-14",
-    ramazanDays: ["2029-02-15", "2029-02-16", "2029-02-17"],
-    kurbanArefe: "2029-04-23",
-    kurbanDays: ["2029-04-24", "2029-04-25", "2029-04-26", "2029-04-27"],
-  },
-  2030: {
-    ramazanArefe: "2030-02-04",
-    ramazanDays: ["2030-02-05", "2030-02-06", "2030-02-07"],
-    kurbanArefe: "2030-04-13",
-    kurbanDays: ["2030-04-14", "2030-04-15", "2030-04-16", "2030-04-17"],
-  },
-  2031: {
-    ramazanArefe: "2031-01-24",
-    ramazanDays: ["2031-01-25", "2031-01-26", "2031-01-27"],
-    kurbanArefe: "2031-04-02",
-    kurbanDays: ["2031-04-03", "2031-04-04", "2031-04-05", "2031-04-06"],
-  },
-  2032: {
-    ramazanArefe: "2032-01-13",
-    ramazanDays: ["2032-01-14", "2032-01-15", "2032-01-16"],
-    kurbanArefe: "2032-03-21",
-    kurbanDays: ["2032-03-22", "2032-03-23", "2032-03-24", "2032-03-25"],
-  },
-  2033: {
-    ramazanArefe: "2033-01-02",
-    ramazanDays: ["2033-01-03", "2033-01-04", "2033-01-05"],
-    kurbanArefe: "2033-03-11",
-    kurbanDays: ["2033-03-12", "2033-03-13", "2033-03-14", "2033-03-15"],
-  },
-  2034: {
-    ramazanArefe: "2033-12-22",
-    ramazanDays: ["2033-12-23", "2033-12-24", "2033-12-25"],
-    kurbanArefe: "2034-02-28",
-    kurbanDays: ["2034-03-01", "2034-03-02", "2034-03-03", "2034-03-04"],
-  },
-  2035: {
-    ramazanArefe: "2034-12-12",
-    ramazanDays: ["2034-12-13", "2034-12-14", "2034-12-15"],
-    kurbanArefe: "2035-02-18",
-    kurbanDays: ["2035-02-19", "2035-02-20", "2035-02-21", "2035-02-22"],
-  },
-};
-
 const TR_DOW_NAMES = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
 
 function formatLeaveNumber(num) {
@@ -154,148 +90,7 @@ function isYearPast(year) {
   });
 }
 
-function getReligiousHolidaysForYear(year) {
-  if (ISLAMIC_HOLIDAY_TABLE[year]) {
-    return ISLAMIC_HOLIDAY_TABLE[year];
-  }
-  try {
-    const fmt = new Intl.DateTimeFormat("en-u-ca-islamic-umalqura-nu-latn", { month: "numeric", day: "numeric" });
-    const pad = (n) => String(n).padStart(2, "0");
-    const toYMD = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-
-    let ramazanStart = null;
-    let kurbanStart = null;
-
-    let cur = new Date(year, 0, 1);
-    while (cur.getFullYear() === year) {
-      const parts = fmt.formatToParts(cur);
-      const m = parseInt(parts.find((p) => p.type === "month")?.value || "0", 10);
-      const d = parseInt(parts.find((p) => p.type === "day")?.value || "0", 10);
-      if (m === 10 && d === 1 && !ramazanStart) ramazanStart = new Date(cur);
-      if (m === 12 && d === 10 && !kurbanStart) kurbanStart = new Date(cur);
-      cur = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate() + 1);
-    }
-
-    if (ramazanStart && kurbanStart) {
-      return {
-        ramazanArefe: toYMD(DateUtils.addDays(ramazanStart, -1)),
-        ramazanDays: [0, 1, 2].map((i) => toYMD(DateUtils.addDays(ramazanStart, i))),
-        kurbanArefe: toYMD(DateUtils.addDays(kurbanStart, -1)),
-        kurbanDays: [0, 1, 2, 3].map((i) => toYMD(DateUtils.addDays(kurbanStart, i))),
-      };
-    }
-  } catch (_) {}
-
-  const shift = (year - 2035) * 11;
-  const baseRam = new Date(2035, 11, 2);
-  const baseKur = new Date(2035, 1, 19);
-  const rStart = DateUtils.addDays(baseRam, -shift);
-  const kStart = DateUtils.addDays(baseKur, -shift);
-  return {
-    ramazanArefe: DateUtils.toLocalDateStr(DateUtils.addDays(rStart, -1)),
-    ramazanDays: [0, 1, 2].map((i) => DateUtils.toLocalDateStr(DateUtils.addDays(rStart, i))),
-    kurbanArefe: DateUtils.toLocalDateStr(DateUtils.addDays(kStart, -1)),
-    kurbanDays: [0, 1, 2, 3].map((i) => DateUtils.toLocalDateStr(DateUtils.addDays(kStart, i))),
-  };
-}
-
-function generateHolidayGroupsForYear(year) {
-  const rel = getReligiousHolidaysForYear(year);
-
-  const groups = [
-    {
-      id: `${year}-yilbasi`,
-      year,
-      name: "Yılbaşı",
-      shortName: "Yılbaşı",
-      suggestion: "Yılbaşı kutlaması planla",
-      days: [{ date: `${year}-01-01`, type: "full" }],
-    },
-    {
-      id: `${year}-ramazan`,
-      year,
-      name: "Ramazan Bayramı",
-      shortName: "Ramazan Bayramı",
-      suggestion: "Ramazan Bayramı ziyaret ve tatil planı yap",
-      days: [
-        { date: rel.ramazanArefe, type: "half", label: "Ramazan Arefesi (Yarım Gün)" },
-        ...rel.ramazanDays.map((dt) => ({ date: dt, type: "full" })),
-      ],
-    },
-    {
-      id: `${year}-23nisan`,
-      year,
-      name: "Ulusal Egemenlik ve Çocuk Bayramı",
-      shortName: "23 Nisan",
-      suggestion: "23 Nisan tatili için gezi planla",
-      days: [{ date: `${year}-04-23`, type: "full" }],
-    },
-    {
-      id: `${year}-1mayis`,
-      year,
-      name: "Emek ve Dayanışma Günü",
-      shortName: "1 Mayıs",
-      suggestion: "1 Mayıs dinlenme planla",
-      days: [{ date: `${year}-05-01`, type: "full" }],
-    },
-    {
-      id: `${year}-19mayis`,
-      year,
-      name: "Atatürk'ü Anma, Gençlik ve Spor Bayramı",
-      shortName: "19 Mayıs",
-      suggestion: "19 Mayıs gençlik ve bahar tatili planla",
-      days: [{ date: `${year}-05-19`, type: "full" }],
-    },
-    {
-      id: `${year}-kurban`,
-      year,
-      name: "Kurban Bayramı",
-      shortName: "Kurban Bayramı",
-      suggestion: "Kurban Bayramı seyahat ve tatil planla",
-      days: [
-        { date: rel.kurbanArefe, type: "half", label: "Kurban Arefesi (Yarım Gün)" },
-        ...rel.kurbanDays.map((dt) => ({ date: dt, type: "full" })),
-      ],
-    },
-    {
-      id: `${year}-15temmuz`,
-      year,
-      name: "Demokrasi ve Millî Birlik Günü",
-      shortName: "15 Temmuz",
-      suggestion: "15 Temmuz yaz molası planla",
-      days: [{ date: `${year}-07-15`, type: "full" }],
-    },
-    {
-      id: `${year}-30agustos`,
-      year,
-      name: "Zafer Bayramı",
-      shortName: "30 Ağustos",
-      suggestion: "30 Ağustos hafta sonu etkinliği planla",
-      days: [{ date: `${year}-08-30`, type: "full" }],
-    },
-    {
-      id: `${year}-29ekim`,
-      year,
-      name: "Cumhuriyet Bayramı",
-      shortName: "29 Ekim",
-      suggestion: "Cumhuriyet Bayramı sonbahar kaçamağı planla",
-      days: [
-        { date: `${year}-10-28`, type: "half", label: "29 Ekim Arefesi (Yarım Gün)" },
-        { date: `${year}-10-29`, type: "full" },
-      ],
-    },
-  ];
-
-  if (rel.kurbanDays.includes(`${year}-05-19`)) {
-    const kur = groups.find((g) => g.id === `${year}-kurban`);
-    const may = groups.find((g) => g.id === `${year}-19mayis`);
-    if (kur) kur.note = "4. günü 19 Mayıs ile birleşir";
-    if (may) may.note = "Kurban Bayramı'nın 4. günüyle çakışır";
-  }
-
-  groups.sort((a, b) => a.days[0].date.localeCompare(b.days[0].date));
-  return groups;
-}
+function generateHolidayGroupsForYear(year) { return Regions.groups(Number(year)); }
 
 const HolidayEngine = {
   dayMap: new Map(),
@@ -317,11 +112,13 @@ const HolidayEngine = {
           this.dayMap.set(d.date, {
             date: d.date,
             type: d.type,
+            planningType: group.visibleOnly ? null : d.type,
             name: d.label || group.name,
             shortName: d.type === "half" ? `${group.shortName} (½)` : group.shortName,
             groupIds: [group.id],
           });
         } else {
+          if (!group.visibleOnly && (!existing.planningType || d.type === "full")) existing.planningType=d.type;
           if (d.type === "full") existing.type = "full";
           if (!existing.name.includes(group.name)) existing.name += ` & ${group.name}`;
           if (!existing.shortName.includes(group.shortName)) existing.shortName += ` & ${group.shortName}`;
@@ -384,8 +181,8 @@ const HolidayEngine = {
     }
 
     const holidayInfo = this.getHolidayForDate(dateStr);
-    if (holidayInfo) {
-      if (holidayInfo.type === "half") {
+    if (holidayInfo?.planningType) {
+      if (holidayInfo.planningType === "half") {
         const dow = dateObj.getDay();
         if (dow === 0 || dow === 6) return 0;
         return 0.5;
@@ -551,7 +348,7 @@ const HolidayEngine = {
       }
     }
 
-    return groups.map((group) => {
+    return groups.filter(g=>!g.visibleOnly).map((group) => {
       const startDate = group.days[0].date;
       const endDate = group.days[group.days.length - 1].date;
       const startDt = DateUtils.parseLocalDate(startDate);
@@ -621,10 +418,10 @@ const HolidayEngine = {
       }
     }
 
-    const title = `${holiday.shortName} Tatili`;
+    const title = Regions.msg(holiday.shortName + " Tatili",holiday.shortName + " break");
     const existingItems = DataStore.getAllItems();
     const newDays = blockDays.filter(
-      (date) => !existingItems.some((item) => item.date === date && item.title === title)
+      (date) => !existingItems.some((item) => item.date === date && (item.title === title || item.tags?.includes(this._holidayTag(holiday.id))))
     );
 
     if (newDays.length === 0) {
@@ -642,10 +439,10 @@ const HolidayEngine = {
       DataStore.createItem({
         type: "event",
         title,
-        content: `${baseName} ${idx + 1}. gün`,
+        content: Regions.en()?holiday.name+" · Day "+(idx+1):`${baseName} ${idx + 1}. gün`,
         date,
         time: "",
-        tags: ["tatil"],
+        tags: ["tatil",this._holidayTag(holiday.id)],
         priority: 0,
       });
     });
@@ -686,7 +483,7 @@ const HolidayEngine = {
     }
 
     this.ensureYear(targetYear);
-    const yearGroups = this.groupsByYear.get(targetYear) || [];
+    const yearGroups = (this.groupsByYear.get(targetYear) || []).filter(g=>!g.visibleOnly);
 
     const uniqueLeaveMap = new Map();
     const uniqueVacationSet = new Set();
@@ -707,7 +504,7 @@ const HolidayEngine = {
         const holidayInfo = this.getHolidayForDate(dateStr);
         const dt = DateUtils.parseLocalDate(dateStr);
         const isFreeDay = dt && this._dayLeaveCost(dt) === 0;
-        const isFullHoliday = holidayInfo && holidayInfo.type === "full";
+        const isFullHoliday = holidayInfo?.planningType === "full";
         if (isFullHoliday || isFreeDay) return;
 
         rawTotalLeave += lv.amount;
@@ -776,6 +573,10 @@ const HolidayEngine = {
       ? `<div class="holiday-overlap-note">Not: ${safePairs.join(" · ")}.</div>`
       : "";
 
+    if(Regions.en()){
+      bubble.textContent=targetYear+" · "+leaveLabelStr+" leave days for "+totalDays+" days off. Overlaps counted once.";
+      return;
+    }
     bubble.innerHTML = `
       <span class="summary-bubble-dot" aria-hidden="true"></span>
       <div class="summary-bubble-content">
@@ -806,6 +607,16 @@ const HolidayEngine = {
       return String(h.year) === this.activeYearFilter;
     });
 
+    if(!all.length){
+      grid.replaceChildren();
+      const hint=document.createElement("p");
+      hint.className="placeholder-text";
+      hint.textContent=Regions.activeFiles().size?Regions.msg("İzin hesabı için bir takvim seç veya desteklenen yıllara dön (2026–2035).","Enable a calendar for leave planning or choose a year in 2026–2035."):
+        Regions.msg("İzin fırsatlarını görmek için yukarıdan bir tatil takvimi indir.","Download a holiday calendar above to plan time off.");
+      grid.append(hint);
+      $("holidaysSummaryBubble")?.remove();
+      return;
+    }
     if (!list.length) {
       grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><h3 class="empty-title">Yaklaşan tatil bulunamadı</h3><p class="empty-description">Farklı bir yıl filtresi seçerek tüm resmi tatilleri inceleyebilirsin.</p></div>`;
       const bubble = $("holidaysSummaryBubble");
@@ -850,7 +661,7 @@ const HolidayEngine = {
 
       const dates = document.createElement("p");
       dates.className = "holiday-dates";
-      dates.textContent = `Resmî tatil · ${this._formatRange(h.startDate, h.endDate)}`;
+      dates.textContent = h.source+" · "+this._formatRange(h.startDate,h.endDate);
 
       const leaveInfo = document.createElement("p");
       leaveInfo.className = "holiday-leave-info";
@@ -884,6 +695,10 @@ const HolidayEngine = {
         leaveInfo.textContent = `İzin almadan ${DateUtils.formatShortTurkish(h.bridge.startDate)} ${startName} – ${DateUtils.formatShortTurkish(h.bridge.endDate)} ${endName} arası ${h.bridge.totalDays} gün tatil.`;
       }
 
+      if (Regions.en() && !h.isExamClash) {
+        const leave=h.bridge.leaveDays.map(d=>DateUtils.formatShortTurkish(d.date)+(d.amount===0.5?" (half day)":"")).join(", ");
+        leaveInfo.textContent=this._formatRange(h.bridge.startDate,h.bridge.endDate)+" · "+(leave?"Take leave on "+leave:"No leave needed");
+      }
       card.append(top, title, dates, leaveInfo);
 
       if (h.isExamClash) {
@@ -936,7 +751,12 @@ const HolidayEngine = {
     const next = this.getNextUpcomingHoliday();
     if (!next) {
       if (badgeEl) badgeEl.textContent = "—";
-      bodyEl.innerHTML = `<p class="placeholder-text">Yaklaşan resmi tatil kaydı bulunamadı.</p>`;
+      bodyEl.replaceChildren();
+      const manage=document.createElement("button");
+      manage.type="button";manage.className="btn-soft";
+      manage.textContent=Regions.msg("Tatil takvimlerini yönet","Manage holiday calendars");
+      manage.onclick=()=>$("regionManage").click();
+      bodyEl.append(manage);
       return;
     }
 
@@ -985,7 +805,7 @@ const HolidayEngine = {
         }
       : { label: "Yılbaşı kutlaması planla", text: "Yılbaşı kutlaması planla", tone: "chip-accent" };
 
-    const chipsData = [firstChip, ...cfg.chips];
+    const chipsData = [...(next?[firstChip]:[]), ...cfg.chips];
     wrap.innerHTML = "";
 
     chipsData.forEach((item) => {
@@ -996,7 +816,7 @@ const HolidayEngine = {
       btn.addEventListener("click", () => {
         const input = $("quickPlanInput");
         if (!input) return;
-        input.value = item.text;
+        input.value = Regions.en()?Regions.text(item.label):item.text;
         input.dispatchEvent(new Event("input", { bubbles: true }));
         input.focus();
       });

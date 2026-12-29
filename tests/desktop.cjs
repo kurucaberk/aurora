@@ -684,6 +684,12 @@ async function run(browser) {
   await page.screenshot({path:"desktop-morning.png"});
   await media.send("Emulation.setEmulatedMedia", {features: []});
   await page.evaluate(()=>Router.navigate("holidays"));
+  await page.route("**/packs/v1/DE.json",route=>route.fulfill({path:require("node:path").join(__dirname,"fixtures","DE.json"),contentType:"application/json"}));
+  await page.click("#regionManage");
+  await page.click('[data-pack="DE"]');
+  await page.waitForSelector('[data-mode="DE"]');
+  assert.equal(await page.evaluate(()=>HolidayEngine.getHolidayForDate("2027-10-03")?.name),"Tag der Deutschen Einheit");
+  await page.evaluate(()=>Router.navigate("holidays"));
   await page.waitForSelector(".holiday-toggle");
   await page.evaluate(()=>{
     const card=document.querySelector(".holiday-card");

@@ -557,9 +557,9 @@ const AmbientAiManager = {
           if (!AiProfileManager.verified) {
             AiProfileManager.syncStatusFromServer();
           }
-        } else if (AiProfileManager.hasKey && d.rateLimited && this._retryCount < 2) {
+        } else if (AiProfileManager.hasKey && d.rateLimited && this._retryCount < 1) {
           this._retryCount += 1;
-          this._retryTimer = setTimeout(() => this.refresh(false), 5000);
+          this._retryTimer = setTimeout(() => this.refresh(false), 60000);
         }
       }
     } catch (_) {
@@ -684,6 +684,17 @@ const AmbientAiManager = {
     const aiDayInsight = (this.insights && this.insights.calendarDay) || "";
     const isCalmHoliday = Boolean(clientCtx.holiday && !clientCtx.exams.length && !hasConflicts && !hasTimedBlocks);
     const useAiToday = Boolean(isToday && isAi && aiDayInsight && !clientCtx.exams.length && !isCalmHoliday && !hasConflicts);
+    const next = !hasConflicts && schedData?.nextEvent;
+    if (next) {
+      const labels = isAi ? this.insights?.eventKinds : null;
+      const classified = Array.isArray(labels) && labels.some(row => row?.title === next.title && row.kind !== "other");
+      this._mountBar("view-calendar", "calendar", {
+        textOverride: CalendarView.nextEventSummary(next, labels),
+        pillLabel: classified ? "Günlük İnceleme" : "Günlük Özet",
+        isAiStyle: classified,
+      });
+      return;
+    }
     const rawText = useAiToday ? aiDayInsight : schedInsight;
 
     const pillLabel = useAiToday ? "Günlük İnceleme" : "Günlük Özet";

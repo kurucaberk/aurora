@@ -755,6 +755,12 @@ async function run(browser) {
   await emulate("more");
   await page.waitForTimeout(350);
   assert.ok((await surfaces()).every(([,filter]) => filter === "none"));
+  assert.deepEqual(await page.evaluate(() => {
+    const summary = (title, labels) => CalendarView.nextEventSummary({title,time:"11:00"},labels);
+    return [summary("Ekip Haftalık Toplantısı"),summary("Uçuş"),summary("Akşam yemeği"),
+      summary("Kahve",[{title:"Kahve",kind:"meetup"}]),summary("Uçak bileti al")];
+  }),["Saat 11:00 · Toplantınız var — Ekip Haftalık Toplantısı","Saat 11:00 · Uçuşunuz var.",
+    "Saat 11:00 · Akşam yemeğiniz var.","Saat 11:00 · Buluşmanız var — Kahve","Saat 11:00 · Uçak bileti al"]);
   const focusDate = await page.evaluate(() => {
     DayPlan.open(25);
     document.querySelector("#weekLoad button:nth-child(2)").click();

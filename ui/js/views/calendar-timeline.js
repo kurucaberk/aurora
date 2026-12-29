@@ -1,4 +1,28 @@
 Object.assign(CalendarView, {
+  nextEventSummary(block, classifications = []) {
+    const title = String(block.title || "").trim();
+    const folded = title.toLocaleLowerCase("tr-TR").replace(/[^\p{L}\p{N}]+/gu," ").trim();
+    const kinds = [
+      ["dinner", "akşam yemeğiniz", /(?:^| )(?:akşam yeme[ğg]i|dinner)(?: |$)/],
+      ["lunch", "öğle yemeğiniz", /(?:^| )(?:öğle yemeği|lunch)(?: |$)/],
+      ["flight", "uçuşunuz", /(?:^| )(?:uçuş(?:u|um)?|uçak|flight)(?: |$)/],
+      ["meeting", "toplantınız", /(?:^| )(?:toplantı(?:sı|m)?|meeting|standup)(?: |$)/],
+      ["meetup", "buluşmanız", /(?:^| )(?:buluşma(?:sı|m)?|buluşuyoruz)(?: |$)/],
+      ["appointment", "randevunuz", /(?:^| )randevu(?:su|m)?(?: |$)/],
+      ["lesson", "dersiniz", /(?:^| )ders(?:i|im)?(?: |$)/],
+      ["exam", "sınavınız", /(?:^| )sınav(?:ı|ım)?(?: |$)/],
+      ["training", "antrenmanınız", /(?:^| )antrenman(?:ı|ım)?(?: |$)/]
+    ];
+    const tag = Array.isArray(classifications) && classifications.find(row => row?.title === title)?.kind;
+    const kind = kinds.find(([key]) => key === tag) ||
+      (!tag && !/iptal|hazırlı|bilet|rezervasyon/u.test(folded) && kinds.find(([, , pattern]) => pattern.test(folded)));
+    const hour = "Saat " + block.time;
+    if (!kind) return hour + " · " + title;
+    const name = kind[1];
+    const simple = [name, "toplantı", "uçuş", "buluşma", "akşam yemeği", "öğle yemeği", "randevu", "ders", "sınav", "antrenman"].includes(folded);
+    return hour + " · " + name[0].toLocaleUpperCase("tr-TR") + name.slice(1) + " var" + (simple ? "." : " — " + title);
+  },
+
   computeLocalDaySchedule(dateStr) {
     const dNorm = dateStr || DateUtils.toLocalDateStr();
     const dayItems = DataStore.getItemsByDate(dNorm);
@@ -127,6 +151,7 @@ Object.assign(CalendarView, {
     const holidayLabel = (clientCtx.holiday && clientCtx.holiday.name) || fixedHolidays[mmDd] || (restAllDay ? restAllDay.title : "");
     const isNewYear = mmDd === "01-01" || DateTimeParser.normalize(holidayLabel).includes("yilbasi");
 
+    let nextEvent = null;
     let dayInsight = "";
     if (isPastDay) {
       const doneCnt = timedBlocks.filter((b) => b.completed).length;
@@ -197,16 +222,8 @@ Object.assign(CalendarView, {
     } else {
       const upcoming = activeBlocks.filter((b) => !isToday || b.startMin >= nowMin);
       if (upcoming.length) {
-        const nxt = upcoming[0];
-        const nxtH = Math.floor(nxt.startMin / 60);
-        const partWord = nxtH < 12 ? "Sabah" : (nxtH < 18 ? "Öğleden sonra" : "Akşam");
-        if (upcoming.length === 1) {
-          dayInsight = `${partWord} ${nxt.time}'te '${nxt.title}' var; günün geri kalanı oldukça sakin görünüyor.`;
-        } else if (upcoming.length <= 3) {
-          dayInsight = `Önünde ${nxt.time}'te '${nxt.title}' ile başlayan ${upcoming.length} plan var; tempon gayet dengeli.`;
-        } else {
-          dayInsight = `${nxt.time}'te '${nxt.title}' ile başlayan yoğun bir gün seni bekliyor; aralarda kısa molalar vermeyi unutma.`;
-        }
+        nextEvent = upcoming[0];
+        dayInsight = this.nextEventSummary(nextEvent);
       } else {
         dayInsight = "Bugünkü planlarının vakti geçti; bitirdiklerini işaretleyip günü huzurla kapatabilirsin.";
       }
@@ -226,7 +243,7 @@ Object.assign(CalendarView, {
       examWeek,
       shiftBusy,
       leaveBusy,
-      dayInsight,
+      dayInsight, nextEvent,
     };
   },
 
@@ -393,6 +410,12 @@ Object.assign(CalendarView, {
       }
       const prevSig = this._scheduleSignature(this._lastScheduleData);
       const nextSig = this._scheduleSignature(data);
+      // Keep the local event selection and its holiday/exam safeguards after native refresh.
+      const local = this._lastScheduleData;
+      if (local?._local && local.date === targetDate && !data.conflicts?.length && !data.duplicates?.length && !data.examBusy?.length) {
+        data.nextEvent = local.nextEvent;
+        data.dayInsight = local.dayInsight;
+      }
       this._lastScheduleData = data;
       if (!forceRedraw && prevSig === nextSig) {
         if (typeof AmbientAiManager !== "undefined") AmbientAiManager.renderCalendarBar();

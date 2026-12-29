@@ -283,8 +283,8 @@ async function checkTurkishPlans(page) {
   assert.doesNotMatch(await response.innerText(),/2026-12-/);
   const buttons = response.locator(".ai-hub-act-btn");
   assert.equal(await buttons.count(),2);
-  assert.match(await buttons.first().innerText(),/21\.12\.2026 15:09/);
-  assert.match(await buttons.last().innerText(),/22\.12\.2026 09:00/);
+  assert.equal((await buttons.first().innerText()).trim(),"Takvime ekle · Odak çalışması · Bugün 15:09");
+  assert.equal((await buttons.last().innerText()).trim(),"Takvime ekle · Yarınki ders · Yarın 09:00");
   await page.clock.setFixedTime(new Date("2026-12-21T15:10:00+03:00"));
   await buttons.first().click();
   assert.deepEqual(await saved(),expected);

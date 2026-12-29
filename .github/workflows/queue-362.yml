@@ -1,0 +1,41 @@
+name: Queue Aurora 3.6.2
+on:
+  push:
+    branches: ['queue/aurora-3.6.2']
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify all Classic data files on GitHub Pages
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import concurrent.futures, hashlib, urllib.request, time
+          files = {"TR":"22b88fc4c3ab25810b41c055cc98af0f3274c29994b8d65224a64571011e963f","US":"0e4f4fff441e0cf46a71f796fee0d97a6fca423658622d2aa075e3cba2c2dd5a","DE":"5654bed871253f8eafd085a123bdbd82212047bf2be84c85794fe64408304abd","DE-BE":"618bd19dbd6a9bfe45af5a1c8baeab75985200bdeee2279dc7ff48d5325c9de1","DE-BY":"a7ca20f3b2303c0a394f73e430703ba99b9d42b90fb0f89398ce882b2f2b884c","GB-EAW":"e56384993d54c30d484114be415c38638502134023d6198cbb5e605cf6291c52","en":"a6442a35dc7b5325c79ddf0ef7a67e4d5fcdfa8971bfe12f0ab33b3e6359df50","FR":"6b22154f267e6003fd260440abe43b98a044ac0bd8d8be636acea6e1fb5f6580","ES":"0ba2eed52d9efb349669bbbd35aa2e79e47603bfd8d1cec9f287f8f6a8356c0c","IT":"3ca55236a7ea03efb7de59412ea7343ad47ebd0b7b28c96bd1671344f8ada1c9","NL":"c05937d548a96ac88942ee9978e9997f44e4501fe33d70ef2fb35d65261eb7bd","BE":"b29c6da07e410fc14d4849accf4dd107d12c496878115b3b404c2eefbb21b117","AT":"e79fe720677aff7aef7b0d26440ec72c89bdecb49a2c690876e067d1eff88f07","PT":"e117e39d057e0e229ef0fb8b01f9ca14fbdb0343502bf85542e3dfb1d4fc2b8c","PL":"c1ac935fdbf6bfea009b6115242e4e9bb58ea4a5f865fefc044a980d05c9e27c","IE":"eb3c8b9c1df79fc125455ea835df884d5732626c83dfb06c6d1f25b78c86b4d2","SE":"50cd09f4e0b9488d41740df951b45904b93d66d552e73d5ab468502a55a70ac3","FI":"90a425544b642042207f71aad908e3628850985f2975c8367f1fbfb083eea427","NO":"0d7445a49a46925c281c2b8b26e7157f8c5792a8704ebc4ea7c81af6df4389b3","DK":"33a2093925a545993ae315765ee31f5ecc34d3c0fb3c57e21f3b5456333e72f8","GR":"4dd032ea024d02b49db266f594555d88b4a49972bc884983ba664e37d58a900f","CA":"f2481684b429af41bd4d89c19b85013fc4bce04b33ab1f732cb7a45b451baa79","BR":"8149377b5a5ae1f855c89c2059e4efd57f1c242a93bb8fb767e27fd88763a332","MX":"6df08fc4d9be0ad5a20e31509a2efda7115e1d08d5b6cfff69057c0591ce4d14","AR":"ef63b86073a06b0c899cf30d7704a6a7556861251b4a2ec2d7c62eb6b0b188ab","AU":"9f67ccd50e4b35ed7c1f2c2ff85b42f8dfc8f843d348b2e75994c0e20b947c07","NZ":"1135eafffe9ad769a42a29b6b0921e806e4211c3c9fc42750fe56be14ae390d4","JP":"27954f1319daedf59ff7f52a542079bd791ab1c0c99c5c4dae6ad7542d12e35e","KR":"0b38a136480d5070ad6cb3f1a6286c2c1eafabbecafe225967285ac162a4b601","SG":"56c8eb52e458abda68c19649b89839f5f85aabdf39e94b6cb4dc19bcac38a171","IN":"b2a904f8677874dd1017fe73c0d8e7dddd9ebaa165dda6c338ac5df155ab1e72","ID":"5119bdabb64891c9ad2b6419e5ddf89b9549f7e9f522b4f02683f7341eda83f3","PH":"0f2480483fc1c3941c6b5ec95f2f738c267429cacbc13dcd156d3b5a5554e626","ZA":"a800a471e08ad5bc69adf800b4cef68a0925812f5135a9ae731b6d4394ba4b08","CN":"5633d7bf4c8e70e4eff9bbdb348a4f58ab5c78719e1447f3eee029fac891fd71","AE":"6d4e059753ace8f6f610a04c0c3479fa4dd22c0ac8fa62943ed4bb23757b0923","AZ":"c2b5ffd38bf3134c103966171649e84fe796b750e4f57c950f5c53e19ad491b3","GB-SCT":"84d800063469b11e67901addc7779d0d463c71bfd4b4edc8bbf4e3a44efda03d","GB-NIR":"08435b7ee415303514db41db51f260d7606461966c3b6e5bdd78c55fe481366a"}
+          def verify(pair):
+              key, expected = pair
+              url = f"https://kurucaberk.github.io/aurora-web/packs/v1/{key}.json"
+              for retry in range(6):
+                  try:
+                      with urllib.request.urlopen(url, timeout=12) as res:
+                          if res.url == url and hashlib.sha256(res.read(120001)).hexdigest() == expected:
+                              return
+                  except OSError:
+                      pass
+                  time.sleep(6)
+              raise RuntimeError("Missing or mismatched pack: " + key)
+          with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
+              list(pool.map(verify, files.items()))
+          print("Verified",len(files),"Classic packs")
+          PY
+      - name: Start Windows and Universal macOS release from the intended revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/3.6.2" --jq .object.sha)" = "093bad56dbcbd44d6efed33625d52b4d92ef9e20e6ba8ac2751efab92ce44569"
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref release/3.6.2 -f tag=v3.6.2 -f create_tag=true -f windows_only=false -f use_intel_runner=true

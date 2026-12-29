@@ -2401,7 +2401,7 @@ fn build_local_daily(today: &str, items: &[Item], settings: &UserSettings, profi
         }) && !items.iter().any(|i| i.date == tomorrow.to_string() && i.item_type == "event" && i.time.is_empty() && !i.completed)
     });
     let (headline, suggestion) = if has_conflict {
-        ("Saat Çakışması Tespit Edildi", "Bugün üst üste binen etkinliklerin var. Takvim → Günlük Akış görünümünden tek tıkla çakışmaları çözebilirsin.")
+        ("Saat Çakışması Tespit Edildi", "Bugün çakışan etkinliklerin var. Takvim → Günlük akış üzerinden saatleri inceleyebilirsin.")
     } else if active_today {
         ("Günün Planı Hazır", "Bugünkü öncelikli görevine odaklanıp aralarda kısa molalar vererek sakin bir tempo yakalayabilirsin.")
     } else {

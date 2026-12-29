@@ -628,7 +628,9 @@ const AmbientAiManager = {
       bar.dataset.lastRenderSig = sig;
       bar.classList.toggle("is-ai",isAi);
       left.querySelector(".aurora-ambient-pill-label").textContent = pillLabel;
-      left.querySelector(".aurora-ambient-text").innerHTML = bodyHtml;
+      const body = left.querySelector(".aurora-ambient-text");
+      body.innerHTML = bodyHtml;
+      AiNavigation.link(body, tabKey === "calendar" ? CalendarView.selectedDate : undefined);
     };
     if (isNew || !left.animate || !viewEl.classList.contains("is-active") ||
         matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -1704,6 +1706,8 @@ const AuroraAiHub = {
       }
       (list || container).append(node);
     }
+    const target = message.actions?.find(a => a?.op === "openDay" || a?.op === "savedEvent" || a?.op === "savedWeek");
+    AiNavigation.link(container,target?.date);
   },
 
   refreshStarters() {
@@ -1856,7 +1860,7 @@ const AuroraAiHub = {
             const button = document.createElement("button");
             button.type = "button";
             button.className = "ai-hub-act-btn";
-            button.textContent = "Takvimde doldur";
+            button.textContent = "Takvim formunu aç";
             button.onclick = () => {
               document.querySelector('#calModeSwitcher [data-cal-mode="month"]')?.click();
               CalendarView.focusDate(act.startDate || DateUtils.toLocalDateStr());
@@ -1896,15 +1900,15 @@ const AuroraAiHub = {
           if (act.date && !/^\d{4}-\d\d-\d\d$/.test(act.date)) return;
           const isOpen = act.mode === "open" && act.existingItemId;
           btn.className = `ai-hub-act-btn${isDel ? " is-danger" : ""}`;
-          const when = [act.date ? DateUtils.formatAiDates(act.date) : "", act.time || ""].filter(Boolean).join(" ");
+          const when = act.date || act.time ? AiNavigation.when(act.date,act.time) : "";
           btn.innerHTML = isDel
-            ? `${AURORA_ICONS.trash}<span>Sil: ${escapeHtml(act.label || act.title)}</span>`
+            ? `${AURORA_ICONS.trash}<span>Sil · ${escapeHtml(act.label || act.title)}</span>`
             : isOpen
-              ? `${AURORA_ICONS.external}<span>Takvimde Aç: ${escapeHtml(act.title)}</span>`
-              : `${AURORA_ICONS.plus}<span>${escapeHtml(act.title)}${when ? " (" + escapeHtml(when) + ")" : ""}</span>`;
+              ? `${AURORA_ICONS.external}<span>Günlük akışta aç · ${escapeHtml(act.title)}</span>`
+              : `${AURORA_ICONS.plus}<span>${act.type === "note" ? "Not ekle" : "Takvime ekle"} · ${escapeHtml(act.title || act.label)}${when ? " · " + escapeHtml(when) : ""}</span>`;
           if (isMove) {
-            const original = [act.from.date && DateUtils.formatAiDates(act.from.date), act.from.time].filter(Boolean).join(" ");
-            btn.textContent = "Taşı · " + act.title + " · " + original + " → " + when;
+            const original = AiNavigation.when(act.from.date,act.from.time);
+            btn.textContent = "Taşı · " + act.title + " · " + original + " → " + (act.from.date === act.date ? act.time : when);
           }
           btn.addEventListener("click", async () => {
             if (btn.disabled) return;
@@ -1926,8 +1930,7 @@ const AuroraAiHub = {
               return;
             }
             if (isOpen) {
-              if (act.existingDate) CalendarView.focusDate(act.existingDate);
-              Router.navigate("calendar");
+              AiNavigation.open("timeline",act.existingDate || act.date);
               return;
             }
             if (isDel) {

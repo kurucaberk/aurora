@@ -834,3 +834,24 @@ html.web-app .notes-past-section {
 #aiHubSessionList .ai-hub-session-btn[aria-pressed=true]::before {border:3px double var(--accent);background:var(--accent);background-clip:content-box}
 #aiHubSessionList .ai-hub-session-btn[aria-pressed] > * {grid-column:2}
 @media (pointer:coarse) {#aiHistoryTools .history-action {min-height:44px}}
+
+/* Inline destinations keep the sentence's baseline and wrap with it. */
+.ai-daily-card .ai-inline-route, .aurora-ambient-bar .ai-inline-route,
+.ai-hub-msg-text .ai-inline-route {
+  display:inline; padding:0; margin:0; min-height:0; min-width:0; border:0; border-radius:3px;
+  background:transparent; box-shadow:none; color:var(--accent); font:inherit; font-weight:700;
+  cursor:pointer; text-decoration:underline; text-underline-offset:.18em;
+  text-decoration-color:currentColor; white-space:normal; vertical-align:baseline;
+}
+.ai-inline-route:hover { text-decoration-thickness:2px }
+.ai-inline-route:focus-visible { outline:2px solid currentColor; outline-offset:3px }
+.ai-daily-card .ai-action-btn, #aiHubMessages .ai-hub-act-btn {
+  max-width:100%; min-width:0; min-height:34px; height:auto; text-align:start;
+  white-space:normal; overflow-wrap:anywhere; line-height:1.45;
+}
+.ai-daily-card .ai-action-label { min-width:0; white-space:normal; overflow-wrap:anywhere }
+.ai-daily-card .ai-action-icon { flex-shrink:0 }
+.ai-daily-card .ai-action-context { font-size:.8rem; margin:12px 0 4px; font-weight:600 }
+@media (pointer:coarse) {
+  #aiHubMessages .ai-hub-act-btn, .ai-daily-card .ai-action-btn { min-height:44px }
+}

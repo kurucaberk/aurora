@@ -696,7 +696,9 @@ const DailyAiActionEnhancer = {
     btn.classList.add("is-daily-open");
     this._setChipIcon(btn, AURORA_ICONS.external);
     this._setChipPriorityBadge(btn, item.priority);
-    btn.title = "Takvimde aç";
+    const label = btn.querySelector(".ai-action-label");
+    if (label) label.textContent = AiNavigation.label(act,item);
+    btn.title = "Günlük akışta aç";
   },
 
   _syncDom() {
@@ -715,7 +717,7 @@ const DailyAiActionEnhancer = {
       const btnText = this._normLabel(this._extractButtonLabel(btn));
       if (!btnText) return;
 
-      const matchedAct = this.actions.find((act) => {
+      const matchedAct = btn._dailySource || this.actions.find((act) => {
         const lbl = this._normLabel(act.label || act.title || "");
         return lbl && (btnText === lbl || btnText.includes(lbl) || lbl.includes(btnText));
       });
@@ -726,6 +728,8 @@ const DailyAiActionEnhancer = {
       if (existing) {
         this._applyOpenState(btn, existing, matchedAct);
       } else {
+        const label = btn.querySelector(".ai-action-label");
+        if (label) label.textContent = AiNavigation.label(matchedAct);
         btn.dataset.dailyState = "add";
         btn.classList.remove("is-daily-open");
         this._setChipPriorityBadge(btn, matchedAct.priority);
@@ -752,8 +756,7 @@ const DailyAiActionEnhancer = {
               act.date ||
               DateUtils.toLocalDateStr();
             if (liveExisting) this._applyOpenState(btn, liveExisting, act);
-            CalendarView.focusDate(targetDate);
-            Router.navigate("calendar");
+            AiNavigation.open("timeline",targetDate);
             return;
           }
 
@@ -785,6 +788,8 @@ const DailyAiActionEnhancer = {
           btn.disabled = true;
           btn.classList.remove("is-daily-open");
           btn.classList.add("is-daily-just-added");
+          const label = btn.querySelector(".ai-action-label");
+          if (label) label.textContent = "Eklendi · " + created.title;
           this._setChipIcon(btn, ICON_CHECK);
           this._setChipPriorityBadge(btn, created.priority);
           Toast.show("Takvime eklendi");

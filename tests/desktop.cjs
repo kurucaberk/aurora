@@ -790,6 +790,20 @@ async function run(browser) {
   await page.waitForSelector('#view-calendar[data-mode="timeline"] #calTimelinePane');
   assert.equal(await page.evaluate(() => CalendarView.selectedDate),focusDate);
   assert.equal(await page.getAttribute('[data-cal-mode="timeline"]','aria-selected'),'true');
+    await page.evaluate(date=>{
+      const node=document.createElement("div");
+      const content="Takvim → **Günlük Akış**'tan aç. Ayarlar ve Notlar. Takvimci.";
+      AuroraAiHub.renderReply(node,{role:"assistant",content,actions:[{op:"openDay",date}]});
+      const buttons=[...node.querySelectorAll("button.ai-inline-route")];
+      if (buttons.map(b=>b.dataset.viewTarget).join()!=="month,timeline,settings,notes") throw Error(node.innerHTML);
+      buttons[0].click();
+      if (CalendarView.viewMode!=="month") throw Error("Month navigation");
+      buttons[1].click();
+      if (CalendarView.viewMode!=="timeline" || CalendarView.selectedDate!==date) throw Error("Timeline target");
+      const user=document.createElement("div");
+      AuroraAiHub.renderReply(user,{role:"user",content});
+      if (user.querySelector("button")) throw Error("User input became interactive");
+    },focusDate);
 
 }
 

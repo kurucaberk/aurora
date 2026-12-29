@@ -42,6 +42,70 @@ function escapeAiHtml(str) {
     .replace(/'/g, "&#039;");
 }
 
+// Only known, read-only destinations are interactive. Never interpret model HTML or URLs.
+const AiNavigation = {
+  routes: new Map([
+    ["takvim", "month"], ["günlük akış", "timeline"], ["gün akışı", "timeline"],
+    ["gün görünümü", "timeline"], ["haftalık akış", "week"], ["hafta görünümü", "week"],
+    ["notlar", "notes"], ["ayarlar", "settings"], ["ana sayfa", "home"],
+    ["odak zamanı", "focus"], ["görsel ai", "vision"]
+  ]),
+  open(view,date) {
+    if (view === "focus") return DayPlan.open();
+    if (!["month","timeline","week"].includes(view)) return Router.navigate(view);
+    const target = date && DateUtils.parseLocalDate(date) ? date : DateUtils.toLocalDateStr();
+    if (CalendarView.editingId || $("calItemTitle")?.value.trim() || $("calItemContent")?.value.trim()) {
+      Router.navigate("calendar");
+      Toast.show("Takvimde açık bir taslağın var. Önce onu tamamla.");
+      return;
+    }
+    CalendarView.viewMode = view;
+    CalendarView.focusDate(target);
+    Router.navigate("calendar");
+  },
+  link(root,date) {
+    if (!root) return;
+    const walker = document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (!node.parentElement.closest("button,a,code,pre")) nodes.push(node);
+    }
+    for (const node of nodes) {
+      const source = node.data;
+      const parts = [];
+      let end = 0;
+      const pattern = /(^|[^\p{L}\p{N}_])(takv[iİ]m|günlük akış|gün akışı|gün görünümü|haftalık akış|hafta görünümü|notlar|ayarlar|ana sayfa|odak zamanı|görsel a[iİ])(?=$|[^\p{L}\p{N}_]|(?:de|da|den|dan|e|a|i|ı|ne|nde|nden|na|nda|ndan|ini|ını|ni|nı)(?!\p{L}))/giu;
+      for (const match of source.matchAll(pattern)) {
+        const label = match[2];
+        const key = label.replace(/I/g,"i").toLocaleLowerCase("tr-TR");
+        const view = this.routes.get(key);
+        if (!view) continue;
+        const start = match.index + match[1].length;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "ai-inline-route";
+        button.textContent = label;
+        button.dataset.viewTarget = view;
+        button.setAttribute("aria-label",label + " ekranını aç");
+        button.onclick = () => this.open(view,date);
+        parts.push(source.slice(end,start),button);
+        end = start + label.length;
+      }
+      if (parts.length) node.replaceWith(...parts,source.slice(end));
+    }
+  },
+  when(date,time) {
+    const day = !date || date === DateUtils.toLocalDateStr() ? "Bugün" :
+      date === DateUtils.toLocalDateStr(DateUtils.addDays(new Date(),1)) ? "Yarın" : DateUtils.formatAiDates(date);
+    return day + " " + (time || "· Tüm gün");
+  },
+  label(action,existing) {
+    const item = existing || action;
+    return (existing ? "Aç" : "Ekle") + " · " + (item.title || action.label) + " · " + this.when(item.date,item.time);
+  }
+};
+
 const AIEngine = {
   habitSyncTimer: null,
   isFetchingDaily: false,
@@ -276,7 +340,7 @@ const AIEngine = {
             <span class="ai-sparkle-icon" aria-hidden="true">✨</span>
             <h2 class="card-title">Günlük AI Önerisi</h2>
           </div>
-          <button type="button" class="btn-ghost icon-action-btn ai-refresh-btn" id="aiRefreshBtn" title="Öneriyi yenile" aria-label="Yenile">
+          <button type="button" class="btn-ghost icon-action-btn ai-refresh-btn" id="aiRefreshBtn" title="Öneriyi yenile" aria-label="Günlük AI önerisini yenile">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="23 4 23 10 17 10"></polyline>
               <polyline points="1 20 1 14 7 14"></polyline>
@@ -291,6 +355,7 @@ const AIEngine = {
         </div>
 
         ${quickActions.length ? `
+          <div class="ai-action-context">Diğer plan önerileri</div>
           <div class="ai-daily-actions">
             ${quickActions.map((act, i) => {
               const existing = matchedItems[i];
@@ -299,7 +364,7 @@ const AIEngine = {
               return `
                 <button type="button" class="btn-soft ai-action-btn${existing ? " is-existing" : ""}" data-action-index="${i}" title="${tip}">
                   ${existing ? openSvg : plusSvg}
-                  <span>${escapeAiHtml(DateUtils.formatAiDates(act.label))}</span>
+                  <span class="ai-action-label">${escapeAiHtml(AiNavigation.label(act,existing))}</span>
                   ${priorityHtml}
                 </button>
               `;
@@ -310,12 +375,14 @@ const AIEngine = {
       </article>
     `;
 
+    AiNavigation.link(container.querySelector(".ai-daily-suggestion"));
     $("aiRefreshBtn")?.addEventListener("click", () => {
       this.renderDailyCard(true);
     });
 
     if (restoreFocus) $("aiRefreshBtn")?.focus({preventScroll:true});
     container.querySelectorAll(".ai-action-btn").forEach((btn) => {
+      btn._dailySource = quickActions[Number(btn.dataset.actionIndex)];
       btn.addEventListener("click", () => {
         const idx = Number(btn.dataset.actionIndex);
         const action = quickActions[idx];
@@ -324,13 +391,12 @@ const AIEngine = {
         const existing = this._findMatchingExistingItem(action);
         if (existing) {
           if (existing.date) {
-            CalendarView.focusDate(existing.date);
-            Router.navigate("calendar");
+            AiNavigation.open("timeline",existing.date);
           } else {
             Router.navigate("notes");
             NotesView.loadForEdit(existing.id);
           }
-          Toast.show("Kayıt zaten mevcut — takvimde açıldı");
+
           return;
         }
 
@@ -354,6 +420,7 @@ const AIEngine = {
           source: "ai_daily",
         });
         Toast.show(`"${action.label}" Takvim'e eklendi`);
+        btn.querySelector(".ai-action-label").textContent = "Eklendi · " + action.title;
         btn.classList.add("is-added");
         btn.disabled = true;
       });

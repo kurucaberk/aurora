@@ -1186,10 +1186,11 @@ impl AiClient {
         let items = db.active_context();
         let mut ctx = build_context_summary(today_date, &items, &settings, "");
         // Batch the next seven days with the existing summary. Navigation never calls the model.
-        let until = (today_date + TimeDelta::days(7)).to_string();
-        let mut upcoming: Vec<_> = items.iter().filter(|it| !it.completed && !it.time.is_empty()
-            && it.date >= today && it.date < until && !it.title.trim().is_empty()).collect();
-        upcoming.sort_by_key(|it| (&it.date, &it.time));
+        let until = (today_date + TimeDelta::days(6)).to_string();
+        let window = db.calendar_items(&today, &until, None);
+        let mut upcoming: Vec<_> = window.iter().filter(|it| !it.completed && !it.time.is_empty()
+            && !it.title.trim().is_empty()).collect();
+        upcoming.sort_by(|a,b| (&a.date, &a.time, &a.title).cmp(&(&b.date, &b.time, &b.title)));
         let mut titles = Vec::new();
         for it in upcoming {
             let title = it.title.trim();

@@ -7,10 +7,30 @@
 .region-row small {display:block;opacity:.8;font-size:.78rem;margin-top:4px}
 .region-ui p,#packStatus {font-size:.84rem;line-height:1.55;margin:7px 0}
 #packStatus:empty {display:none}
-.region-ui summary {cursor:pointer;color:var(--accent);font-weight:700;padding:10px 0}
+/* Keep the disclosure and the shared hover highlight on the same surface. */
+#regionDetails > summary {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  box-sizing:border-box;width:100%;min-height:44px;padding:10px 15px;
+  cursor:pointer;list-style:none;font-weight:700;color:var(--text);
+}
+#regionDetails > summary::-webkit-details-marker {display:none}
+#regionDetails > summary::after {
+  content:"";flex:none;width:7px;height:7px;margin-inline-end:2px;
+  border:solid currentColor;border-width:0 2px 2px 0;
+  transform:rotate(45deg) translate(-1px,-1px);
+}
+#regionDetails[open] > summary::after {transform:rotate(225deg) translate(-1px,-1px)}
+@media (prefers-reduced-motion:no-preference) {
+  #regionDetails > summary::after {transition:transform 160ms ease}
+  #regionDetails > summary {transition:color 150ms,border-color 150ms,box-shadow 150ms}
+}
+button.region-choice,#regionDetails > summary {
+  border:1px solid var(--border);background:var(--accent-soft);border-radius:14px
+}
 button.region-choice {font:inherit;font-size:.83rem;font-weight:650;min-height:36px;cursor:pointer;padding:6px 12px;
- color:var(--text);border:1px solid var(--border);background:var(--accent-soft);border-radius:14px}
-.region-choice[aria-pressed="true"],button.region-choice:hover {border-color:var(--accent);color:var(--accent)}
+ color:var(--text)}
+.region-choice[aria-pressed="true"],button.region-choice:hover,
+#regionDetails[open] > summary,#regionDetails > summary:hover {border-color:var(--accent);color:var(--accent)}
 #regionPanel {scroll-margin-top:70px;display:block}
 #regionPanel[aria-busy="true"] button {pointer-events:none;opacity:.65}
 #regionManage {align-self:flex-start;margin:0 0 10px}

@@ -506,7 +506,7 @@ const CalendarView = {
         const buildItemPill = (it) => {
           const pill = document.createElement("span");
           const prio = Number(it.priority) || 0;
-          const timeStateClass = DateUtils.getTimeStateClass(it, nowForGrid);
+          const timeStateClass = this.calendarTimeClass(it, nowForGrid);
           const anniversary = Annual.kind(it) === "anniversary";
           const shortWord = anniversary ? it.title : TextUtils.extractShortLabel(it);
           pill.className =
@@ -514,7 +514,7 @@ const CalendarView = {
             (it.completed ? " is-completed" : "") +
             (!it.completed && prio > 0 ? ` is-prio-${prio}` : "") +
             (timeStateClass ? ` ${timeStateClass}` : "");
-          const isPassedGrid = DateUtils.getTimeState(it, nowForGrid).state === "passed";
+          const isPassedGrid = timeStateClass === "is-time-passed";
           const prioTxt = prio === 3 ? " · Kritik" : prio === 2 ? " · Orta" : prio === 1 ? " · Düşük" : "";
           pill.title = it.time
             ? `${it.time}${isPassedGrid ? " (Süresi Geçti)" : ""} · ${Annual.displayTitle(it)}${prioTxt}`
@@ -613,7 +613,7 @@ const CalendarView = {
         if (calExam) dotClasses.push("is-exam");
         if (calShift) dotClasses.push(calShift.type === "work" ? "is-work" : "is-shift");
         dayItems.forEach((it) => {
-          const st = DateUtils.getTimeState(it, nowForGrid).state;
+          const st = this.calendarTimeClass(it, nowForGrid).replace("is-time-","");
           if (it.completed || st === "passed") dotClasses.push("is-done");
           else if (st === "urgent") dotClasses.push("is-urgent");
           else if (st === "soon") dotClasses.push("is-soon");
@@ -665,24 +665,27 @@ const CalendarView = {
     grid.replaceChildren(gridFrag);
   },
 
+  calendarTimeClass(item, now) {
+    const state = DateUtils.getTimeStateClass(item, now);
+    // A commemorative date is still meaningful after its reminder time.
+    return state === "is-time-passed" && ["birthday","anniversary"].includes(Annual.kind(item)) ? "" : state;
+  },
+
   animateDetailTransition(prevDate) {
     if (!prevDate || prevDate === this.selectedDate) return;
-    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    for (const motion of this._dayMotions || []) motion.cancel();
+    this._dayMotions = [];
     const panel = $("dayDetailPanel");
-    const listEl = $("calDayItemsList");
-    if (!panel || !listEl || panel.closest("[data-mac-scrolling]")) return;
-    const dir = this.selectedDate > prevDate ? 1 : -1;
-    panel.style.setProperty("--day-dir", String(dir));
-    Array.from(listEl.children).forEach((child, idx) => {
-      child.style.setProperty("--stagger-i", String(Math.min(idx, 6)));
-    });
-    panel.classList.remove("is-day-swapping");
-    void panel.offsetWidth;
-    panel.classList.add("is-day-swapping");
-    clearTimeout(this._detailAnimTimer);
-    this._detailAnimTimer = setTimeout(() => {
-      panel.classList.remove("is-day-swapping");
-    }, 480);
+    if (!panel || panel.closest("[data-aurora-gesture],[data-mac-scrolling]") ||
+        matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // Animate two persistent nodes once. Keep text, glass and scrollbars at their resting styles.
+    const offset = this.selectedDate > prevDate ? 5 : -5;
+    for (const el of [panel.querySelector(".detail-panel-header"), $("calDayItemsList")]) {
+      if (!el?.animate) continue;
+      const motion = el.animate([{transform:"translateX("+offset+"px)"},{transform:"none"}],
+        {duration:185,easing:"cubic-bezier(.2,.8,.3,1)",iterations:1,fill:"none"});
+      this._dayMotions.push(motion);
+    }
   },
 
   renderDetail() {
@@ -794,7 +797,7 @@ const CalendarView = {
     const nowDetail = new Date();
     const detailFrag = document.createDocumentFragment();
     items.forEach((item) => {
-      const timeStateClass = DateUtils.getTimeStateClass(item, nowDetail);
+      const timeStateClass = this.calendarTimeClass(item, nowDetail);
       const card = document.createElement("div");
       card.className = "day-item-card" + (item.completed ? " is-completed" : "") + (timeStateClass ? ` ${timeStateClass}` : "");
 
@@ -811,7 +814,6 @@ const CalendarView = {
       const typePill = document.createElement("span");
       typePill.className = `type-pill ${anniversary ? "is-anniversary" : item.type === "event" ? "type-pill-event" : "type-pill-note"}`;
       typePill.textContent = Annual.labels[annualKind] || (item.type === "event" ? "Etkinlik" : "Not");
-      const timeInfoDetail = DateUtils.getTimeState(item, nowDetail);
       const timePill = document.createElement("span");
       timePill.className = `time-pill${item.time ? "" : " is-allday"}${timeStateClass ? ` ${timeStateClass}` : ""}`;
       if (item.time && item.durationMin && item.durationMin !== 60) {
@@ -824,7 +826,7 @@ const CalendarView = {
       }
       meta.append(typePill, timePill);
 
-      if (timeInfoDetail.state === "passed" && !item.completed) {
+      if (timeStateClass === "is-time-passed" && !item.completed) {
         const expBadge = document.createElement("span");
         expBadge.className = "time-passed-badge";
         expBadge.textContent = "Süresi Geçti";
@@ -862,7 +864,7 @@ const CalendarView = {
       if (milestone) {
         const badge = document.createElement("span");
         badge.className = "anniversary-year";
-        badge.textContent = milestone;
+        badge.textContent = Regions.en() ? (milestone==="Başlangıç" ? "Start" : parseInt(milestone,10)===1 ? "1 year" : parseInt(milestone,10)+" years") : milestone;
         title.append(" ", badge);
       }
 

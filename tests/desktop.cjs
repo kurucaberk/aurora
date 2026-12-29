@@ -556,6 +556,21 @@ async function run(browser) {
           card?.querySelector(".anniversary-year")?.textContent!==label ||
           card.querySelector(".type-pill-event") || !card.querySelector(".type-pill.is-anniversary")) throw Error("Anniversary marker "+year);
     }
+    CalendarView.focusDate("2020-12-26");
+    CalendarView.renderDetail();
+    const anniversaryCard = document.querySelector("#calDayItemsList .day-item-card.is-anniversary");
+    if (!anniversaryCard || anniversaryCard.querySelector(".time-passed-badge") ||
+        anniversaryCard.classList.contains("is-time-passed") ||
+        getComputedStyle(anniversaryCard).opacity !== "1" ||
+        getComputedStyle(anniversaryCard.querySelector(".day-item-title")).fontStyle !== "normal") {
+      throw Error("Past anniversary must remain legible");
+    }
+    const dayList = document.querySelector("#calDayItemsList");
+    for (const animation of CalendarView._dayMotions || []) {
+      if (animation.effect.getTiming().iterations!==1) throw Error("Day transition repeated");
+      animation.finish();
+    }
+    if (getComputedStyle(dayList).transform!=="none" || getComputedStyle(dayList).opacity!=="1") throw Error("Day list did not settle");
     DataStore.deleteItem(instance(2020).id);
     CalendarView.focusDate(originalDay);
     const kind=document.querySelector("#calItemType");

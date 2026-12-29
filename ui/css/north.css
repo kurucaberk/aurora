@@ -2448,10 +2448,12 @@ html[data-glass="off"] body .search-box .search-input {
 
 @media (prefers-reduced-motion: no-preference) {
   /* Smooth scrolling inside view scrollers (keep html & #aiHubPrefsBody auto for deterministic tests) */
-  html:root:root body :is(.main-content, .view, #aiHubStage, #calTlScroll, .notes-list, .day-detail-panel) {
+  html:root:root body :is(.main-content, .view, #calTlScroll, .notes-list, .day-detail-panel) {
     scroll-behavior: smooth;
   }
 
+  /* Preserve the reader's position synchronously. Explicit jumps opt in to motion. */
+  html:root:root body #aiHubStage,
   html:root:root body #aiHubPrefsBody {
     scroll-behavior: auto !important;
   }

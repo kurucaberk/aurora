@@ -2,7 +2,7 @@
 AppId=com.kurucaberk.aurora
 AppName=Aurora
 UninstallDisplayName=Aurora
-AppVersion=3.6.0
+AppVersion=3.6.1
 DefaultDirName={localappdata}\Programs\Aurora
 DisableDirPage=no
 PrivilegesRequired=lowest

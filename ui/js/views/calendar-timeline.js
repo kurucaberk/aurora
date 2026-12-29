@@ -1,6 +1,7 @@
 Object.assign(CalendarView, {
   nextEventSummary(block, classifications = []) {
     const title = String(block.title || "").trim();
+    if (Regions.en()) return block.time+" · "+title;
     const folded = title.toLocaleLowerCase("tr-TR").replace(/[^\p{L}\p{N}]+/gu," ").trim();
     const kinds = [
       ["dinner", "akşam yemeğiniz", /(?:^| )(?:akşam yeme[ğg]i|dinner)(?: |$)/],
@@ -139,7 +140,7 @@ Object.assign(CalendarView, {
       const f = DateTimeParser.normalize(it.title || "");
       return restKeywords.some((k) => f.includes(k)) || (it.tags || []).some((t) => ["tatil", "dinlenme", "mola", "seyahat"].includes(t));
     });
-    const holidayLabel = (clientCtx.holiday?.planningType && clientCtx.holiday.name) || (restAllDay ? restAllDay.title : "");
+    const holidayLabel = clientCtx.holiday?.planningName || (restAllDay ? restAllDay.title : "");
     const isNewYear = mmDd === "01-01" || DateTimeParser.normalize(holidayLabel).includes("yilbasi");
 
     let nextEvent = null;

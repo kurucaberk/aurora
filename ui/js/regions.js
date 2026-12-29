@@ -29,9 +29,169 @@ const Regions = (() => {
   "en": [
     "a6442a35dc7b5325c79ddf0ef7a67e4d5fcdfa8971bfe12f0ab33b3e6359df50",
     29
+  ],
+  "FR": [
+    "6b22154f267e6003fd260440abe43b98a044ac0bd8d8be636acea6e1fb5f6580",
+    5
+  ],
+  "ES": [
+    "0ba2eed52d9efb349669bbbd35aa2e79e47603bfd8d1cec9f287f8f6a8356c0c",
+    4
+  ],
+  "IT": [
+    "3ca55236a7ea03efb7de59412ea7343ad47ebd0b7b28c96bd1671344f8ada1c9",
+    7
+  ],
+  "NL": [
+    "c05937d548a96ac88942ee9978e9997f44e4501fe33d70ef2fb35d65261eb7bd",
+    5
+  ],
+  "BE": [
+    "b29c6da07e410fc14d4849accf4dd107d12c496878115b3b404c2eefbb21b117",
+    5
+  ],
+  "AT": [
+    "e79fe720677aff7aef7b0d26440ec72c89bdecb49a2c690876e067d1eff88f07",
+    6
+  ],
+  "PT": [
+    "e117e39d057e0e229ef0fb8b01f9ca14fbdb0343502bf85542e3dfb1d4fc2b8c",
+    7
+  ],
+  "PL": [
+    "c1ac935fdbf6bfea009b6115242e4e9bb58ea4a5f865fefc044a980d05c9e27c",
+    7
+  ],
+  "IE": [
+    "eb3c8b9c1df79fc125455ea835df884d5732626c83dfb06c6d1f25b78c86b4d2",
+    5
+  ],
+  "SE": [
+    "50cd09f4e0b9488d41740df951b45904b93d66d552e73d5ab468502a55a70ac3",
+    6
+  ],
+  "FI": [
+    "90a425544b642042207f71aad908e3628850985f2975c8367f1fbfb083eea427",
+    7
+  ],
+  "NO": [
+    "0d7445a49a46925c281c2b8b26e7157f8c5792a8704ebc4ea7c81af6df4389b3",
+    6
+  ],
+  "DK": [
+    "33a2093925a545993ae315765ee31f5ecc34d3c0fb3c57e21f3b5456333e72f8",
+    5
+  ],
+  "GR": [
+    "4dd032ea024d02b49db266f594555d88b4a49972bc884983ba664e37d58a900f",
+    6
+  ],
+  "CA": [
+    "f2481684b429af41bd4d89c19b85013fc4bce04b33ab1f732cb7a45b451baa79",
+    3
+  ],
+  "BR": [
+    "8149377b5a5ae1f855c89c2059e4efd57f1c242a93bb8fb767e27fd88763a332",
+    5
+  ],
+  "MX": [
+    "6df08fc4d9be0ad5a20e31509a2efda7115e1d08d5b6cfff69057c0591ce4d14",
+    4
+  ],
+  "AR": [
+    "ef63b86073a06b0c899cf30d7704a6a7556861251b4a2ec2d7c62eb6b0b188ab",
+    10
+  ],
+  "AU": [
+    "9f67ccd50e4b35ed7c1f2c2ff85b42f8dfc8f843d348b2e75994c0e20b947c07",
+    3
+  ],
+  "NZ": [
+    "1135eafffe9ad769a42a29b6b0921e806e4211c3c9fc42750fe56be14ae390d4",
+    6
+  ],
+  "JP": [
+    "27954f1319daedf59ff7f52a542079bd791ab1c0c99c5c4dae6ad7542d12e35e",
+    8
+  ],
+  "KR": [
+    "0b38a136480d5070ad6cb3f1a6286c2c1eafabbecafe225967285ac162a4b601",
+    11
+  ],
+  "SG": [
+    "56c8eb52e458abda68c19649b89839f5f85aabdf39e94b6cb4dc19bcac38a171",
+    6
+  ],
+  "IN": [
+    "b2a904f8677874dd1017fe73c0d8e7dddd9ebaa165dda6c338ac5df155ab1e72",
+    9
+  ],
+  "ID": [
+    "5119bdabb64891c9ad2b6419e5ddf89b9549f7e9f522b4f02683f7341eda83f3",
+    9
+  ],
+  "PH": [
+    "0f2480483fc1c3941c6b5ec95f2f738c267429cacbc13dcd156d3b5a5554e626",
+    8
+  ],
+  "ZA": [
+    "a800a471e08ad5bc69adf800b4cef68a0925812f5135a9ae731b6d4394ba4b08",
+    6
+  ],
+  "CN": [
+    "5633d7bf4c8e70e4eff9bbdb348a4f58ab5c78719e1447f3eee029fac891fd71",
+    9
+  ],
+  "AE": [
+    "6d4e059753ace8f6f610a04c0c3479fa4dd22c0ac8fa62943ed4bb23757b0923",
+    7
+  ],
+  "AZ": [
+    "c2b5ffd38bf3134c103966171649e84fe796b750e4f57c950f5c53e19ad491b3",
+    13
+  ],
+  "GB-SCT": [
+    "84d800063469b11e67901addc7779d0d463c71bfd4b4edc8bbf4e3a44efda03d",
+    5
+  ],
+  "GB-NIR": [
+    "08435b7ee415303514db41db51f260d7606461966c3b6e5bdd78c55fe481366a",
+    6
   ]
 };
   const labels = {
+    "FR":["Fransa","France"],
+    "ES":["İspanya","Spain"],
+    "IT":["İtalya","Italy"],
+    "NL":["Hollanda","Netherlands"],
+    "BE":["Belçika","Belgium"],
+    "AT":["Avusturya","Austria"],
+    "PT":["Portekiz","Portugal"],
+    "PL":["Polonya","Poland"],
+    "IE":["İrlanda","Ireland"],
+    "SE":["İsveç","Sweden"],
+    "FI":["Finlandiya","Finland"],
+    "NO":["Norveç","Norway"],
+    "DK":["Danimarka","Denmark"],
+    "GR":["Yunanistan","Greece"],
+    "CA":["Kanada · ulusal","Canada · national"],
+    "BR":["Brezilya","Brazil"],
+    "MX":["Meksika","Mexico"],
+    "AR":["Arjantin","Argentina"],
+    "AU":["Avustralya · ulusal","Australia · national"],
+    "NZ":["Yeni Zelanda","New Zealand"],
+    "JP":["Japonya","Japan"],
+    "KR":["Güney Kore","South Korea"],
+    "SG":["Singapur","Singapore"],
+    "IN":["Hindistan · ulusal","India · national"],
+    "ID":["Endonezya","Indonesia"],
+    "PH":["Filipinler","Philippines"],
+    "ZA":["Güney Afrika","South Africa"],
+    "CN":["Çin · resmî günler","China · statutory days"],
+    "AE":["Birleşik Arap Emirlikleri","United Arab Emirates"],
+    "AZ":["Azerbaycan","Azerbaijan"],
+    "GB-SCT":["İskoçya","Scotland"],
+    "GB-NIR":["Kuzey İrlanda","Northern Ireland"],
     TR:["Türkiye","Türkiye"],DE:["Almanya","Germany"],
     "DE-BE":["Berlin · Almanya","Berlin · Germany"],
     "DE-BY":["Bavyera · eyalet geneli","Bavaria · statewide"],
@@ -158,15 +318,29 @@ const Regions = (() => {
   });
 
   const status=()=>document.getElementById("packStatus");
+  const fold=s=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/ı/g,"i");
+  function filterRows(){
+    const query=fold(document.getElementById("regionSearch").value.trim());
+    let visible=0;
+    for(const row of document.querySelectorAll("#regionPanel [data-code]")){
+      const id=row.dataset.code;
+      row.hidden=!fold(id+" "+labels[id].join(" ")).includes(query);
+      if(!row.hidden)visible++;
+    }
+    document.getElementById("regionEmpty").hidden=visible>0;
+  }
   function draw(){
     const panel=document.getElementById("regionPanel");
     const lang=en()?"en":"tr";
     const option=(id)=>'<button type="button" class="region-choice" data-language="'+id+'" aria-pressed="'+(lang===id)+'">'+
       (id==="tr"?"Türkçe":"English"+(cache.has("en")?"":" ↓ "+catalog.en[1]+" KB"))+'</button>';
-    const cards=Object.entries(labels).map(([id,names])=>{
+    const query=document.getElementById("regionSearch")?.value||"";
+    const locale=en()?"en":"tr";
+    const cards=Object.entries(labels).sort(([a,x],[b,y])=>Number(!!state.countries[b])-Number(!!state.countries[a])||
+      x[Number(en())].localeCompare(y[Number(en())],locale)).map(([id,names])=>{
       const mode=state.countries[id];
       const size=deps(id).reduce((n,i)=>n+(cache.has(i)?0:catalog[i][1]),0);
-      return '<div class="region-row"><div><strong>'+names[Number(en())]+'</strong><small>'+
+      return '<div class="region-row" data-code="'+id+'"><div><strong>'+names[Number(en())]+'</strong><small>2026–2035 · '+
         (mode?msg("Çevrimdışı kullanılabilir","Available offline"):size+" KB")+'</small></div><div class="region-actions">'+
         (mode?'<button type="button" class="region-choice" data-mode="'+id+'" aria-pressed="'+(mode==="plan")+'">'+
           (mode==="plan"?msg("İzin hesabına dahil","Count for leave"):msg("Yalnızca göster","Display only"))+'</button>':'')+
@@ -177,8 +351,16 @@ const Regions = (() => {
       '</div><p>'+msg("Yalnızca seçtiğin paketler indirilir. Türkçe uygulamanın varsayılan dilidir.","Only selected packs are downloaded. English is in preview. Some assistant responses and tools still use Turkish.")+'</p>'+
       '<details id="regionDetails"'+(panel.querySelector("details")?.open?" open":"")+'><summary>'+msg("Tatil takvimleri","Holiday calendars")+' · '+Object.keys(state.countries).length+'</summary><p>'+
       msg("2026–2035 · İlk takvim izin hesabına katılır. Diğerlerini ekledikten sonra modunu değiştirebilirsin. Kaldırmak kişisel planlarını silmez.","2026–2035 · Your first calendar counts towards leave. Toggle each additional calendar to include it. Removing it keeps your plans.")+
-      '</p>'+cards+'<p>'+msg("Düzenli resmî tatillerdir. Yerel istisnalar ve sonradan ilan edilen tatiller değişebilir. Seyahatten önce tarihleri doğrula.","Recurring public holidays. Local exceptions and one-off closures may differ. Check dates before travel.")+'</p></details>'+
+      '</p><input id="regionSearch" type="search" autocomplete="off" aria-label="'+msg("Ülke veya bölge ara","Find a country or region")+'" placeholder="'+msg("Ülke veya bölge ara","Find a country or region")+'">'+
+      '<p id="regionEmpty" hidden>'+msg("Eşleşme yok.","No matches.")+'</p><div class="region-list">'+cards+'</div><p>'+msg("Ulusal takvimler yerel tatilleri kapsamayabilir. Bazı tarihler tahminidir. İzin hesabı pazartesi–cuma çalışma haftasını esas alır.","National calendars may omit local days. Some dates are estimates. Leave calculations assume a Monday–Friday workweek.")+'</p></details>'+
       '<div id="packStatus" role="status" aria-live="polite"></div>';
+    const search=document.getElementById("regionSearch");
+    search.oninput=filterRows;
+    search.value=query;
+    filterRows();
+    for(const btn of panel.querySelectorAll("[data-pack],[data-mode]")){
+      btn.setAttribute("aria-label",btn.textContent+" · "+labels[btn.dataset.pack||btn.dataset.mode][Number(en())]);
+    }
     document.getElementById("regionShortcut").textContent=en()?"English · TR":"Türkçe · EN";
     document.getElementById("regionManage").textContent=msg("Ülke veya bölge ekle","Add country or region");
   }
@@ -195,6 +377,10 @@ const Regions = (() => {
     HolidayEngine._bridges=new WeakMap();
     ViewScheduler.markDirty("home","holidays","calendar");
     if(typeof DayPlan!=="undefined" && Router.currentView==="home")DayPlan.render();
+    if(typeof AuroraAiHub!=="undefined" && !AuroraAiHub.messages.length){
+      AuroraAiHub.refreshStarters();
+      AuroraAiHub.renderWelcomeContext();
+    }
     translateTree(document.documentElement);
     if(en())observer.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:["aria-label","title","placeholder"]});
   }
@@ -239,7 +425,11 @@ const Regions = (() => {
       apply();
       status().textContent=msg("Kaydedildi","Saved");
       const selector=["language","mode","pack"].find(name=>button.dataset[name]);
-      if(selector)panel.querySelector("[data-"+selector+"='"+button.dataset[selector]+"']")?.focus({preventScroll:true});
+      if(selector){
+        const target=panel.querySelector("[data-"+selector+"='"+button.dataset[selector]+"']");
+        target?.focus({preventScroll:true});
+        target?.scrollIntoView({block:"nearest"});
+      }
     }catch(e){
       status().textContent=msg("Paket kaydedilemedi. Bağlantını ve depolama alanını kontrol edip tekrar dene.","Could not save pack. Check your connection and storage, then try again.");
     }finally{busy=false;panel.removeAttribute("aria-busy")}
@@ -268,7 +458,7 @@ const Regions = (() => {
           }catch(_){issue=true}
         }));
         for(const [id,m] of Object.entries(saved.countries||{})){
-          if(Object.hasOwn(labels,id)&&deps(id).every(code=>cache.has(code)))state.countries[id]=m==="plan"?"plan":"show";
+          if(Object.prototype.hasOwnProperty.call(labels,id)&&deps(id).every(code=>cache.has(code)))state.countries[id]=m==="plan"?"plan":"show";
         }
         if(saved.lang==="en"&&cache.has("en"))state.lang="en";
         apply();

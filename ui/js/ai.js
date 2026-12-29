@@ -45,7 +45,8 @@ function escapeAiHtml(str) {
 // Only known, read-only destinations are interactive. Never interpret model HTML or URLs.
 const AiNavigation = {
   routes: new Map([
-    ["takvim", "month"], ["günlük akış", "timeline"], ["gün akışı", "timeline"],
+    ["calendar","month"], ["day view","timeline"], ["week view","week"], ["holidays","holidays"],
+    ["settings","settings"], ["notes","notes"], ["focus time","focus"], ["takvim", "month"], ["günlük akış", "timeline"], ["gün akışı", "timeline"],
     ["gün görünümü", "timeline"], ["haftalık akış", "week"], ["hafta görünümü", "week"],
     ["notlar", "notes"], ["ayarlar", "settings"], ["ana sayfa", "home"],
     ["odak zamanı", "focus"], ["görsel ai", "vision"]
@@ -75,7 +76,7 @@ const AiNavigation = {
       const source = node.data;
       const parts = [];
       let end = 0;
-      const pattern = /(^|[^\p{L}\p{N}_])(takv[iİ]m|günlük akış|gün akışı|gün görünümü|haftalık akış|hafta görünümü|notlar|ayarlar|ana sayfa|odak zamanı|görsel a[iİ])(?=$|[^\p{L}\p{N}_]|(?:de|da|den|dan|e|a|i|ı|ne|nde|nden|na|nda|ndan|ini|ını|ni|nı)(?!\p{L}))/giu;
+      const pattern = /(^|[^\p{L}\p{N}_])(calendar|day view|week view|holidays|settings|notes|focus time|takv[iİ]m|günlük akış|gün akışı|gün görünümü|haftalık akış|hafta görünümü|notlar|ayarlar|ana sayfa|odak zamanı|görsel a[iİ])(?=$|[^\p{L}\p{N}_]|(?:de|da|den|dan|e|a|i|ı|ne|nde|nden|na|nda|ndan|ini|ını|ni|nı)(?!\p{L}))/giu;
       for (const match of source.matchAll(pattern)) {
         const label = match[2];
         const key = label.replace(/I/g,"i").toLocaleLowerCase("tr-TR");
@@ -87,7 +88,7 @@ const AiNavigation = {
         button.className = "ai-inline-route";
         button.textContent = label;
         button.dataset.viewTarget = view;
-        button.setAttribute("aria-label",label + " ekranını aç");
+        button.setAttribute("aria-label",Regions.msg(label + " ekranını aç","Open " + label));
         button.onclick = () => this.open(view,date);
         parts.push(source.slice(end,start),button);
         end = start + label.length;
@@ -98,11 +99,11 @@ const AiNavigation = {
   when(date,time) {
     const day = !date || date === DateUtils.toLocalDateStr() ? "Bugün" :
       date === DateUtils.toLocalDateStr(DateUtils.addDays(new Date(),1)) ? "Yarın" : DateUtils.formatAiDates(date);
-    return day + " " + (time || "· Tüm gün");
+    return Regions.text(day) + " " + (time || Regions.msg("· Tüm gün","· All day"));
   },
   label(action,existing) {
     const item = existing || action;
-    return (existing ? "Aç" : "Ekle") + " · " + (item.title || action.label) + " · " + this.when(item.date,item.time);
+    return (existing ? Regions.msg("Aç","Open") : Regions.msg("Ekle","Add")) + " · " + (item.title || action.label) + " · " + this.when(item.date,item.time);
   }
 };
 

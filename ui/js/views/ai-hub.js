@@ -1762,7 +1762,10 @@ const AuroraAiHub = {
       }
       return result;
     };
-    const next = [...pick(context,2),...pick(ideas,3)];
+    const next = Regions.en() ? [
+      ["Today’s plans","Summarize my plans today"],["Check conflicts","Find schedule conflicts today"],
+      ["Free time","Find a free slot"],["Streaks","How do streaks work?"],["Holidays","How do I add a holiday calendar?"]
+    ] : [...pick(context,2),...pick(ideas,3)];
     this.lastStarters = next.map(([label])=>label);
     try { localStorage.setItem(key, JSON.stringify(this.lastStarters)); } catch (_) {}
     const scan = list.querySelector("[data-starter-img]");
@@ -1796,7 +1799,9 @@ const AuroraAiHub = {
       .filter((x) => x.start >= nowMin)
       .sort((a, b) => a.start - b.start)[0];
 
-    if (!todayItems.length) {
+    if (Regions.en()) {
+      text.textContent=nextUp ? "Up next · "+nextUp.it.time+" "+nextUp.it.title : remaining.length+" remaining today";
+    } else if (!todayItems.length) {
       text.textContent = "Bugün takvimin serbest · Odak bloğu planlayabilirsin";
     } else if (!remaining.length) {
       text.textContent = `Bugünkü ${todayItems.length} planın tamamı bitti`;
@@ -1910,7 +1915,7 @@ const AuroraAiHub = {
               : `${AURORA_ICONS.plus}<span>${act.type === "note" ? "Not ekle" : "Takvime ekle"} · ${escapeHtml(act.title || act.label)}${when ? " · " + escapeHtml(when) : ""}</span>`;
           if (isMove) {
             const original = AiNavigation.when(act.from.date,act.from.time);
-            btn.textContent = "Taşı · " + act.title + " · " + original + " → " + (act.from.date === act.date ? act.time : when);
+            btn.textContent = Regions.msg("Taşı · ","Move · ") + act.title + " · " + original + " → " + (act.from.date === act.date ? act.time : when);
           }
           btn.addEventListener("click", async () => {
             if (btn.disabled) return;
@@ -1923,7 +1928,7 @@ const AuroraAiHub = {
               btn.disabled = true;
               const result = await DataStore.moveChatEvent(act);
               if (result?.ok) {
-                btn.textContent = "Taşındı · " + when;
+                btn.textContent = Regions.msg("Taşındı · ","Moved · ") + when;
                 Toast.show("Etkinlik taşındı.");
               } else {
                 btn.disabled = false;

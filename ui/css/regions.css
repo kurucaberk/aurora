@@ -19,3 +19,8 @@ button.region-choice {font:inherit;font-size:.83rem;font-weight:650;min-height:3
 .region-ui :focus-visible,.region-choice:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
 @media (pointer:coarse) {.region-actions button,.region-heading button {min-height:44px}}
 @media (max-width:600px){.region-actions{width:100%}.region-row{gap:6px}.region-row .region-choice{flex:auto}}
+
+.region-list {max-height:min(55vh,420px);overflow:auto;overscroll-behavior:contain;padding:4px}
+.region-row[hidden],#regionEmpty[hidden] {display:none}
+#regionSearch {width:100%;margin:6px 0;font-size:16px;padding:10px 12px;box-sizing:border-box;
+  color:var(--text);background:var(--accent-soft);border:1px solid var(--border);border-radius:12px}

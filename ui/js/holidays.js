@@ -113,11 +113,13 @@ const HolidayEngine = {
             date: d.date,
             type: d.type,
             planningType: group.visibleOnly ? null : d.type,
+            planningName: group.visibleOnly ? "" : group.name,
             name: d.label || group.name,
             shortName: d.type === "half" ? `${group.shortName} (½)` : group.shortName,
             groupIds: [group.id],
           });
         } else {
+          if (!group.visibleOnly && !existing.planningName.includes(group.name)) existing.planningName=[existing.planningName,group.name].filter(Boolean).join(" & ");
           if (!group.visibleOnly && (!existing.planningType || d.type === "full")) existing.planningType=d.type;
           if (d.type === "full") existing.type = "full";
           if (!existing.name.includes(group.name)) existing.name += ` & ${group.name}`;

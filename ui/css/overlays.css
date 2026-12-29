@@ -1379,10 +1379,17 @@ input[data-time-input]::-webkit-calendar-picker-indicator {
   border-color: rgba(245, 158, 11, 0.45);
 }
 
-/* Keep time status local to the label. Controls and titles stay legible. */
-.plan-mini-list li.is-time-passed .plan-mini-time,
-.day-items-list .day-item-card.is-time-passed .time-pill {
-  color:var(--muted);
+.calendar-grid .cal-pill.is-time-passed,
+.day-items-list .day-item-card.is-time-passed,
+.plan-mini-list li.is-time-passed {
+  opacity: 0.5 !important;
+  font-style: italic !important;
+}
+
+.calendar-grid .cal-pill.is-time-passed *,
+.day-items-list .day-item-card.is-time-passed *,
+.plan-mini-list li.is-time-passed * {
+  font-style: italic !important;
 }
 
 .calendar-grid .cal-pill.is-time-passed {

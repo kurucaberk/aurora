@@ -559,15 +559,18 @@ async function run(browser) {
     CalendarView.focusDate("2020-12-26");
     CalendarView.renderDetail();
     const anniversaryCard = document.querySelector("#calDayItemsList .day-item-card.is-anniversary");
-    if (!anniversaryCard || anniversaryCard.querySelector(".time-passed-badge") ||
-        anniversaryCard.classList.contains("is-time-passed") ||
-        getComputedStyle(anniversaryCard).opacity !== "1" ||
-        getComputedStyle(anniversaryCard.querySelector(".day-item-title")).fontStyle !== "normal") {
-      throw Error("Past anniversary must remain legible");
+    const restingStyle = () => [getComputedStyle(anniversaryCard).opacity,
+      getComputedStyle(anniversaryCard.querySelector(".day-item-title")).fontStyle].join("/");
+    if (!anniversaryCard?.querySelector(".time-passed-badge") || restingStyle() !== "0.5/italic") {
+      throw Error("Missing past-date styling");
     }
     const dayList = document.querySelector("#calDayItemsList");
     for (const animation of CalendarView._dayMotions || []) {
       if (animation.effect.getTiming().iterations!==1) throw Error("Day transition repeated");
+      for(const t of [0,.5,.99,1]){
+        animation.currentTime=animation.effect.getTiming().duration*t;
+        if (restingStyle()!=="0.5/italic" || getComputedStyle(dayList).opacity!=="1") throw Error("Day style changed during transition");
+      }
       animation.finish();
     }
     if (getComputedStyle(dayList).transform!=="none" || getComputedStyle(dayList).opacity!=="1") throw Error("Day list did not settle");

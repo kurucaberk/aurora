@@ -506,7 +506,7 @@ const CalendarView = {
         const buildItemPill = (it) => {
           const pill = document.createElement("span");
           const prio = Number(it.priority) || 0;
-          const timeStateClass = this.calendarTimeClass(it, nowForGrid);
+          const timeStateClass = DateUtils.getTimeStateClass(it, nowForGrid);
           const anniversary = Annual.kind(it) === "anniversary";
           const shortWord = anniversary ? it.title : TextUtils.extractShortLabel(it);
           pill.className =
@@ -514,7 +514,7 @@ const CalendarView = {
             (it.completed ? " is-completed" : "") +
             (!it.completed && prio > 0 ? ` is-prio-${prio}` : "") +
             (timeStateClass ? ` ${timeStateClass}` : "");
-          const isPassedGrid = timeStateClass === "is-time-passed";
+          const isPassedGrid = DateUtils.getTimeState(it, nowForGrid).state === "passed";
           const prioTxt = prio === 3 ? " · Kritik" : prio === 2 ? " · Orta" : prio === 1 ? " · Düşük" : "";
           pill.title = it.time
             ? `${it.time}${isPassedGrid ? " (Süresi Geçti)" : ""} · ${Annual.displayTitle(it)}${prioTxt}`
@@ -613,7 +613,7 @@ const CalendarView = {
         if (calExam) dotClasses.push("is-exam");
         if (calShift) dotClasses.push(calShift.type === "work" ? "is-work" : "is-shift");
         dayItems.forEach((it) => {
-          const st = this.calendarTimeClass(it, nowForGrid).replace("is-time-","");
+          const st = DateUtils.getTimeState(it, nowForGrid).state;
           if (it.completed || st === "passed") dotClasses.push("is-done");
           else if (st === "urgent") dotClasses.push("is-urgent");
           else if (st === "soon") dotClasses.push("is-soon");
@@ -663,12 +663,6 @@ const CalendarView = {
     grid.closest(".calendar-layout")?.style.setProperty("--weeks",String(total / 7));
     grid.closest(".calendar-board")?.style.setProperty("--weeks", String(total / 7));
     grid.replaceChildren(gridFrag);
-  },
-
-  calendarTimeClass(item, now) {
-    const state = DateUtils.getTimeStateClass(item, now);
-    // A commemorative date is still meaningful after its reminder time.
-    return state === "is-time-passed" && ["birthday","anniversary"].includes(Annual.kind(item)) ? "" : state;
   },
 
   animateDetailTransition(prevDate) {
@@ -797,7 +791,7 @@ const CalendarView = {
     const nowDetail = new Date();
     const detailFrag = document.createDocumentFragment();
     items.forEach((item) => {
-      const timeStateClass = this.calendarTimeClass(item, nowDetail);
+      const timeStateClass = DateUtils.getTimeStateClass(item, nowDetail);
       const card = document.createElement("div");
       card.className = "day-item-card" + (item.completed ? " is-completed" : "") + (timeStateClass ? ` ${timeStateClass}` : "");
 
@@ -814,6 +808,7 @@ const CalendarView = {
       const typePill = document.createElement("span");
       typePill.className = `type-pill ${anniversary ? "is-anniversary" : item.type === "event" ? "type-pill-event" : "type-pill-note"}`;
       typePill.textContent = Annual.labels[annualKind] || (item.type === "event" ? "Etkinlik" : "Not");
+      const timeInfoDetail = DateUtils.getTimeState(item, nowDetail);
       const timePill = document.createElement("span");
       timePill.className = `time-pill${item.time ? "" : " is-allday"}${timeStateClass ? ` ${timeStateClass}` : ""}`;
       if (item.time && item.durationMin && item.durationMin !== 60) {
@@ -826,7 +821,7 @@ const CalendarView = {
       }
       meta.append(typePill, timePill);
 
-      if (timeStateClass === "is-time-passed" && !item.completed) {
+      if (timeInfoDetail.state === "passed" && !item.completed) {
         const expBadge = document.createElement("span");
         expBadge.className = "time-passed-badge";
         expBadge.textContent = "Süresi Geçti";

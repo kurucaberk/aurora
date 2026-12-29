@@ -23,6 +23,12 @@
     else finish(true);
   }
   function observe({type,target}) {
+    // WebKit provides an explicit end for pinch/rotate. Wheel momentum has
+    // no end event, so only that path needs the quiet-period timer.
+    if (type === "gestureend") {
+      if (!panel) finish(true);
+      return;
+    }
     if (type === "scroll" && target instanceof HTMLElement && target !== panel) {
       if (target.matches("textarea,input,select")) return;
       panel?.removeAttribute("data-mac-scrolling");

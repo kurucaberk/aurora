@@ -76,6 +76,9 @@ async function checkMacWheel(page) {
   await page.evaluate(() => { Router.navigate("settings"); });
   await page.waitForSelector("#view-settings.is-active .settings-card");
   await page.waitForFunction(()=>!document.documentElement.classList.contains("is-switching-view"));
+  // Wait for layout-driven scrolls from the previous view to stop before
+  // measuring a standalone gesture with no wheel momentum.
+  await page.waitForFunction(()=>!document.querySelector("[data-mac-scrolling],[data-aurora-gesture]"));
   await page.evaluate(async()=>{
     const b=document.querySelector("#desktopUninstallBtn");
     const gesture=new Event("gesturestart",{bubbles:true,cancelable:true});
@@ -243,10 +246,10 @@ async function checkTurkishPlans(page) {
   await page.evaluate(()=>{ Router.navigate("calendar"); CalendarView.focusDate("2026-12-22"); });
   const suppressed = await page.evaluate(() => {
     const panel = document.getElementById("dayDetailPanel");
-    panel.classList.remove("is-day-swapping");
+    if (!panel) throw Error("Missing calendar detail panel");
     document.getElementById("mainContent").dispatchEvent(new Event("scroll"));
     CalendarView.animateDetailTransition("2026-12-21");
-    return !panel.classList.contains("is-day-swapping");
+    return !CalendarView._dayMotions?.length;
   });
   assert(suppressed, "Calendar transition during momentum scroll");
   await page.click("#calFormSubmitBtn");

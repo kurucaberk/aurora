@@ -1,0 +1,21 @@
+name: Queue Aurora Legacy 3.6.6
+on:
+  push:
+    branches: ['queue/aurora-3.6.6']
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Confirm checks and start Windows and Universal macOS release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/3.6.6" --jq .object.sha)" = "bc82cc9cf9115ce67019ffffc0f86f25f917d2e0a475454f983d531ba46c364e"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/52764101546" --jq .conclusion)" = success
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/52764134888" --jq .conclusion)" = success
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref release/3.6.6 -f tag=v3.6.6 -f create_tag=true -f windows_only=false -f use_intel_runner=true

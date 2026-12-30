@@ -1,0 +1,28 @@
+name: Aurora Legacy macOS checks
+on:
+  push:
+    branches: ['checks/365-intel']
+permissions:
+  contents: read
+jobs:
+  intel-ui:
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: macOS trackpad phases in WKWebView
+        if: runner.os == 'macOS'
+        run: |
+          clang -fobjc-arc -fblocks -framework Cocoa -framework WebKit -framework CoreGraphics tests/mac-trackpad.m -o "$RUNNER_TEMP/trackpad"
+          "$RUNNER_TEMP/trackpad"
+
+      - name: macOS WebKit title bar and navigation layout
+        timeout-minutes: 6
+        if: runner.os == 'macOS'
+        run: |
+          npm install --ignore-scripts --no-save --no-package-lock playwright-core@1.56.1
+          ./node_modules/.bin/playwright-core install webkit
+          node tests/mac.cjs
+

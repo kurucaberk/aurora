@@ -343,7 +343,7 @@ async function run(browser) {
       return {image:backgroundImage, size:backgroundSize, position:backgroundPosition,
         dark:document.documentElement.dataset.theme === "dark"};
     });
-    assert.match(scene.image, /^linear-gradient\(rgba\(0, 0, 0, 0\.06\)/);
+    assert.match(scene.image, /^linear-gradient\(rgba\(0, 0, 0, 0\.14\)/);
     assert.ok(scene.image.includes(scene.dark ? "aurora-night.webp" : "polar-morning.webp"));
     assert.equal(scene.size.split(", ").at(-1), "cover");
     assert.equal(scene.position.split(", ").at(-1), "50% 54%");
@@ -701,6 +701,25 @@ async function run(browser) {
   await checkSnow(page,true);
   await page.screenshot({path:"desktop-morning.png"});
   await media.send("Emulation.setEmulatedMedia", {features: []});
+  await page.evaluate(async()=>{
+    Router.navigate("home");
+    const studio=window.__AURORA_DESKTOP_CTX__.FocusStudio;
+    studio.startBlock(25);
+    document.querySelector("#focusNow").click();
+    if(!studio.isOpen)throw Error("Focus opened then closed");
+    studio.deadline=Date.now()+900000;
+    studio.stop();
+    await studio.write;
+    studio.start();
+    studio.deadline=Date.now()+600000;
+    studio.stop();
+    await studio.write;
+    document.querySelector("#zenResetBtn").click();
+    await studio.write;
+    const writes=window.calls.filter(x=>x.cmd==="desktop_record_focus_minutes").slice(-3);
+    if(writes.map(x=>x.args.minutes).join()!=="10,15,0"||new Set(writes.map(x=>x.args.session)).size!==1)throw Error("Focus session "+JSON.stringify(writes));
+    studio.closePopover();
+  });
   await page.evaluate(()=>Router.navigate("holidays"));
   await page.route("**/packs/v1/DE.json",route=>route.fulfill({path:require("node:path").join(__dirname,"fixtures","DE.json"),contentType:"application/json"}));
   await page.click("#regionManage");

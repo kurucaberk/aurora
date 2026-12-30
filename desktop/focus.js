@@ -175,6 +175,7 @@
         <p class="zen-task-title" id="zenTaskTitle">Serbest Odaklanma</p>
         <div class="zen-controls">
           <button type="button" class="btn-primary" id="zenStartBtn">Başlat</button>
+          <button type="button" class="btn-soft" id="zenResetBtn">Sıfırla</button>
           <button type="button" class="btn-soft" id="zenDoneTaskBtn" style="display:none;">${SVG_CHECK}<span>Görevi Tamamla</span></button>
           <button type="button" class="btn-soft" id="zenExitBtn">Odaktan Çık (Esc)</button>
         </div>
@@ -190,6 +191,7 @@
         btn.addEventListener("click", () => {
           const mins = Number(btn.getAttribute("data-pomo-min")) || 25;
           this.stop();
+          this.session=null;
           this.totalSec = mins * 60;
           this.remainingSec = this.totalSec;
           if (typeof DayPlan !== "undefined") DayPlan.render();
@@ -204,8 +206,9 @@
       });
 
       document.getElementById("tbPomoStartBtn")?.addEventListener("click", () => (this.running ? this.stop() : this.start()));
+      document.getElementById("zenResetBtn").onclick=()=>document.getElementById("tbPomoResetBtn").click();
       document.getElementById("tbPomoResetBtn")?.addEventListener("click", () => {
-        this.stop();
+        this.stop(true);
         this.remainingSec = this.totalSec;
         this.render();
         if (typeof DayPlan !== "undefined") DayPlan.render();
@@ -236,7 +239,7 @@
       });
 
       document.addEventListener("click", (e) => {
-        if (this.isOpen && !pop.contains(e.target) && !e.target.closest("#tbPomoBtn")) {
+        if (this.isOpen && !pop.contains(e.target) && !e.target.closest("#tbPomoBtn,#focusNow")) {
           this.closePopover();
         }
       });
@@ -305,6 +308,7 @@
 
     startBlock(minutes) {
       if (this.running || ![5,15,25,45,60].includes(minutes)) return;
+      this.session=null;
       this.totalSec = this.remainingSec = minutes * 60;
       this.linkedTaskId = "";
       document.querySelectorAll("[data-pomo-min]").forEach(el=>el.classList.toggle("is-selected", +el.dataset.pomoMin===minutes));
@@ -315,9 +319,10 @@
     start() {
       if (this.running) return;
       if (this.remainingSec <= 0) this.remainingSec = this.totalSec;
+      this.session ||= crypto.getRandomValues(new Uint32Array(4)).join("-");
       this.running = true;
       this.render();
-      const deadline = Date.now() + this.remainingSec * 1000;
+      const deadline = this.deadline = Date.now() + this.remainingSec * 1000;
       if (typeof DayPlan !== "undefined") DayPlan.render();
       this.timerId = setInterval(async () => {
         this.remainingSec = Math.min(this.remainingSec,Math.ceil((deadline-Date.now())/1000));
@@ -327,13 +332,6 @@
           this.playChime();
           const mins = Math.round(this.totalSec / 60);
           const api = desktopBridge();
-          if (api && api.recordFocusMinutes) {
-            const updated = await api.recordFocusMinutes(mins);
-            if (updated) {
-              ctx.status.focusStats = updated;
-              ctx.updateStatusBar();
-            }
-          }
           api?.sendNotification("Odak Süresi Tamamlandı · Aurora", `${mins} dakikalık odak bloğunu tamamladın!`);
           showToast(`${mins} dakikalık odak bloğu tamamlandı`);
         }
@@ -341,7 +339,17 @@
       }, 1000);
     },
 
-    stop() {
+    stop(reset=false) {
+      if(this.running)this.remainingSec=Math.max(0,Math.min(this.remainingSec,Math.ceil((this.deadline-Date.now())/1000)));
+      const id=this.session;
+      const minutes=reset?0:Math.floor((this.totalSec-this.remainingSec)/60);
+      if(id && (reset || minutes)){
+        this.write=(this.write||Promise.resolve()).then(async()=>{
+          const stats=await desktopBridge()?.recordFocusMinutes?.(minutes,id);
+          if(stats){ctx.status.focusStats=stats;ctx.updateStatusBar();this.render()}
+        }).catch(()=>showToast("Odak süresi kaydedilemedi"));
+      }
+      if(reset || !this.remainingSec)this.session=null;
       this.running = false;
       clearInterval(this.timerId);
       this.timerId = null;
@@ -364,8 +372,8 @@
       if (btnText) btnText.textContent = formatted;
       if (display) display.textContent = formatted;
       if (zenClock) zenClock.textContent = formatted;
-      if (startBtn) startBtn.textContent = this.running ? "Duraklat" : "Başlat";
-      if (zenStartBtn) zenStartBtn.textContent = this.running ? "Duraklat" : "Başlat";
+      if (startBtn) startBtn.textContent = this.running ? "Duraklat" : this.session ? "Devam et" : "Başlat";
+      if (zenStartBtn) zenStartBtn.textContent = this.running ? "Duraklat" : this.session ? "Devam et" : "Başlat";
       if (tbBtn) tbBtn.classList.toggle("is-running", this.running);
       if (streak) streak.textContent = `Bugün ${(ctx.status.focusStats && ctx.status.focusStats.minutes) || 0} dk`;
       if (zenTask) {

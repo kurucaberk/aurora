@@ -1,3 +1,71 @@
+// Calendar membership travels with the item in JSON backups. Visibility is device-local.
+const CalendarLayers=(()=>{
+  const key="aurora.layers.1", prefix="Takvim:";
+  const defaults=["Kişisel","İş","Doğum günü","Ulusal"];
+  const valid=name=>typeof name==="string" && name.trim() && name.length<=40 && !/[,\n]/.test(name);
+  let saved;
+  try{saved=JSON.parse(localStorage.getItem(key))}catch{}
+  const names=new Set(defaults),hidden=new Set();
+  for(const name of Array.isArray(saved?.names)?saved.names:[])if(valid(name))names.add(name);
+  for(const name of Array.isArray(saved?.hidden)?saved.hidden:[])if(names.has(name))hidden.add(name);
+  const isTag=t=>t.startsWith(prefix)&&valid(t.slice(prefix.length));
+  const of=item=>item.tags?.find(isTag)?.slice(prefix.length) || (Annual.kind(item)==="birthday"?"Doğum günü":"Kişisel");
+  const visible=item=>!hidden.has(of(item));
+  const label=n=>Regions.en()?(["Personal","Work","Birthdays","National"][defaults.indexOf(n)]||n):n;
+  function save(){
+    try{localStorage.setItem(key,JSON.stringify({names:[...names],hidden:[...hidden]}))}
+    catch{Toast.show("Takvim tercihleri kaydedilemedi")}
+  }
+  function mount(){
+    const panel=document.createElement("details");
+    panel.id="calendarLayers";
+    panel.innerHTML='<summary></summary><div class="layer-list"></div><form><input maxlength="40" class="field-input" required><button class="btn-soft"></button></form>';
+    document.querySelector("#view-calendar .calendar-layout").before(panel);
+    const select=document.createElement("select");
+    select.id="itemCalendar";select.className="field-input";
+    $("calItemTags").before(select);
+    const input=panel.querySelector("input"),list=panel.querySelector(".layer-list");
+    function draw(){
+      for(const item of DataStore.getAllItems())names.add(of(item));
+      const msg=Regions.msg;
+      panel.querySelector("summary").textContent=msg("Takvimler","Calendars")+" · "+(names.size-hidden.size)+"/"+names.size;
+      input.placeholder=msg("Yeni takvim adı","New calendar name");
+      input.setAttribute("aria-label",input.placeholder);
+      panel.querySelector("button").textContent=msg("Oluştur","Create");
+      const current=select.value;
+      select.setAttribute("aria-label",msg("Takvim","Calendar"));
+      select.replaceChildren(new Option(msg("Takvim seç (otomatik)","Calendar (automatic)"),""));
+      list.replaceChildren();
+      for(const name of names){
+        const row=document.createElement("label"),toggle=document.createElement("input");
+        toggle.type="checkbox";toggle.checked=!hidden.has(name);
+        toggle.onchange=()=>{
+          toggle.checked?hidden.delete(name):hidden.add(name);
+          save();CalendarView.render();draw();
+          list.querySelectorAll("input")[[...names].indexOf(name)].focus({preventScroll:true});
+        };
+        row.append(toggle,label(name));list.append(row);
+        select.add(new Option(label(name),name));
+      }
+      select.value=current;
+    }
+    panel.ontoggle=()=>{if(panel.open)draw()};
+    panel.querySelector("form").onsubmit=e=>{
+      e.preventDefault();
+      const name=input.value.trim().normalize();
+      if(!valid(name)||[...names].some(n=>label(n).toLocaleLowerCase("tr")===name.toLocaleLowerCase("tr")||n===name)){
+        Toast.show(Regions.msg("Farklı ve virgülsüz bir ad gir.","Choose a unique name without commas."));return;
+      }
+      names.add(name);save();draw();input.value="";select.value=name;
+    };
+    draw();
+    new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
+  }
+  return {mount,visible,hidden,of,isTag,assign(tags){
+    const name=$("itemCalendar").value;
+    return [...tags.filter(t=>!isTag(t)),...(name?[prefix+name]:[])];
+  }};
+})();
 const CalendarView = {
   year: new Date().getFullYear(),
   month: new Date().getMonth(),
@@ -21,6 +89,7 @@ const CalendarView = {
   _tlDragState: null,
 
   init() {
+    CalendarLayers.mount();
     this.mountSmartControls();
     $("northAdd")?.addEventListener("click", () => {
       Router.navigate("home");
@@ -213,6 +282,7 @@ const CalendarView = {
       $("calItemDate").value = this.selectedDate;
       this.syncPickerDisplay($("calItemDate"));
     }
+    if ($("itemCalendar")) $("itemCalendar").value="";
     if ($("calItemTags")) $("calItemTags").value = "";
     if ($("calItemPriority")) $("calItemPriority").value = "0";
     this.setDurationUi(60);
@@ -245,7 +315,8 @@ const CalendarView = {
       $("calItemDate").value = Annual.startDate(item) || this.selectedDate;
       this.syncPickerDisplay($("calItemDate"));
     }
-    if ($("calItemTags")) $("calItemTags").value = item.tags.join(", ");
+    if ($("calItemTags")) $("calItemTags").value = item.tags.filter(t=>!CalendarLayers.isTag(t)).join(", ");
+    $("itemCalendar").value=item.tags.some(CalendarLayers.isTag)?CalendarLayers.of(item):"";
     if ($("calItemPriority")) $("calItemPriority").value = String(item.priority ?? 0);
     this.setDurationUi(item.durationMin || 60);
     if ($("calFormTitle")) $("calFormTitle").textContent = "Kaydı Düzenle";
@@ -354,7 +425,7 @@ const CalendarView = {
         date,
         time,
         durationMin,
-        tags: parseTags($("calItemTags")?.value || ""),
+        tags: CalendarLayers.assign(parseTags($("calItemTags")?.value || "")),
         priority,
       };
 
@@ -395,7 +466,7 @@ const CalendarView = {
     const map = new Map();
     const from = new Date(this.year,this.month,1);
     from.setDate(1 - (from.getDay()+6)%7);
-    DataStore.calendarRange(DateUtils.toLocalDateStr(from), DateUtils.toLocalDateStr(DateUtils.addDays(from,41))).forEach((item) => {
+    DataStore.calendarRange(DateUtils.toLocalDateStr(from), DateUtils.toLocalDateStr(DateUtils.addDays(from,41))).filter(CalendarLayers.visible).forEach((item) => {
       if (!item.date) return;
       if (!map.has(item.date)) map.set(item.date, []);
       map.get(item.date).push(item);
@@ -420,7 +491,7 @@ const CalendarView = {
       const str = DateUtils.toLocalDateStr(dt);
       const inMonth = dt.getMonth() === this.month;
       const dayItems = map.get(str) || [];
-      const holiday = typeof HolidayEngine !== "undefined" ? HolidayEngine.getHolidayForDate(str) : null;
+      const holiday = !CalendarLayers.hidden.has("Ulusal") && typeof HolidayEngine !== "undefined" ? HolidayEngine.getHolidayForDate(str) : null;
 
       const calExams = [];
       if (calRole === "student" && Array.isArray(calConfig.exams)) {
@@ -719,7 +790,7 @@ const CalendarView = {
       $("calFormTitle").textContent = isPastDay ? "Yıllık hatırlatıcı ekle" : "Bu Güne Kayıt Ekle";
     }
 
-    const items = DataStore.getItemsByDate(this.selectedDate);
+    const items = DataStore.getItemsByDate(this.selectedDate).filter(CalendarLayers.visible);
     const countEl = $("calDayItemCount");
     if (countEl) {
       if (!items.length) {
@@ -739,7 +810,7 @@ const CalendarView = {
     const calRole = calSettings?.role || "student";
     const calConfig = calSettings?.roleConfig || {};
 
-    const holiday = typeof HolidayEngine !== "undefined" ? HolidayEngine.getHolidayForDate(this.selectedDate) : null;
+    const holiday = !CalendarLayers.hidden.has("Ulusal") && typeof HolidayEngine !== "undefined" ? HolidayEngine.getHolidayForDate(this.selectedDate) : null;
     const holidayBannerHtml = holiday
       ? `<div class="cal-holiday-banner"><span class="card-dot dot-warm"></span>Resmi Tatil: ${escapeHtml(holiday.name)}</div>`
       : "";
@@ -915,7 +986,7 @@ const CalendarView = {
     const TR_MONTHS_SHORT = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
     const TR_DAYS_SHORT = ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"];
 
-    const entries = DataStore.getAllItems()
+    const entries = DataStore.getAllItems().filter(CalendarLayers.visible)
       .filter((it) => it.date && !it.completed && !DateUtils.isTimePassed(it, now))
       .map((it) => ({
         kind: it.type === "event" ? "event" : "note",
@@ -1029,7 +1100,7 @@ const CalendarView = {
   renderWeek() {
     const start = this.weekStart();
     const items = new Map();
-    for (const item of DataStore.calendarRange(DateUtils.toLocalDateStr(start), DateUtils.toLocalDateStr(DateUtils.addDays(start,6)))) {
+    for (const item of DataStore.calendarRange(DateUtils.toLocalDateStr(start), DateUtils.toLocalDateStr(DateUtils.addDays(start,6))).filter(CalendarLayers.visible)) {
       if (!item.date) continue;
       if (!items.has(item.date)) items.set(item.date, []);
       items.get(item.date).push(item);

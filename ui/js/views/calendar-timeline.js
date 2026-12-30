@@ -24,9 +24,9 @@ Object.assign(CalendarView, {
     return hour + " · " + name[0].toLocaleUpperCase("tr-TR") + name.slice(1) + " var" + (simple ? "." : " — " + title);
   },
 
-  computeLocalDaySchedule(dateStr) {
+  computeLocalDaySchedule(dateStr, filtered=false) {
     const dNorm = dateStr || DateUtils.toLocalDateStr();
-    const dayItems = DataStore.getItemsByDate(dNorm);
+    const dayItems = DataStore.getItemsByDate(dNorm).filter(it=>!filtered || CalendarLayers.visible(it));
     const now = new Date();
     const todayStr = DateUtils.toLocalDateStr(now);
     const isPastDay = dNorm < todayStr;
@@ -391,6 +391,7 @@ Object.assign(CalendarView, {
   async refreshSmartSchedule(forceRedraw = false) {
     const targetDate = this.selectedDate;
     const reqId = ++this._scheduleReqId;
+    if(CalendarLayers.hidden.size)return;
     try {
       await DataStore.whenWritesSettled();
       if (reqId !== this._scheduleReqId || targetDate !== this.selectedDate) return;
@@ -516,7 +517,7 @@ Object.assign(CalendarView, {
         });
       }
     }
-    const holiday = typeof HolidayEngine !== "undefined" ? HolidayEngine.getHolidayForDate(dateStr) : null;
+    const holiday = !CalendarLayers.hidden.has("Ulusal") && typeof HolidayEngine !== "undefined" ? HolidayEngine.getHolidayForDate(dateStr) : null;
     return { exams, shifts, leaves, holiday };
   },
 
@@ -705,7 +706,7 @@ Object.assign(CalendarView, {
     }
 
     // Native schedule blocks may omit source. Resolve projected occurrences by day and id.
-    const milestones = new Map(DataStore.getItemsByDate(this.selectedDate)
+    const milestones = new Map(DataStore.getItemsByDate(this.selectedDate).filter(CalendarLayers.visible)
       .filter(it => Annual.kind(it) === "anniversary").map(it => [it.id, it]));
     const decorate = blocks => (Array.isArray(blocks) ? blocks : []).map(block => {
       const occurrence = milestones.get(block.id);
@@ -1258,7 +1259,7 @@ Object.assign(CalendarView, {
   render() {
     ViewScheduler.dirty.calendar = false;
     this.mountSmartControls();
-    const localSched = this.computeLocalDaySchedule(this.selectedDate);
+    const localSched = this.computeLocalDaySchedule(this.selectedDate,true);
     this._renderedDate = this.selectedDate;
     this._lastScheduleData = localSched;
     this.syncCalendarModeUi();

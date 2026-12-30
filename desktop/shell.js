@@ -70,9 +70,9 @@
             <span class="tb-pomo-time" id="tbPomoBtnText">25:00</span>
           </button>
 
-          <button type="button" class="tb-tool-btn" tabindex="-1" id="tbDrawerBtn" title="Çekmece (${isMac ? "⌘⇧D / ⌘⌥D" : "Ctrl+Shift+D / Ctrl+Alt+D"})">
+          <button type="button" class="tb-tool-btn" tabindex="-1" id="tbDrawerBtn" title="Karalama (${isMac ? "⌘⇧D / ⌘⌥D" : "Ctrl+Shift+D / Ctrl+Alt+D"})">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="3" y1="10" x2="21" y2="10"></line><line x1="9" y1="15" x2="15" y2="15"></line></svg>
-            <span class="tb-tool-label">Çekmece</span>
+            <span class="tb-tool-label">Karalama</span>
           </button>
 
           <button type="button" class="tb-tool-btn" tabindex="-1" id="tbVisionSnapBtn" title="Ekranı Tara → Görsel AI (${isMac ? "⌘⌥S" : "Ctrl+Alt+S"}) · Sağ tık: Panodaki görseli tara">
@@ -335,7 +335,7 @@
     if (hasText("calItemTitle", "calItemContent", "calItemTags", "calEditId"))
       return "Takvim’deki düzenlemeyi kaydet veya iptal et.";
     if (hasText("drawerCaptureInput", "drawerTitleInput") || WorkspaceDrawer?.editingId)
-      return "Çekmece’deki düzenlemeyi tamamla.";
+      return "Karalama’daki düzenlemeyi tamamla.";
     if (typeof AuroraAiHub !== "undefined" && (AuroraAiHub.sending || AuroraAiHub.pendingImages?.length))
       return "Aurora AI’daki işlemi tamamla.";
     const dialogs = document.querySelectorAll("dialog[open], [role=dialog][aria-modal=true]");
@@ -703,7 +703,7 @@
     banner.innerHTML = `
       <span class="clip-banner-text"><strong>Panoda yakalandı:</strong> ${esc(text)}</span>
       <button type="button" class="btn-primary" id="clipAddPlanBtn" style="padding:5px 11px;font-size:12px;">Takvime Ekle</button>
-      <button type="button" class="btn-soft" id="clipAddDrawerBtn" style="padding:5px 10px;font-size:12px;">Çekmeceye At</button>
+      <button type="button" class="btn-soft" id="clipAddDrawerBtn" style="padding:5px 10px;font-size:12px;">Karalamaye At</button>
       <button type="button" class="icon-action-btn" id="clipDismissBtn" aria-label="Kapat">${SVG_CLOSE}</button>
     `;
     document.body.appendChild(banner);
@@ -902,7 +902,7 @@
       <div class="desktop-hotkeys-strip">
         <div class="desktop-hk-pill"><kbd>${isMac ? "⌘ + ⌥ + A" : "Ctrl + Alt + A"}</kbd><span>Aurora Göster / Gizle</span></div>
         <div class="desktop-hk-pill"><kbd>${isMac ? "⌘ + ⌥ + N" : "Ctrl + Alt + N"}</kbd><span>Anında Hızlı Plan</span></div>
-        <div class="desktop-hk-pill"><kbd>${isMac ? "⌘ + ⌥ + D" : "Ctrl + Alt + D"}</kbd><span>Çekmeceyi Aç</span></div>
+        <div class="desktop-hk-pill"><kbd>${isMac ? "⌘ + ⌥ + D" : "Ctrl + Alt + D"}</kbd><span>Karalamayi Aç</span></div>
         <div class="desktop-hk-pill"><kbd>${isMac ? "⌘ + ⌥ + S" : "Ctrl + Alt + S"}</kbd><span>Ekran Tara → Görsel AI</span></div>
       </div>
 

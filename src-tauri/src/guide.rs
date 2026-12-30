@@ -30,9 +30,9 @@ topics! {
     "Odak Stüdyosu bir işe süre ayırmanı ve istersen ortam sesi seçmeni sağlar.",
     "Üstteki sayacı aç. Bir görev ve süre seçip Başlat’a bas. Zen görünümüyle dikkat dağıtan öğeleri azaltabilirsin.",
     "Önce tek bir soru veya bir sayfa seç. 15 dakika çalışıp kısa bir ara ver.";
-    "drawer", "cekmece|pano takib", "Çekmece",
-    "Çekmece, üzerinde çalışırken elinin altında tutmak istediğin metinleri, bağlantıları ve görselleri toplar.",
-    "Üst çubuktan Çekmece’yi aç, içeriği yapıştır ve Kaydet’e bas. Tür filtreleriyle aradığını bulabilirsin.",
+    "drawer", "karalama|cekmece|pano takib", "Karalama",
+    "Karalama, üzerinde çalışırken elinin altında tutmak istediğin metinleri, bağlantıları ve görselleri toplar.",
+    "Üst çubuktan Karalama’yi aç, içeriği yapıştır ve Kaydet’e bas. Tür filtreleriyle aradığını bulabilirsin.",
     "Sunum için gereken bağlantıları kısa başlıklarla kaydet. Böylece sekmeler arasında aramak zorunda kalmazsın.";
     "backupPage", "yedek|disa aktar|ics dosya", "Yedekleme ve dışa aktarma",
     "Yedekleme, verilerinin bir kopyasını saklamana yardımcı olur.",

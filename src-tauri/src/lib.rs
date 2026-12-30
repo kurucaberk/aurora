@@ -63,9 +63,9 @@ fn show_and_focus(app: &AppHandle) {
 
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
-    let (quick_lbl, drawer_lbl) = ("Hızlı Plan Ekle (⌘⌥N)", "Çekmeceyi Aç (⌘⌥D)");
+    let (quick_lbl, drawer_lbl) = ("Hızlı Plan Ekle (⌘⌥N)", "Karalamayi Aç (⌘⌥D)");
     #[cfg(not(target_os = "macos"))]
-    let (quick_lbl, drawer_lbl) = ("Hızlı Plan Ekle (Ctrl+Alt+N)", "Çekmeceyi Aç (Ctrl+Alt+D)");
+    let (quick_lbl, drawer_lbl) = ("Hızlı Plan Ekle (Ctrl+Alt+N)", "Karalamayi Aç (Ctrl+Alt+D)");
 
     let show_i = MenuItem::with_id(app, "show", "Aurora'yı Göster", true, None::<&str>)?;
     let quick_i = MenuItem::with_id(app, "quick", quick_lbl, true, None::<&str>)?;

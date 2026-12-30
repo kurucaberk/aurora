@@ -682,14 +682,21 @@ pub fn desktop_set_pref(key: String, value: Value, app: AppHandle, state: State<
 }
 
 #[tauri::command]
-pub fn desktop_record_focus_minutes(minutes: i32, state: State<'_, AppState>) -> FocusStats {
+pub fn desktop_record_focus_minutes(minutes: i32, session: String, state: State<'_, AppState>) -> FocusStats {
     let today = Local::now().format("%Y-%m-%d").to_string();
     let mut cfg = state.config.lock().unwrap();
     if cfg.focus_stats.date != today {
         cfg.focus_stats = FocusStats { date: today, minutes: 0, sessions: 0 };
+        cfg.focus_credit = Default::default();
     }
-    cfg.focus_stats.minutes += minutes.max(1);
-    cfg.focus_stats.sessions += 1;
+    if session.is_empty() || session.len() > 64 { return cfg.focus_stats.clone(); }
+    let previous = if cfg.focus_credit.0 == session { cfg.focus_credit.1 } else { 0 };
+    let now = minutes.clamp(0, 60);
+    if now != previous {
+        cfg.focus_stats.minutes += now - previous;
+        cfg.focus_stats.sessions += (now > 0) as i32 - (previous > 0) as i32;
+        cfg.focus_credit = (session, now);
+    }
     state.paths.save_desktop_config(&cfg);
     cfg.focus_stats.clone()
 }
@@ -962,7 +969,10 @@ pub async fn desktop_download_update(download_url:String,asset_name:String,revea
 #[tauri::command]
 pub async fn region_pack(id: String, cached: Option<String>) -> Result<String, String> {
     use sha2::{Digest, Sha256};
-    let expected = match id.as_str() {
+    let annual = id.starts_with("annual:");
+    let id = id.strip_prefix("annual:").unwrap_or(&id);
+    if annual && (id == "en" || cached.is_some()) { return Err("Invalid supplement".into()); }
+    let expected = match id {
         "TR" => "22b88fc4c3ab25810b41c055cc98af0f3274c29994b8d65224a64571011e963f",
         "US" => "0e4f4fff441e0cf46a71f796fee0d97a6fca423658622d2aa075e3cba2c2dd5a",
         "DE" => "5654bed871253f8eafd085a123bdbd82212047bf2be84c85794fe64408304abd",
@@ -1011,7 +1021,9 @@ pub async fn region_pack(id: String, cached: Option<String>) -> Result<String, S
                 .redirect(reqwest::redirect::Policy::none())
                 .timeout(std::time::Duration::from_secs(15))
                 .build().map_err(|e| e.to_string())?;
-            let url = format!("https://kurucaberk.github.io/aurora-web/packs/v1/{id}.json");
+            let url = if annual {
+                format!("https://raw.githubusercontent.com/kurucaberk/aurora-web/main/packs/annual/{id}.json")
+            } else { format!("https://kurucaberk.github.io/aurora-web/packs/v1/{id}.json") };
             let mut response = client.get(url).send().await.and_then(|r| r.error_for_status())
                 .map_err(|e| e.to_string())?;
             let mut bytes = Vec::new();
@@ -1022,7 +1034,7 @@ pub async fn region_pack(id: String, cached: Option<String>) -> Result<String, S
             String::from_utf8(bytes).map_err(|e| e.to_string())?
         }
     };
-    if raw.len() > 120_000 || format!("{:x}", Sha256::digest(raw.as_bytes())) != expected {
+    if raw.len() > 120_000 || (!annual && format!("{:x}", Sha256::digest(raw.as_bytes())) != expected) {
         return Err("Invalid regional package".into());
     }
     Ok(raw)

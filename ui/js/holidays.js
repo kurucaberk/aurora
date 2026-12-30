@@ -695,7 +695,7 @@ const HolidayEngine = {
       grid.replaceChildren();
       const hint=document.createElement("p");
       hint.className="placeholder-text";
-      hint.textContent=Regions.activeFiles().size?Regions.msg("İzin hesabı için bir takvim seç veya desteklenen yıllara dön (2026–2035).","Enable a calendar for leave planning or choose a year in 2026–2035."):
+      hint.textContent=Regions.activeFiles().size?Regions.msg("İzin hesabı için bir takvim seç veya desteklenen yıllara dön.","Enable a calendar for leave planning or choose an available year."):
         Regions.msg("İzin fırsatlarını görmek için yukarıdan bir tatil takvimi indir.","Download a holiday calendar above to plan time off.");
       grid.append(hint);
       $("holidaysSummaryBubble")?.remove();

@@ -49,7 +49,7 @@ async function checkWeekInChat(page) {
         TextUtils.quickType("yarın not al",DateTimeParser.extract("yarın not al"),"event")!=="note" ||
         TextUtils.quickLabel("agalarla keyif","Geçirme")!=="Keyif") throw Error("Quick plan type or label");
     const controls = window.AuroraControls;
-    const dialog = {op:"appControl",id:"drawer",label:"Çekmeceyi aç",confirm:true};
+    const dialog = {op:"appControl",id:"drawer",label:"Karalamayi aç",confirm:true};
     if ((await controls.runDirect([dialog])).length !== 0) throw Error("Confirmation bypass");
     if ((await controls.runDirect([{...dialog,confirm:false,id:"desktop_quit_app"}]))[0] !== false) throw Error("Unknown control accepted");
     const sunday=new Date(2026,11,27);

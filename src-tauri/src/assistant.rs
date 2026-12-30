@@ -37,7 +37,7 @@ controls! {
     "notifPage" => "Bildirim ayarlarını aç", "bildirim ayarlarina|bildirim ayarlarini", false;
     "themePage" => "Tema ayarlarını aç", "tema ayarlarina|tema ayarlarini|gorunum ayarlarina", false;
     "updatesPage" => "Güncelleme ayarlarını aç", "guncelleme ayarlarina|guncelleme ayarlarini", false;
-    "drawer" => "Çekmeceyi aç", "cekmeceyi|cekmeceye|cekmece", false;
+    "drawer" => "Karalamayi aç", "karalamayı|karalamayi|karalama|cekmeceyi|cekmeceye|cekmece", false;
     "search" => "Aramayı aç", "arama|aramayi|arama cubugunu|aramaya", false;
     "studio" => "Odak Stüdyosu’nu aç", "odak studyosunu|odak studyosuna|pomodoroyu|sayaci", false;
     "dark" => "Koyu temaya geç", "koyu modu ac|karanlik modu ac|temayi koyu yap|karanlik temaya gec|siyah temaya gec", false;

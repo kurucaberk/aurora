@@ -1746,7 +1746,7 @@ const AuroraAiHub = {
       ["Zinciri kırma","Zinciri kırma nedir, nasıl kullanırım?"],
       ["Doğum günleri","Doğum günü hatırlatıcısı nasıl eklenir?"],
       ["Otomasyon kur","Otomasyon nasıl kurulur? Bir örnek verir misin?"],
-      ["Çekmeceyi keşfet","Çekmece ne işe yarar?"],
+      ["Karalamayi keşfet","Karalama ne işe yarar?"],
       ["Odak Stüdyosu","Odak Stüdyosu nasıl kullanılır?"],
       ["Yedekleme","Planlarımı nasıl yedeklerim?"]
     );

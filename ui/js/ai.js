@@ -103,7 +103,9 @@ const AiNavigation = {
   },
   label(action,existing) {
     const item = existing || action;
-    return (existing ? Regions.msg("Aç","Open") : Regions.msg("Ekle","Add")) + " · " + (item.title || action.label) + " · " + this.when(item.date,item.time);
+    const name=item.title || action.label;
+    const when=this.when(item.date,item.time);
+    return (existing ? Regions.msg("Takvimde aç","View in calendar") : Regions.msg("Takvime ekle","Add to calendar"))+" — "+name+(when?" ("+when+")":"");
   }
 };
 
@@ -332,7 +334,6 @@ const AIEngine = {
       : "";
 
     const plusSvg = `<svg class="ai-action-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><line x1="12" y1="8" x2="12" y2="16"></line><line x1="8" y1="12" x2="16" y2="12"></line></svg>`;
-    const openSvg = `<svg class="ai-action-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"></line><polyline points="7 7 17 7 17 17"></polyline></svg>`;
 
     container.innerHTML = `
       <article class="ai-daily-card">
@@ -364,7 +365,7 @@ const AIEngine = {
               const tip = existing ? "Bu kayıt zaten takviminde — görmek için tıkla" : "Takvime yeni etkinlik olarak ekle";
               return `
                 <button type="button" class="btn-soft ai-action-btn${existing ? " is-existing" : ""}" data-action-index="${i}" title="${tip}">
-                  ${existing ? openSvg : plusSvg}
+                  ${existing ? "" : plusSvg}
                   <span class="ai-action-label">${escapeAiHtml(AiNavigation.label(act,existing))}</span>
                   ${priorityHtml}
                 </button>

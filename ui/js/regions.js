@@ -253,6 +253,57 @@ const Regions = (() => {
     return cache.has(id)?[state.files[id],cache.get(id)]:obtain(id,undefined,signal);
   }
 
+  // Supplements are data only. Never replace a verified base year or a language pack.
+  const syncing=new Set();
+  function mergeYears(id,raw){
+    if(typeof raw!=="string"||raw.length>120000)return false;
+    const data=JSON.parse(raw), base=cache.get(id);
+    if(!base||data.id!==id||data.schema!==1||!data.years)return false;
+    for(const [year,rows] of Object.entries(data.years)){
+      if(!/^\d{4}$/.test(year)||+year<=2035||!Array.isArray(rows)||!rows.length||rows.length>150)return false;
+      for(const row of rows){
+        if(!Array.isArray(row)||row.length!==4||!row.every(x=>typeof x==="string"&&x.length<200&&!/[<>&"\u0000-\u001f]/.test(x)))return false;
+        const [key,name,,date]=row;
+        if(!/^\d{4}$/.test(key)||!name||date!==year+"-"+key.slice(0,2)+"-"+key.slice(2)||new Date(date).toISOString().slice(0,10)!==date)return false;
+      }
+    }
+    Object.assign(base.years,data.years);
+    return true;
+  }
+  async function extend(id){
+    const year=new Date().getFullYear(), slot="aurora.annual."+id;
+    if(syncing.has(id)||year<2027||!known(id)||id==="en")return;
+    syncing.add(id);
+    try{
+      const saved=localStorage.getItem(slot);
+      if(saved && mergeYears(id,saved) && cache.get(id).years[year+9])return;
+      const last=Number(localStorage.getItem(slot+".try"));
+      if(Date.now()-last<86400000||!navigator.onLine)return;
+      localStorage.setItem(slot+".try",Date.now());
+      let raw;
+      if(native())raw=await window.__TAURI__.core.invoke("region_pack",{id:"annual:"+id,cached:null});
+      else {
+        const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),15000);
+        try{
+          const res=await fetch("https://raw.githubusercontent.com/kurucaberk/aurora-web/main/packs/annual/"+id+".json",{credentials:"omit",referrerPolicy:"no-referrer",signal:ctrl.signal,redirect:"error"});
+          if(!res.ok)return;
+          raw=await res.text();
+        }finally{clearTimeout(timer)}
+      }
+      if(!activeFiles().has(id)||!mergeYears(id,raw))return;
+      localStorage.setItem(slot,raw);
+      HolidayEngine.dayMap.clear();HolidayEngine.groupsByYear.clear();
+      HolidayEngine._bridges=new WeakMap();
+      ViewScheduler.markDirty("home","holidays","calendar");
+      if(Router.currentView==="holidays")HolidayEngine.renderHolidaysView();
+      if(Router.currentView==="calendar")CalendarView.render();
+    }catch{/* Keep the last offline calendar. Retry on a later day. */}
+    finally{syncing.delete(id)}
+  }
+  function refreshYears(){activeFiles().forEach(extend)}
+  window.addEventListener("online",refreshYears);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshYears()});
+  setInterval(refreshYears,86400000);
   function groups(year){
     const sources=new Map();
     for(const [id,mode] of Object.entries(state.countries)){
@@ -273,7 +324,7 @@ const Regions = (() => {
     return result.sort((a,b)=>a.days[0].date.localeCompare(b.days[0].date));
   }
 
-  const additions={"Örnek sohbeti aç":"Open sample chat","Masaüstü uygulamasını indir ↗":"Download desktop app ↗","Aurora yedeği":"Aurora backup","Planlar ve ayarlar · JSON":"Plans and settings · JSON","Takvim etkinlikleri · ICS":"Calendar events · ICS","Geri yükle":"Restore","İndir":"Download","İçe aktar":"Import","İşlemi iptal et · Taslağı koru":"Cancel and keep draft","Takvim içe aktar (.ics)":"Import calendar (.ics)","Yedeği indir (.json)":"Download backup (.json)","Yedekten geri yükle":"Restore backup","Takvimi indir (.ics)":"Download calendar (.ics)"};
+  const additions={"Apple veya Google Takvim’den dışa aktardığın .ics dosyasını içe aktar. Aurora’daki etkinlikleri taşımak için .ics dosyasını indirip diğer takvimde aç. Bu işlem sürekli eşitleme yapmaz.":"Import an .ics file exported from Apple or Google Calendar. To move Aurora events, download the .ics file and open it in the other calendar. This is a one-time transfer.","Görsel yapıştır":"Paste image","Örnek sohbeti aç":"Open sample chat","Masaüstü uygulamasını indir ↗":"Download desktop app ↗","Aurora yedeği":"Aurora backup","Planlar ve ayarlar · JSON":"Plans and settings · JSON","Takvim etkinlikleri · ICS":"Calendar events · ICS","Geri yükle":"Restore","İndir":"Download","İçe aktar":"Import","İşlemi iptal et · Taslağı koru":"Cancel and keep draft","Takvim içe aktar (.ics)":"Import calendar (.ics)","Yedeği indir (.json)":"Download backup (.json)","Yedekten geri yükle":"Restore backup","Takvimi indir (.ics)":"Download calendar (.ics)"};
   function text(value) {
     if(!en() || !value)return value;
     const dict=cache.get("en").messages;
@@ -350,7 +401,7 @@ const Regions = (() => {
       x[Number(en())].localeCompare(y[Number(en())],locale)).map(([id,names])=>{
       const mode=state.countries[id];
       const size=deps(id).reduce((n,i)=>n+(cache.has(i)?0:catalog[i][1]),0);
-      return '<div class="region-row" data-code="'+id+'"><div><strong>'+names[Number(en())]+'</strong><small>2026–2035 · '+
+      return '<div class="region-row" data-code="'+id+'"><div><strong>'+names[Number(en())]+'</strong><small>'+
         (mode?msg("Çevrimdışı kullanılabilir","Available offline"):size+" KB")+'</small></div><div class="region-actions">'+
         (mode?'<button type="button" class="region-choice" data-mode="'+id+'" aria-pressed="'+(mode==="plan")+'">'+
           (mode==="plan"?msg("İzin hesabına dahil","Count for leave"):msg("Yalnızca göster","Display only"))+'</button>':'')+
@@ -360,9 +411,9 @@ const Regions = (() => {
       (cache.has("en")&&!en()?'<button type="button" class="region-choice" data-remove-en>English · Kaldır</button>':'')+
       '</div><p>'+msg("Yalnızca seçtiğin paketler indirilir. Türkçe uygulamanın varsayılan dilidir.","Only selected packs are downloaded. English is in preview. Some assistant responses and tools still use Turkish.")+'</p>'+
       '<details id="regionDetails"'+(panel.querySelector("details")?.open?" open":"")+'><summary>'+msg("Tatil takvimleri","Holiday calendars")+' · '+Object.keys(state.countries).length+'</summary><p>'+
-      msg("2026–2035 · İlk takvim izin hesabına katılır. Diğerlerini ekledikten sonra modunu değiştirebilirsin. Kaldırmak kişisel planlarını silmez.","2026–2035 · Your first calendar counts towards leave. Toggle each additional calendar to include it. Removing it keeps your plans.")+
+      msg("Seçili takvimler her yıl internetten güncellenir. İlk takvim izin hesabına katılır. Diğerlerini ekledikten sonra modunu değiştirebilirsin. Kaldırmak kişisel planlarını silmez.","Selected calendars update online every year. Your first calendar counts towards leave. Toggle each additional calendar to include it. Removing it keeps your plans.")+
       '</p><input id="regionSearch" type="search" autocomplete="off" aria-label="'+msg("Ülke veya bölge ara","Find a country or region")+'" placeholder="'+msg("Ülke veya bölge ara","Find a country or region")+'">'+
-      '<p id="regionEmpty" hidden>'+msg("Eşleşme yok.","No matches.")+'</p><div class="region-list">'+cards+'</div><p>'+msg("Ulusal takvimler yerel tatilleri kapsamayabilir. Bazı tarihler tahminidir. İzin hesabı pazartesi–cuma çalışma haftasını esas alır.","National calendars may omit local days. Some dates are estimates. Leave calculations assume a Monday–Friday workweek.")+'</p></details>'+
+      '<p id="regionEmpty" hidden>'+msg("Eşleşme yok.","No matches.")+'</p><div class="region-list">'+cards+'</div><p class="region-note">'+msg("Ulusal takvimler yerel tatilleri kapsamayabilir. Bazı tarihler tahminidir. İzin hesabı pazartesi–cuma çalışma haftasını esas alır.","National calendars may omit local days. Some dates are estimates. Leave calculations assume a Monday–Friday workweek.")+'</p></details>'+
       '<div id="packStatus" role="status" aria-live="polite"></div>';
     for(const row of panel.querySelectorAll("[data-code]")){
       const img=flag(row.dataset.code);img.alt="";img.loading="lazy";
@@ -375,11 +426,11 @@ const Regions = (() => {
     for(const btn of panel.querySelectorAll("[data-pack],[data-mode]")){
       btn.setAttribute("aria-label",btn.textContent+" · "+labels[btn.dataset.pack||btn.dataset.mode][Number(en())]);
     }
-    document.getElementById("regionShortcut").textContent=en()?"English · Türkçe":"Türkçe · English";
     document.getElementById("regionManage").textContent=msg("Ülke veya bölge ekle","Add country or region");
   }
 
   function apply(){
+    refreshYears();
     observer.disconnect();
     document.documentElement.lang=en()?"en":"tr";
     draw();
@@ -432,7 +483,7 @@ const Regions = (() => {
       })));
       const keep=new Set(Object.keys(next.countries).flatMap(deps));
       for(const file of Object.keys(next.files))if(file!=="en"&&!keep.has(file)){
-        delete next.files[file];data.delete(file);
+        delete next.files[file];data.delete(file);localStorage.removeItem("aurora.annual."+file);localStorage.removeItem("aurora.annual."+file+".try");
       }
       localStorage.setItem(key,JSON.stringify(next));
       state=next;cache.clear();data.forEach((v,k)=>cache.set(k,v));
@@ -458,7 +509,6 @@ const Regions = (() => {
       if(expand)document.getElementById("regionDetails").open=true;
       requestAnimationFrame(()=>{panel.scrollIntoView({block:"start"});panel.querySelector(expand?"summary":"button").focus({preventScroll:true})});
     }
-    document.getElementById("regionShortcut").onclick=()=>reveal(false);
     document.getElementById("regionManage").onclick=()=>reveal(true);
     draw();
     panel.setAttribute("aria-busy","true");

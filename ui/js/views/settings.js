@@ -517,36 +517,7 @@ const AiSettingsEnhancer = {
       el.disabled = true;
       el.style.display = "none";
 
-      const pill = document.createElement("div");
-      pill.className = "ai-model-readonly-pill";
-      pill.innerHTML = `
-        <code title="Model adını seç veya Kopyala’ya bas">${escapeHtml(FIXED_NVIDIA_MODEL)}</code>
-        <span class="ai-model-pill-right">
-          <button type="button" class="ai-model-copy-btn" title="Model adını kopyala" aria-label="Model adını kopyala">${AURORA_ICONS.copy}<span>Kopyala</span></button>
-          <span class="ai-model-lock-badge">Değiştirilemez</span>
-        </span>
-      `;
-      const copyBtn = pill.querySelector(".ai-model-copy-btn");
-      copyBtn?.addEventListener("click", async () => {
-        try {
-          if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-            await navigator.clipboard.writeText(FIXED_NVIDIA_MODEL);
-          } else {
-            const ta = document.createElement("textarea");
-            ta.value = FIXED_NVIDIA_MODEL;
-            ta.style.position = "fixed";
-            ta.style.opacity = "0";
-            document.body.appendChild(ta);
-            ta.select();
-            document.execCommand("copy");
-            ta.remove();
-          }
-          Toast.show("Model adı kopyalandı");
-        } catch (_) {
-          Toast.show("Kopyalama başarısız — metni seçip Ctrl+C yapabilirsin");
-        }
-      });
-      el.insertAdjacentElement("afterend", pill);
+      el.closest(".meta-field")?.setAttribute("hidden","");
     });
 
     // Attach API key guidance banner and sync hooks

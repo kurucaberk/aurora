@@ -87,13 +87,13 @@
       const drawer = document.createElement("aside");
       drawer.id = "auroraWorkspaceDrawer";
       drawer.className = "aurora-workspace-drawer";
-      drawer.setAttribute("aria-label", "Çekmece");
+      drawer.setAttribute("aria-label", "Karalama");
       drawer.inert = true;
       drawer.setAttribute("aria-hidden", "true");
       drawer.innerHTML = `
         <header class="drawer-header">
           <div class="drawer-title-wrap">
-            <span class="drawer-title">Çekmece</span>
+            <span class="drawer-title">Karalama</span>
             <span class="drawer-count-pill" id="drwTotalBadge">0</span>
           </div>
           <button type="button" class="icon-action-btn" id="drawerCloseBtn" aria-label="Kapat" title="Kapat (Esc)">${SVG_CLOSE}</button>
@@ -102,7 +102,7 @@
         <div class="drawer-top-controls">
           <div class="drawer-search-wrap">
             <svg class="drawer-search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-            <input type="text" id="drawerSearchInput" class="drawer-search-input" placeholder="Çekmecede ara... (Ctrl+F)" />
+            <input type="text" id="drawerSearchInput" class="drawer-search-input" placeholder="Karalamada ara... (Ctrl+F)" />
             <button type="button" id="drawerSearchClearBtn" class="drawer-search-clear is-hidden" aria-label="Temizle">${SVG_CLOSE}</button>
           </div>
 
@@ -414,7 +414,7 @@
         };
         const data = await AuroraApi.drawer.create(enriched);
         if (!data || !data.item) {
-          return showToast((data && data.error) || "Çekmeceye eklenemedi");
+          return showToast((data && data.error) || "Karalamaye eklenemedi");
         }
         const saved = data.item;
         this.items.unshift(saved);
@@ -426,7 +426,7 @@
         } else {
           this.renderItems();
         }
-        showToast("Çekmeceye kaydedildi");
+        showToast("Karalamaye kaydedildi");
 
         if (saved.category === "link" && saved._autoTitlePending) {
           setTimeout(() => this.fetchItems(true), 3500);
@@ -516,7 +516,7 @@
       if (!filteredActive.length) {
         const msg = qFolded
           ? `"${esc(this.searchQuery)}" için eşleşme bulunamadı.`
-          : "Çekmece boş. Yukarıya metin yazabilir, link ya da görsel ekleyebilirsin.";
+          : "Karalama boş. Yukarıya metin yazabilir, link ya da görsel ekleyebilirsin.";
         list.innerHTML = `<p class="placeholder-text" style="font-size:12.5px;text-align:center;margin-top:28px;">${msg}</p>`;
         return;
       }

@@ -695,7 +695,7 @@ const DailyAiActionEnhancer = {
     btn.disabled = false;
     btn.classList.remove("is-daily-just-added", "is-added");
     btn.classList.add("is-daily-open");
-    this._setChipIcon(btn, AURORA_ICONS.external);
+    btn.querySelector(".ai-action-icon")?.remove();
     this._setChipPriorityBadge(btn, item.priority);
     const label = btn.querySelector(".ai-action-label");
     if (label) label.textContent = AiNavigation.label(act,item);

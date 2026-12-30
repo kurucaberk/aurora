@@ -1,6 +1,9 @@
 module.exports=async function checkControlStyles(page){
   await page.evaluate(()=>{
-    for(const selector of ["#shortcutsCard .shortcut-row","#shortcutsCard kbd",".holiday-leave-info[aria-expanded=true]"]){
+    const shortcut=getComputedStyle(document.querySelector("#shortcutsCard .shortcut-row"));
+    if(shortcut.flexDirection!=="column"||!parseFloat(shortcut.borderTopWidth))throw Error("Shortcut tile");
+    if(document.querySelector("#regionShortcut,.ai-model-readonly-pill"))throw Error("Obsolete setting");
+    for(const selector of ["#shortcutsCard kbd",".holiday-leave-info[aria-expanded=true]"]){
       const nodes=document.querySelectorAll(selector);
       if(!nodes.length)throw Error("Missing "+selector);
       for(const node of nodes){

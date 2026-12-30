@@ -120,9 +120,8 @@ html body :is(.btn-primary,.send-btn):not(#aiHubSendBtn,.drawer-save-btn,[data-e
 @media(prefers-reduced-motion:reduce) {
   html body :is(.btn-primary,.send-btn,.quick-send-btn,.ai-hub-send-btn,#northAdd,.demo-bar-btn.is-primary){transition:none!important}
 }
-/* Interactive prose and keyboard reference rows never acquire a control surface. */
-#view-holidays .holiday-card .holiday-leave-info,
-#view-settings #shortcutsCard .shortcut-row {
+/* Interactive prose never acquire a control surface. */
+#view-holidays .holiday-card .holiday-leave-info {
   background:transparent!important;
   border:0!important;
   border-radius:0!important;
@@ -134,8 +133,48 @@ html body :is(.btn-primary,.send-btn):not(#aiHubSendBtn,.drawer-save-btn,[data-e
 html body #view-holidays .holiday-card .holiday-leave-info[role=button]:focus-visible {
   outline:none!important;text-decoration:underline;text-underline-offset:3px
 }
-#view-settings #shortcutsCard .shortcut-row {padding:6px 0;gap:12px;min-height:36px}
-#view-settings #shortcutsCard kbd {
-  border:0!important;background:transparent!important;box-shadow:none!important;
-  color:var(--accent);font-size:.82rem;font-weight:600;line-height:1.4;padding:0
+
+#view-settings .shortcuts-grid {gap:8px}
+#view-settings #shortcutsCard .shortcut-row,#view-settings .desktop-hk-pill {
+ display:flex;flex-direction:column;align-items:flex-start;justify-content:center;
+ gap:3px;padding:8px 10px;border-radius:var(--radius-sm,10px);
+ background:var(--panel-sheen,none) var(--panel-tint,var(--surface));
+ border:1px solid var(--glass-edge,var(--border));font-size:12px;color:var(--muted)
+}
+#view-settings :is(#shortcutsCard,.desktop-hk-pill) kbd {
+ order:-1;background:transparent!important;border:none!important;box-shadow:none!important;
+ padding:0;color:var(--accent);font-size:12px;line-height:1.4;font-family:inherit;font-weight:700
+}
+#view-settings .region-note {margin-top:12px;padding:12px 14px;border-radius:12px;background:var(--accent-soft);border:1px solid var(--border);line-height:1.55}
+#view-settings .transfer-label {flex:1 1 260px;line-height:1.5}
+.calendar-brands {display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-block:4px}
+.calendar-brands span {display:inline-flex;align-items:center;gap:5px;font-weight:600}
+.calendar-brands svg {width:16px;height:16px}
+#calendarLayers {margin:0 0 10px;position:relative;z-index:2;flex:none}
+#calendarLayers summary {cursor:pointer;color:var(--accent);font-size:13px;font-weight:650;width:fit-content;padding:6px 0}
+#calendarLayers :is(form,.layer-list),#calendarLayers label {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#calendarLayers label {min-height:36px;margin-right:14px;cursor:pointer;overflow-wrap:anywhere}
+#calendarLayers input {accent-color:var(--accent)}
+#calendarLayers form {margin:6px 0 14px}
+#calendarLayers form input {width:min(240px,100%)}
+#itemCalendar {width:100%;max-width:100%}
+html:root:root body .sidebar-footer .nav-item[data-view=settings] {transform-origin:center}
+@media(min-width:769px){html.demo-app:root:root:root {--nav:64px}}
+@media(prefers-reduced-motion:no-preference){
+ html:root:root:root body .sidebar-footer .nav-item[data-view=settings] {
+   transition:scale .21s cubic-bezier(.2,.75,.25,1),box-shadow .26s ease,background-color .24s ease!important;
+   transform:none!important
+ }
+ html:root:root:root body .sidebar-footer .nav-item[data-view=settings]:active {scale:.95}
+ #view-settings :is(.btn-soft,.desktop-hk-pill,.shortcut-row,.region-choice,.theme-option) {
+   transition:border-color .23s ease,box-shadow .28s ease,background-color .25s ease!important
+ }
+ @media(hover:hover) and (pointer:fine){
+   #view-settings :is(.btn-soft,.desktop-hk-pill,.shortcut-row,.region-choice,.theme-option):not(:disabled):hover {
+     border-color:color-mix(in srgb,var(--accent) 60%,transparent)!important;
+     box-shadow:inset 0 0 16px #72efd915,0 0 12px #75dfdd12!important
+   }
+   html:root:root:root body .sidebar-footer .nav-item[data-view=settings]:hover:not(:active){scale:1.035}
+ }
+ #mainContent:not([data-mac-scrolling]),.region-list,.drawer-body,.notes-list,.day-detail-panel {scroll-behavior:smooth}
 }

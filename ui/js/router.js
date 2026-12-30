@@ -672,7 +672,7 @@ const CommandPalette = {
     }));
 
     const drawerRaw = Array.isArray(window.__AURORA_DRAWER_ITEMS__) ? window.__AURORA_DRAWER_ITEMS__ : [];
-    const drawerCatMap = { text: "Çekmece · Metin", link: "Çekmece · Link", image: "Çekmece · Görsel" };
+    const drawerCatMap = { text: "Karalama · Metin", link: "Karalama · Link", image: "Karalama · Görsel" };
     const drawerEntries = drawerRaw.map((drw) => {
       let metaStr = "";
       if (drw.createdAt) {
@@ -686,11 +686,11 @@ const CommandPalette = {
       if (!metaStr) {
         metaStr = drw.createdDate
           ? `${DateUtils.formatFriendlyTurkish(drw.createdDate)}${drw.createdTime ? " · " + drw.createdTime : ""}`
-          : (drw.createdTime || "Çekmece");
+          : (drw.createdTime || "Karalama");
       }
       return {
-        kind: drawerCatMap[drw.category] || "Çekmece",
-        title: drw.title || (drw.content ? String(drw.content).slice(0, 64) : "Çekmece Kaydı"),
+        kind: drawerCatMap[drw.category] || "Karalama",
+        title: drw.title || (drw.content ? String(drw.content).slice(0, 64) : "Karalama Kaydı"),
         meta: metaStr,
         completed: false,
         searchHay: DateTimeParser.normalize(
@@ -702,7 +702,7 @@ const CommandPalette = {
           } else if (drw.category === "link" && drw.url) {
             window.open(drw.url, "_blank", "noopener");
           } else if (drw.content || drw.title) {
-            navigator.clipboard?.writeText(drw.content || drw.title).then(() => Toast.show("Çekmece kaydı panoya kopyalandı"));
+            navigator.clipboard?.writeText(drw.content || drw.title).then(() => Toast.show("Karalama kaydı panoya kopyalandı"));
           }
         },
       };

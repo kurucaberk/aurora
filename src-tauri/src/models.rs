@@ -231,6 +231,8 @@ pub struct DesktopConfig {
     pub pinned_files: Vec<PinnedFile>,
     #[serde(default)]
     pub focus_stats: FocusStats,
+    #[serde(default)]
+    pub focus_credit: (String, i32),
 }
 
 fn default_opacity() -> i32 { 100 }
@@ -259,6 +261,7 @@ impl Default for DesktopConfig {
             just_updated: false,
             pinned_files: Vec::new(),
             focus_stats: FocusStats::default(),
+            focus_credit: Default::default(),
         }
     }
 }

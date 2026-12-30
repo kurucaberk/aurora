@@ -547,6 +547,8 @@ const NotesView = {
     if (!force && renderSig === this._lastRenderSig && grid.childElementCount > 0) {
       return;
     }
+    const reposition=this._lastSort && this._lastSort!==sortMode ? AuroraFeedback.sort(grid) : null;
+    this._lastSort=sortMode;
     this._lastRenderSig = renderSig;
     this._nearEnd?.disconnect();
     this._pendingCards = new WeakMap();
@@ -565,6 +567,7 @@ const NotesView = {
       const priority = Number(item.priority) || 0;
 
       const card = document.createElement("article");
+      card.dataset.sortId=item.id;
       card.className =
         "note-card" +
         (isPast ? " note-card-past" : "") +
@@ -686,6 +689,7 @@ const NotesView = {
     }
 
     grid.replaceChildren(activeFrag);
+    reposition?.();
 
     if (remainingBatch.length) {
       this.queueBatch({items:remainingBatch, i:0, card:createCard, past:false, host:grid, before:pastSection},

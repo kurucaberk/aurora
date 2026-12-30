@@ -186,6 +186,13 @@ const AuroraMotion = (() => {
     group.animations.forEach(a => a.cancel());
   }
   function play(owner, targets, entering, finish, distance = 6) {
+    const from=new Map();
+    for(const animation of running.get(owner)?.animations||[]){
+      const target=animation.effect?.target;
+      if(!target||!targets.includes(target))continue;
+      const current=getComputedStyle(target);
+      from.set(target,{opacity:current.opacity,transform:current.transform});
+    }
     cancel(owner);
     if (document.hidden || reduced.matches || !Element.prototype.animate || !targets.length) {
       finish?.();
@@ -194,7 +201,7 @@ const AuroraMotion = (() => {
     const duration = PerfManager.isLite ? 95 : entering ? 175 : 135;
     const resting = {transform:"translateY(0)",opacity:1};
     const edge = {transform:"translateY(-" + distance + "px)",opacity:0};
-    const animations = targets.map(el=>el.animate(entering ? [edge,resting] : [resting,edge], {
+    const animations = targets.map(el=>el.animate([from.get(el) || (entering ? edge : resting), entering ? resting : edge], {
       duration, easing: entering ? "cubic-bezier(.2,.8,.24,1)" : "cubic-bezier(.4,0,.65,1)", fill:"both"
     }));
     const group = {animations,finish};

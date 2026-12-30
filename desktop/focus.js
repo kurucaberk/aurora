@@ -369,9 +369,9 @@
       const zenTask = document.getElementById("zenTaskTitle");
       const zenDone = document.getElementById("zenDoneTaskBtn");
 
-      if (btnText) btnText.textContent = formatted;
-      if (display) display.textContent = formatted;
-      if (zenClock) zenClock.textContent = formatted;
+      AuroraFeedback.counter(btnText,formatted);
+      AuroraFeedback.counter(display,formatted);
+      AuroraFeedback.counter(zenClock,formatted);
       if (startBtn) startBtn.textContent = this.running ? "Duraklat" : this.session ? "Devam et" : "Başlat";
       if (zenStartBtn) zenStartBtn.textContent = this.running ? "Duraklat" : this.session ? "Devam et" : "Başlat";
       if (tbBtn) tbBtn.classList.toggle("is-running", this.running);

@@ -1066,6 +1066,13 @@ Object.assign(CalendarView, {
             : 0;
           const maxAllowed = Math.max(minAllowed, END_HOUR * 60 - durMin);
           let curStartMin = origStartMin;
+          let frame=0, visualY=0;
+          const settleAt=y=>{
+            el.style.top=y+"px";
+            el.style.translate="";
+            const delta=topPx+visualY-y;
+            if(moved && Math.abs(delta)>.5)AuroraFeedback.play(el,[{translate:"0 "+delta+"px"},{translate:"0 0"}],155);
+          };
           let moved = false;
           let autoScrollRaf = null;
           let lastClientY = e.clientY;
@@ -1086,7 +1093,8 @@ Object.assign(CalendarView, {
             const snappedDelta = Math.round(rawDeltaMin / 15) * 15;
             curStartMin = Math.max(minAllowed, Math.min(maxAllowed, origStartMin + snappedDelta));
             const newEndMin = Math.min(END_HOUR * 60, curStartMin + durMin);
-            el.style.top = `${((curStartMin - START_HOUR * 60) / 60) * ROW_H + 2}px`;
+            visualY=Math.max((minAllowed-origStartMin)*ROW_H/60,Math.min((maxAllowed-origStartMin)*ROW_H/60,dy));
+            el.style.translate="0 "+visualY+"px";
             if (timeLblEl) {
               timeLblEl.textContent = `${formatMin(curStartMin)}–${formatMin(newEndMin)}${durTag}`;
             }
@@ -1107,6 +1115,7 @@ Object.assign(CalendarView, {
           };
 
           const cleanup = () => {
+            cancelAnimationFrame(frame);
             cancelAnimationFrame(autoScrollRaf);
             window.removeEventListener("pointermove", onMove, true);
             window.removeEventListener("pointerup", onUp, true);
@@ -1117,16 +1126,21 @@ Object.assign(CalendarView, {
           };
 
           const onMove = (ev) => {
+            lastClientY=ev.clientY;
+            if(frame)return;
+            frame=requestAnimationFrame(()=>{
+            frame=0;
             const wasMoved = moved;
-            updateDragVisual(ev.clientY);
+            updateDragVisual(lastClientY);
             if (!wasMoved && moved && scrollEl) {
               autoScrollRaf = requestAnimationFrame(tickEdgeScroll);
             }
+            });
           };
 
           const onCancel = () => {
             cleanup();
-            el.style.top = `${topPx}px`;
+            settleAt(topPx);
             if (timeLblEl) {
               timeLblEl.textContent = `${block.time}–${block.endTime}${durTag}`;
             }
@@ -1139,8 +1153,10 @@ Object.assign(CalendarView, {
             }
           };
 
-          const onUp = () => {
+          const onUp = (ev) => {
+            if(frame || moved)updateDragVisual(ev.clientY);
             cleanup();
+            settleAt(topPx+(curStartMin-origStartMin)*ROW_H/60);
             if (!moved) {
               this.loadForEdit(block.id);
               return;

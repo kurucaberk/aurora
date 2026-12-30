@@ -1,5 +1,20 @@
 module.exports=async function checkControlStyles(page){
   await page.evaluate(()=>{
+    const sample=document.createElement("div");
+    sample.style.cssText="position:fixed;top:20px;left:0;pointer-events:none";
+    sample.innerHTML='<div data-sort-id="a">9</div><div data-sort-id="b">8</div>';
+    document.body.append(sample);
+    try{
+      const complete=AuroraFeedback.sort(sample);
+      sample.prepend(sample.lastElementChild);
+      complete?.();
+      const first=sample.firstElementChild;
+      AuroraFeedback.counter(first,"7");
+      AuroraFeedback.counter(first,"6");
+      if(first.textContent!=="6"||first.getAnimations().length>1)throw Error("Counter interruption");
+      AuroraFeedback.restore(first);
+      if(AuroraFeedback.enabled() && !sample.lastElementChild.getAnimations().length)throw Error("Sort animation");
+    }finally{sample.remove()}
     const layers=document.querySelector("#calendarLayers");
     const field=layers.querySelector("form input");
     field.value="Studio";

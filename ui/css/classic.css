@@ -178,3 +178,24 @@ html:root:root body .sidebar-footer .nav-item[data-view=settings] {transform-ori
  }
  #mainContent:not([data-mac-scrolling]),.region-list,.drawer-body,.notes-list,.day-detail-panel {scroll-behavior:smooth}
 }
+
+#tbPomoBtnText,#tbPomoDisplay,#zenClockDisplay,#todayPlansCount {font-variant-numeric:tabular-nums}
+#weekToggle {display:inline-flex;align-items:center;justify-content:center;gap:6px}
+#weekToggle::after {content:"";width:9px;height:9px;background:linear-gradient(currentColor,currentColor) center/100% 1.5px no-repeat,linear-gradient(currentColor,currentColor) center/1.5px 100% no-repeat}
+#weekToggle[aria-expanded=true]::after {background-size:100% 1.5px,1.5px 0}
+@media(prefers-reduced-motion:no-preference){
+ #weekToggle::after {transition:background-size .19s ease,rotate .24s ease}
+ #weekToggle[aria-expanded=true]::after {rotate:180deg}
+ html body #weekToggle {transition:padding-inline .23s ease,border-color .2s ease!important}
+ html body #weekToggle[aria-expanded=true] {padding-inline:20px!important}
+ @media(hover:hover) and (pointer:fine) and (forced-colors:none){
+  html body :is(#notesNewBtn,#northAdd)>svg {translate:var(--pull-x,0px) var(--pull-y,0px);transition:translate .16s ease-out}
+  #view-settings :is(.btn-soft,.shortcut-row,.desktop-hk-pill) {position:relative;isolation:isolate}
+  #view-settings :is(.btn-soft,.shortcut-row,.desktop-hk-pill)::before {
+    content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+    background:radial-gradient(95px circle at var(--light-x,50%) var(--light-y,50%),rgba(108,236,213,.16),transparent);
+    opacity:0;transition:opacity .24s ease
+  }
+  #view-settings :is(.btn-soft,.shortcut-row,.desktop-hk-pill):not(:disabled):hover::before {opacity:1}
+ }
+}

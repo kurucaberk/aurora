@@ -251,9 +251,9 @@ const HomeView = {
       return;
     }
 
-    countEl.textContent = remainingCount === 0
+    AuroraFeedback.counter(countEl,remainingCount === 0
       ? `Tamamlandı · ${items.length}/${items.length}`
-      : `${remainingCount} kaldı · ${items.length} kayıt`;
+      : `${remainingCount} kaldı · ${items.length} kayıt`);
 
     const passedCount = items.filter((it) => !it.completed && DateUtils.getTimeState(it, now).state === "passed").length;
     const pct = Math.round((doneCount / items.length) * 100);

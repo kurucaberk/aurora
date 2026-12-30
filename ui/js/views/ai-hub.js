@@ -284,6 +284,7 @@ const AiProfileManager = {
     undoBtn?.addEventListener("click", () => {
       if (!ta || typeof this._prevInstrDraft !== "string") return;
       ta.value = this._prevInstrDraft;
+      AuroraFeedback.restore(ta);
       this._prevInstrDraft = null;
       updateCounter();
       undoBtn.classList.add("is-hidden");
@@ -1445,7 +1446,12 @@ const AuroraAiHub = {
         Toast.show(ids.length + " sohbet çöp kutusuna taşındı.");
       } else if (op === "restore" || op === "purge") {
         this.undoChats = this.undoChats.filter(id => !chosen.has(id));
-        if (op === "restore") Toast.show("Sohbetler geri yüklendi.");
+        if (op === "restore") {
+          Toast.show("Sohbetler geri yüklendi.");
+          requestAnimationFrame(()=>document.querySelectorAll("#aiHubSessionList [data-chat]").forEach(row=>{
+            if(chosen.has(row.dataset.chat))AuroraFeedback.restore(row);
+          }));
+        }
       } else if (op === "rename" && chosen.has(this.activeSessionId)) {
         $("aiHubChatTitle").textContent = group;
       }

@@ -5,13 +5,13 @@ module.exports=async function checkControlStyles(page){
       if(!nodes.length)throw Error("Missing "+selector);
       for(const node of nodes){
         const s=getComputedStyle(node);
-        if(!["transparent","rgba(0, 0, 0, 0)"].includes(s.backgroundColor)||s.backgroundImage!=="none"||
+        if(node.hasAttribute("data-glint")||!["transparent","rgba(0, 0, 0, 0)"].includes(s.backgroundColor)||s.backgroundImage!=="none"||
            s.boxShadow!=="none"||["Top","Bottom","Left","Right"].some(edge=>parseFloat(s["border"+edge+"Width"])>0))
           throw Error("Unexpected inner box on "+selector);
       }
     }
     if(document.documentElement.dataset.glass==="off"||!matchMedia("(forced-colors:none) and (prefers-contrast:no-preference)").matches)return;
-    const buttons=document.querySelectorAll("#northAdd,#notesNewBtn,#noteSubmitBtn,#aiHubSendBtn,.send-btn,#demoOpenAiHubBtn");
+    const buttons=document.querySelectorAll("#northAdd,#notesNewBtn,#noteSubmitBtn,#aiHubSendBtn,.send-btn,#demoOpenAiHubBtn,#focusNow,.role-field-submit,#calFormSubmitBtn");
     const materials=new Set(Array.from(buttons,node=>getComputedStyle(node).backgroundImage));
     if(buttons.length<3||materials.size!==1||!Array.from(materials)[0].includes("linear-gradient"))
       throw Error("Inconsistent primary actions "+Array.from(materials).join(" / "));

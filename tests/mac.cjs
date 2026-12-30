@@ -252,6 +252,8 @@ async function checkTurkishPlans(page) {
     return !CalendarView._dayMotions?.length;
   });
   assert(suppressed, "Calendar transition during momentum scroll");
+  // Bring the action into the nested day panel viewport after simulating momentum.
+  await page.locator("#calFormSubmitBtn").evaluate(button=>button.scrollIntoView({block:"center",behavior:"instant"}));
   await page.click("#calFormSubmitBtn");
   assert.equal(await page.locator("#calItemTitle").evaluate(el=>el.validationMessage),"Lütfen bir başlık girin.");
   assert.equal(await page.textContent("#toast"),"Lütfen bir başlık girin.");

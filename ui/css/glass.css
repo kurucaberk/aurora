@@ -1204,7 +1204,9 @@ html body .holiday-card .holiday-leave-info {
   overflow:hidden;text-overflow:ellipsis;overflow-wrap:anywhere;
 }
 .holiday-leave-info[role=button] {cursor:pointer}
-.holiday-leave-info[role=button]:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+#view-holidays .holiday-leave-info[role=button]:focus-visible {
+  outline:none!important;text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:3px
+}
 html body .holiday-card .holiday-leave-info[aria-expanded=true] {
   display:block;-webkit-line-clamp:unset;overflow:visible
 }

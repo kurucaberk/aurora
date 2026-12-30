@@ -218,15 +218,55 @@ pub fn ai_get_status(state: State<'_, AppState>) -> Value {
     })
 }
 
+// Scope cancellation to one foreground request. Dropping its future stops
+// the network wait. Synchronous calendar writes never enter this registry.
+type Operations = std::sync::Mutex<std::collections::HashMap<String, tokio::sync::oneshot::Sender<()>>>;
+fn operations() -> &'static Operations {
+    static OPS: std::sync::OnceLock<Operations> = std::sync::OnceLock::new();
+    OPS.get_or_init(Default::default)
+}
+struct OperationGuard(String);
+impl Drop for OperationGuard {
+    fn drop(&mut self) {
+        if let Ok(mut ops) = operations().lock() { ops.remove(&self.0); }
+    }
+}
+#[tauri::command]
+pub fn cancel_operation(id: String) {
+    if let Ok(mut ops) = operations().lock() {
+        if let Some(stop) = ops.remove(&id) { let _ = stop.send(()); }
+    }
+}
+async fn cancellable<F: std::future::Future<Output=Value>>(payload: &Value, work: F) -> Result<Value,String> {
+    use std::future::Future;
+    use std::task::Poll;
+    let Some(id) = payload["operationId"].as_str() else { return Ok(work.await) };
+    if id.len()>80 || id.is_empty() {return Err("Invalid operation".into())}
+    let (tx, mut rx) = tokio::sync::oneshot::channel();
+    {
+        let mut ops = operations().lock().map_err(|_|"Operation registry busy".to_string())?;
+        if ops.contains_key(id) { return Err("Duplicate operation".into()) }
+        ops.insert(id.to_string(),tx);
+    }
+    let _guard = OperationGuard(id.to_string());
+    let mut work = std::pin::pin!(work);
+    std::future::poll_fn(move |cx| {
+        if std::pin::Pin::new(&mut rx).poll(cx).is_ready() {
+            return Poll::Ready(Err("Operation cancelled".to_string()));
+        }
+        work.as_mut().poll(cx).map(Ok)
+    }).await
+}
+
 #[tauri::command]
 pub async fn ai_test(payload: Value, state: State<'_, AppState>) -> Result<Value, String> {
     let raw_key = payload["nvidiaApiKey"].as_str().unwrap_or("");
-    Ok(state.ai.test_connection(raw_key, &state.secrets).await)
+    cancellable(&payload, state.ai.test_connection(raw_key, &state.secrets)).await
 }
 
 #[tauri::command]
 pub async fn ai_plan(payload: Value, state: State<'_, AppState>) -> Result<Value, String> {
-    Ok(state.ai.plan_prompt(&payload, &state.db, &state.secrets).await)
+    cancellable(&payload, state.ai.plan_prompt(&payload, &state.db, &state.secrets)).await
 }
 
 #[tauri::command]
@@ -256,17 +296,17 @@ pub async fn ai_chat(payload: Value, app: AppHandle, state: State<'_, AppState>)
         }
         return Ok(response);
     }
-    Ok(state.ai.chat_reply(&payload, &state.db, &state.secrets, Some(&app)).await)
+    cancellable(&payload, state.ai.chat_reply(&payload, &state.db, &state.secrets, Some(&app))).await
 }
 
 #[tauri::command]
 pub async fn ai_vision(payload: Value, state: State<'_, AppState>) -> Result<Value, String> {
-    Ok(state.ai.analyze_vision(&payload, &state.db, &state.secrets).await)
+    cancellable(&payload, state.ai.analyze_vision(&payload, &state.db, &state.secrets)).await
 }
 
 #[tauri::command]
 pub async fn ai_parse_quick(payload: Value, state: State<'_, AppState>) -> Result<Value, String> {
-    Ok(state.ai.parse_quick(&payload, &state.secrets).await)
+    cancellable(&payload, state.ai.parse_quick(&payload, &state.secrets)).await
 }
 
 #[tauri::command]
@@ -276,12 +316,12 @@ pub async fn ai_organize(state: State<'_, AppState>) -> Result<Value, String> {
 
 #[tauri::command]
 pub async fn ai_polish(payload: Value, state: State<'_, AppState>) -> Result<Value, String> {
-    Ok(state.ai.polish_item(&payload, &state.db, &state.secrets).await)
+    cancellable(&payload, state.ai.polish_item(&payload, &state.db, &state.secrets)).await
 }
 
 #[tauri::command]
 pub async fn ai_optimize_prompt(payload: Value, state: State<'_, AppState>) -> Result<Value, String> {
-    Ok(state.ai.optimize_prompt(&payload, &state.secrets).await)
+    cancellable(&payload, state.ai.optimize_prompt(&payload, &state.secrets)).await
 }
 
 #[tauri::command]

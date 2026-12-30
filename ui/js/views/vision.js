@@ -327,7 +327,7 @@ const VisionView = {
       }
       const todayStr = DateUtils.toLocalDateStr();
 
-      const result = await AuroraApi.ai.vision({
+      const result = await ClassicTasks.ai("vision",{
         imageDataUrls: imagesToSend,
         imageDataUrl: imagesToSend[0],
         hint: this.currentHint,
@@ -341,6 +341,11 @@ const VisionView = {
       this.renderQueue();
       this.showConfirmCard(result.summary || "Görsellerden planlar çıkarıldı.");
     } catch (err) {
+      if(err===ClassicTasks.cancelled){
+        $("visionLoadingCard")?.classList.add("is-hidden");
+        this.resetToUpload();
+        return;
+      }
       console.error("[VisionView] Analysis error:", err);
       this.showError(err.message);
     }

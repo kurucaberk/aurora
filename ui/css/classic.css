@@ -1,0 +1,60 @@
+/* Classic controls use the glass already composited by their parent panel. */
+.country-flag {display:inline-block;width:22px;height:16px;object-fit:cover;
+ border-radius:4px;vertical-align:middle;box-shadow:0 0 0 1px var(--border);flex:none}
+.region-row strong .country-flag {margin-inline-end:9px;vertical-align:-2px}
+.holiday-card .holiday-dates {display:flex;align-items:center;gap:9px;font-variant-numeric:tabular-nums}
+#view-holidays .holiday-card-title {margin-block:4px 2px}
+#view-holidays .holiday-toggle {padding:9px 12px;font-weight:650;line-height:1.4;min-height:42px;
+ overflow-wrap:anywhere;text-wrap:pretty}
+#view-holidays .holiday-toggle::after {margin:0 2px 3px 6px;opacity:.8}
+#view-holidays .holiday-toggle[aria-expanded=true]::after {margin-block:3px 0}
+#view-settings .backup-actions-row {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#aiSettingsCard .ai-settings-actions {display:flex;flex-wrap:wrap;justify-content:flex-start;gap:10px}
+#view-settings .backup-actions-row :is(button,label),#aiSettingsCard .ai-settings-actions button {
+ display:inline-flex;align-items:center;justify-content:center;gap:8px;
+ padding:10px 16px;min-height:42px;height:auto;white-space:normal;text-align:center;line-height:1.35}
+#view-settings .ai-model-readonly-pill {display:flex;gap:10px;flex-wrap:wrap;padding:7px 10px 7px 14px}
+#view-settings .ai-model-readonly-pill code {min-width:0;flex:1 1 225px;white-space:normal;overflow-wrap:anywhere}
+#view-settings .ai-model-pill-right {margin-inline-start:auto}
+#view-settings .ai-model-copy-btn {min-height:32px;gap:6px;padding:5px 10px;font-size:.8rem}
+#view-settings .ai-model-lock-badge {display:none}
+#view-settings #themeSelector .theme-option,#aiHubPrefsBody #aiToneSelector .ai-tone-card {
+ border-radius:16px!important;min-width:0}
+#view-settings #themeSelector .theme-option-text small {line-height:1.35}
+#view-settings #themeSelector .theme-option[aria-checked=true] .theme-option-text strong {color:var(--accent)}
+#view-settings .settings-card,#view-holidays .holiday-card,#aiHubPrefsBody,#view-aurora-ai {
+ --classic-edge:var(--lg-field-edge,var(--border));
+ --classic-fill:var(--lg-landing-soft,var(--accent-soft));
+ --classic-shine:inset 0 1px 0 rgba(255,255,255,.16),0 1px 2px rgba(6,22,35,.08);
+}
+:is(#view-settings,#view-holidays,#aiHubPrefsBody,#view-aurora-ai)
+:is(.holiday-toggle,.region-choice,#regionDetails>summary,.ai-model-copy-btn,.backup-actions-row>.btn-soft,
+.backup-actions-row>.btn-primary,.ai-settings-actions>.btn-soft,.ai-hub-act-btn,.ai-hub-starter-chip,.ai-preset-chip,.holiday-action-btn:not(:disabled)) {
+ box-sizing:border-box;color:var(--text)!important;
+ border:1px solid var(--classic-edge,var(--border))!important;border-radius:14px!important;
+ background:linear-gradient(165deg,rgba(255,255,255,.08),transparent 66%),var(--classic-fill,var(--accent-soft))!important;
+ box-shadow:var(--classic-shine,inset 0 1px #ffffff22)!important;
+ backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+ text-shadow:none!important;cursor:pointer;
+}
+:is(#view-settings,#view-holidays,#aiHubPrefsBody,#view-aurora-ai)
+:is(.holiday-toggle,.region-choice,#regionDetails>summary,.ai-model-copy-btn,.backup-actions-row>.btn-soft,
+.backup-actions-row>.btn-primary,.ai-settings-actions>.btn-soft,.ai-hub-act-btn,.ai-hub-starter-chip,.ai-preset-chip,.holiday-action-btn):not(:disabled):is(:hover,:focus-visible,[aria-expanded=true],[aria-pressed=true]),
+#view-settings #regionDetails[open]>summary {
+ border-color:var(--accent)!important;background-color:var(--accent-soft)!important;
+}
+#view-settings #regionPanel .region-choice:disabled {cursor:wait}
+#view-settings .backup-actions-row .backup-import-label {position:relative}
+@media(max-width:540px){
+ #view-settings .backup-actions-row {grid-template-columns:1fr}
+ #aiSettingsCard .ai-settings-actions button {flex:1 1 145px}
+ #view-settings .ai-model-copy-btn,#view-holidays .holiday-toggle {min-height:44px}
+}
+@media(prefers-reduced-motion:reduce){#view-holidays .holiday-toggle::after {transition:none}}
+@media(forced-colors:active){#view-settings button,#view-holidays .holiday-toggle {border:1px solid ButtonText!important}}
+
+.legacy-panel {display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.legacy-panel>div {flex:1 1 290px}
+.legacy-panel p {font-size:.9rem;margin:6px 0 0;line-height:1.55}
+.legacy-panel a {text-decoration:none;text-align:center}
+html[lang=en] .legacy-panel [lang=tr],html:not([lang=en]) .legacy-panel [lang=en] {display:none}

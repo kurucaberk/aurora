@@ -209,7 +209,7 @@ const AiProfileManager = {
       btn.disabled = true;
       btn.innerHTML = `<span class="inline-spinner"></span>Düzenleniyor...`;
       try {
-        const d = await AuroraApi.ai.polish({ mode: "note", title, content });
+        const d = await ClassicTasks.ai("polish",{ mode: "note", title, content });
         if (!d || !d.ok || !d.item) {
           Toast.show((d && d.error) || "Not düzenlenemedi");
           return;
@@ -228,6 +228,7 @@ const AiProfileManager = {
         if (typeof NotesView !== "undefined") NotesView.updatePreview();
         Toast.show("Not AI ile düzenlendi — kontrol edip kaydedebilirsin");
       } catch (_) {
+        if(_===ClassicTasks.cancelled)return;
         Toast.show("Not düzenlenirken bağlantı hatası");
       } finally {
         btn.disabled = false;
@@ -260,7 +261,7 @@ const AiProfileManager = {
       optBtn.disabled = true;
       optBtn.innerHTML = `<span class="inline-spinner"></span>Düzenleniyor...`;
       try {
-        const d = await AuroraApi.ai.optimizePrompt({ instructions: rawText, tone });
+        const d = await ClassicTasks.ai("optimizePrompt",{ instructions: rawText, tone });
         if (!d || !d.ok || !d.optimized) {
           Toast.show((d && d.error) || "Talimat düzenlenemedi");
           return;
@@ -272,6 +273,7 @@ const AiProfileManager = {
         undoBtn?.classList.remove("is-hidden");
         Toast.show("Talimatın düzenlendi. Uygulamak için Kaydet’e bas.");
       } catch (_) {
+        if(_===ClassicTasks.cancelled)return;
         Toast.show("Talimat düzenlenirken bağlantı hatası");
       } finally {
         optBtn.disabled = false;
@@ -1280,6 +1282,7 @@ const AuroraAiHub = {
         this.compact.matches && this.historyOpen ? $("aiHubSidebar") : null;
       if (!drawer) return;
       if (e.key === "Escape") {
+        e.preventDefault();
         if (this.settingsOpen) this.closeSettingsDrawer();
         else this.setHistory(false, true);
       } else if (e.key === "Tab") {
@@ -2093,7 +2096,8 @@ const AuroraAiHub = {
         });
       }
       const intent = imgs.length ? {} : WeekPlan.command(text,pendingAnnual);
-      const send = () => AuroraApi.ai.chat({
+      const send = (operationId) => AuroraApi.ai.chat({
+        operationId,
         message: text,
         ...intent,
         ...(AuroraApi.isDesktop() && !imgs.length && typeof HabitChains !== "undefined"
@@ -2102,7 +2106,7 @@ const AuroraAiHub = {
         history: histSnapshot,
         imageDataUrls: imgs,
       });
-      const d = intent.calendarPlan || intent.undoLast ? await DataStore.calendarChat(send) : await send();
+      const d = intent.calendarPlan || intent.undoLast ? await DataStore.calendarChat(()=>send()) : await ClassicTasks.run(id=>send(id));
       if (this.activeSessionId === targetSessionId) {
         this.messages = this.messages.filter((m) => !m._pending);
         this.messages.push({
@@ -2121,6 +2125,16 @@ const AuroraAiHub = {
       this.loadSessions();
       if (generateFor && d?.reply?.trim()) this.generateTitle(targetSessionId,d.session?.title || generateFor);
     } catch (_) {
+      if(_===ClassicTasks.cancelled){
+        if(this.activeSessionId===targetSessionId){
+          if(this.messages.at(-1)?._pending)this.messages.splice(-2);
+          if(inp && !overrideText)inp.value=[text,inp.value].filter(Boolean).join("\n");
+          this.pendingImages=[...attachments,...this.pendingImages].slice(0,5);
+          this.renderPendingImages();
+          this.renderMessages();
+        }
+        return;
+      }
       if (this.activeSessionId === targetSessionId) {
         this.messages = this.messages.filter((m) => !m._pending);
         this.messages.push({ role: "assistant", _failed: true, content: "Bağlantı hatası oluştu, lütfen tekrar dene.", actions: [] });

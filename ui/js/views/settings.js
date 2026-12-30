@@ -119,14 +119,18 @@ const SettingsView = {
       Toast.show("Takvim (.ics) dışa aktarılıyor");
     });
 
+    $("importBackupBtn")?.addEventListener("click",()=>$("importJsonInput")?.click());
     const expIcs = $("exportIcsBtn");
     if (expIcs && !$("importIcsInput")) {
-      const lbl = document.createElement("label");
+      const lbl = document.createElement("button");
+      lbl.type="button";
       lbl.className = "btn-soft";
       lbl.style.cursor = "pointer";
       lbl.title = "Google Takvim, Apple Takvim veya okul ders programından (.ics) etkinlikleri içeri aktar";
-      lbl.innerHTML = `${AURORA_ICONS.importIcon}<span>Takvim İçe Aktar (.ics)</span><input type="file" id="importIcsInput" accept=".ics,text/calendar" class="is-hidden" />`;
+      lbl.textContent="Takvim içe aktar (.ics)";
       expIcs.insertAdjacentElement("afterend", lbl);
+      lbl.insertAdjacentHTML("afterend",'<input type="file" id="importIcsInput" accept=".ics,text/calendar" hidden>');
+      lbl.onclick=()=>$("importIcsInput").click();
       $("importIcsInput")?.addEventListener("change", async (e) => {
         const file = e.target.files && e.target.files[0];
         e.target.value = "";

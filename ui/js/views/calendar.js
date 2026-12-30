@@ -58,6 +58,7 @@ const CalendarView = {
     $("calFormCancelBtn")?.addEventListener("click", () => this.resetForm());
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && this._tlSelection && Router.currentView === "calendar") {
+        e.preventDefault();
         this.clearTimelineSelection();
       }
     });

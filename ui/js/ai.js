@@ -470,7 +470,7 @@ const AIEngine = {
       };
 
       try {
-        const result = await AuroraApi.ai.plan({ prompt: text, context });
+        const result = await ClassicTasks.ai("plan",{ prompt: text, context });
 
         const summary = DateUtils.formatAiDates(result.summary || "Plan hazırlandı.");
         const actions = this._currentActions(Array.isArray(result.actions) ? result.actions : []);
@@ -548,6 +548,7 @@ const AIEngine = {
           });
         });
       } catch (e) {
+        if(e===ClassicTasks.cancelled){planBox.classList.add("is-hidden");planBox.replaceChildren();return;}
         const msg = e instanceof TypeError && e.message.includes("fetch")
           ? "Aurora arka ucuna ulaşılamadı. Lütfen tekrar dene."
           : "AI servisine ulaşılamadı. Normal planla butonunu kullanabilirsin.";
@@ -628,7 +629,7 @@ const AIEngine = {
       testResult.innerHTML = "";
 
       try {
-        const data = await AuroraApi.ai.test({
+        const data = await ClassicTasks.ai("test",{
           nvidiaApiKey: keyInput.value.trim(),
           nvidiaModel: (modelInput?.value || "").trim(),
         });
@@ -644,6 +645,7 @@ const AIEngine = {
           testResult.style.color = "var(--danger)";
         }
       } catch (e) {
+        if(e===ClassicTasks.cancelled)return;
         testResult.style.display = "block";
         testResult.textContent = "Bağlantı kurulamadı. Anahtarını ve internet bağlantını kontrol et.";
         testResult.style.color = "var(--danger)";

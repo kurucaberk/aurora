@@ -506,7 +506,7 @@ const HomeView = {
           const weekdays = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
           const weekday = weekdays[new Date().getDay()];
 
-          const data = await AuroraApi.ai.parseQuick({ text, today: todayStr, weekday });
+          const data = await ClassicTasks.ai("parseQuick",{ text, today: todayStr, weekday });
 
           if (data) {
             if (!data.fallback && Array.isArray(data.items) && data.items.length > 1) {
@@ -528,6 +528,7 @@ const HomeView = {
             }
           }
         } catch (err) {
+          if(err===ClassicTasks.cancelled)return;
           console.warn("[QuickPlan] AI fallback başarısız:", err);
         } finally {
           if (submitBtn) {

@@ -663,7 +663,7 @@ const HolidayEngine = {
 
       const dates = document.createElement("p");
       dates.className = "holiday-dates";
-      dates.textContent = h.source+" · "+this._formatRange(h.startDate,h.endDate);
+      dates.append(Regions.flag(h.source),this._formatRange(h.startDate,h.endDate));
 
       const leaveInfo = document.createElement("p");
       leaveInfo.className = "holiday-leave-info";

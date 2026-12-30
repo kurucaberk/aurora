@@ -51,6 +51,7 @@
   </script>
   <script src="ui/js/glass.js?v=glass360s" defer></script>
   <link rel="stylesheet" href="ui/css/regions.css?v=362box" />
+  <link rel="stylesheet" href="ui/css/classic.css?v=365" />
 </head>
 <body>
   <div class="app-shell">
@@ -144,7 +145,7 @@
               </button>
             </div>
             <div class="hero-meta-row">
-              <button class="region-choice" type="button" id="regionShortcut" aria-label="Dil ve bölge · Language and region">Türkçe · EN</button>
+              <button class="region-choice" type="button" id="regionShortcut" aria-label="Dil ve bölge · Language and region">Türkçe · English</button>
               <span class="role-badge" id="homeRoleBadge">Öğrenci</span>
               <div class="live-datetime">
                 <span id="liveDate"></span>
@@ -558,6 +559,12 @@
           </header>
 
           <div class="settings-stack">
+            <section class="settings-card legacy-panel" aria-label="Aurora Legacy">
+              <div><strong>Aurora Legacy · 3.6.5</strong>
+              <p lang="tr">Bu son ücretsiz sürüm. Yeni güncelleme gelmeyecek. Aurora 4.0 ve sonraki sürümler abonelikle sunulacak. Legacy kullanıcılarına özel indirim var.</p>
+              <p lang="en">This is the final free release. No further updates are planned. Aurora 4.0 and later will be available by subscription, with a discount for Legacy users.</p></div>
+              <a class="btn-soft" id="legacyLink" target="_blank" rel="noopener noreferrer" href="https://tally.so/r/VpVoPa"><span lang="tr">E-posta listesine katıl ↗</span><span lang="en">Join the email list ↗</span></a>
+            </section>
             <section class="settings-card region-ui" id="regionPanel" aria-label="Dil ve bölge · Language and region"></section>
             <div class="settings-card">
               <div class="settings-row-header">
@@ -677,10 +684,10 @@
                 <span class="settings-hint">Kayıtlarını ve ayarlarını JSON olarak yedekle. Takvimini başka bir uygulamada açmak için .ics dosyası indir.</span>
               </div>
               <div class="backup-actions-row">
-                <button type="button" class="btn-soft" id="exportJsonBtn">JSON Yedek İndir</button>
-                <label for="importJsonInput" class="btn-soft backup-import-label">Yedekten Geri Yükle</label>
-                <input type="file" id="importJsonInput" accept="application/json,.json" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;" />
-                <button type="button" class="btn-primary" id="exportIcsBtn">.ics Takvim İndir</button>
+                <button type="button" class="btn-soft" id="exportJsonBtn">Yedeği indir (.json)</button>
+                <button type="button" id="importBackupBtn" class="btn-soft">Yedekten geri yükle</button>
+                <input type="file" id="importJsonInput" tabindex="-1" accept="application/json,.json" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;" />
+                <button type="button" class="btn-soft" id="exportIcsBtn">Takvimi indir (.ics)</button>
               </div>
             </div>
 
@@ -691,7 +698,8 @@
                 <span class="settings-hint">Sayfalar arasında geçmek ve yeni kayıt eklemek için bu tuşları kullan.</span>
               </div>
               <div class="shortcuts-grid">
-                <div class="shortcut-row"><span>Hızlı Arama & Komutlar</span><kbd>Ctrl + K</kbd></div>
+                <div class="shortcut-row"><span>İşlemi iptal et · Taslağı koru</span><kbd>Esc</kbd></div>
+              <div class="shortcut-row"><span>Hızlı Arama & Komutlar</span><kbd>Ctrl + K</kbd></div>
                 <div class="shortcut-row"><span>Sekmeler Arası Geçiş</span><kbd>Alt + 1..6</kbd></div>
                 <div class="shortcut-row"><span>Açık / Koyu Tema</span><kbd>Alt + T</kbd></div>
                 <div class="shortcut-row"><span>Görsel Yapıştır (Vision)</span><kbd>Ctrl + V</kbd></div>
@@ -729,23 +737,24 @@
 
   <script src="ui/api/tauri-adapter.js?v=history1" defer></script>
   <script src="ui/api/client.js?v=history1" defer></script>
-  <script src="ui/js/regions.js?v=362" defer></script>
+  <script src="ui/js/regions.js?v=365" defer></script>
+  <script src="ui/js/classic.js?v=365" defer></script>
   <script src="ui/js/utils.js?v=362" defer></script>
   <script src="ui/js/store.js?v=milestone1" defer></script>
   <script src="ui/js/router.js?v=362" defer></script>
   <script src="ui/js/views/planning.js?v=chatreset2" defer></script>
-  <script src="ui/js/views/home.js?v=nav360" defer></script>
+  <script src="ui/js/views/home.js?v=365" defer></script>
   <script src="ui/js/views/notes.js" defer></script>
-  <script src="ui/js/views/calendar.js?v=362m" defer></script>
+  <script src="ui/js/views/calendar.js?v=365" defer></script>
   <script src="ui/js/views/calendar-timeline.js?v=362" defer></script>
-  <script src="ui/js/views/settings.js?v=ai342" defer></script>
+  <script src="ui/js/views/settings.js?v=365" defer></script>
   <script src="ui/js/views/vision.js" defer></script>
   <script src="desktop/assistant.js" defer></script>
-  <script src="ui/js/views/ai-hub.js?v=362" defer></script>
+  <script src="ui/js/views/ai-hub.js?v=365" defer></script>
   <script src="ui/js/bootstrap.js?v=ai342" defer></script>
-  <script src="ui/js/holidays.js?v=362" defer></script>
+  <script src="ui/js/holidays.js?v=365" defer></script>
   <script src="ui/js/picker.js" defer></script>
-  <script src="ui/js/ai.js?v=362" defer></script>
+  <script src="ui/js/ai.js?v=365" defer></script>
   <script src="ui/js/seasonal.js?v=macSnow2" defer></script>
   <script src="desktop/core.js?v=ai342" defer></script>
   <script src="desktop/mac-scroll.js?v=362m" defer></script>

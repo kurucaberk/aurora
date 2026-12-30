@@ -377,6 +377,7 @@ pub fn run() {
             commands::region_pack,
             commands::ai_get_ambient,
             commands::ai_get_status,
+            commands::cancel_operation,
             commands::ai_test,
             commands::ai_plan,
             commands::ai_chat,

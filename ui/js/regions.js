@@ -199,7 +199,17 @@ const Regions = (() => {
     "GB-EAW":["Birleşik Krallık · İngiltere ve Galler","UK · England and Wales"]
   };
   const key="aurora.regions.v1";
-  const pending=new Map(), cache=new Map();
+  const cache=new Map();
+  const flagBase=new URL("../flags/",document.currentScript.src);
+  function flag(code){
+    const img=document.createElement("img");
+    const name=labels[code]?.[Number(en())] || "";
+    img.className="country-flag";
+    img.src=new URL(code.slice(0,2).toLowerCase()+".svg",flagBase).href;
+    img.alt=name;img.title=name;
+    img.width=22;img.height=16;
+    return img;
+  }
   let state={lang:"tr",countries:{},files:{}},busy=false;
   const en=()=>state.lang==="en" && cache.has("en");
   const msg=(tr,english)=>en()?english:tr;
@@ -220,7 +230,7 @@ const Regions = (() => {
   }
 
   const native=()=>!!window.__TAURI_INTERNALS__ && !!window.__TAURI__?.core?.invoke;
-  async function obtain(id,raw) {
+  async function obtain(id,raw,signal) {
     if(!known(id)) throw Error("Unknown pack");
     if(native()){
       // WKWebView custom origins need not expose SubtleCrypto.
@@ -229,6 +239,7 @@ const Regions = (() => {
     }
     if (raw===undefined) {
       const ctrl=new AbortController();
+      signal?.addEventListener("abort",()=>ctrl.abort(),{once:true});
       const timeout=setTimeout(()=>ctrl.abort(),15000);
       try {
         const response=await fetch(path(id),{signal:ctrl.signal,credentials:"omit",referrerPolicy:"no-referrer",redirect:"error",cache:"no-store"});
@@ -238,10 +249,8 @@ const Regions = (() => {
     }
     return [raw,await verify(id,raw)];
   }
-  function download(id) {
-    if(cache.has(id))return Promise.resolve([state.files[id],cache.get(id)]);
-    if(!pending.has(id))pending.set(id,obtain(id).finally(()=>pending.delete(id)));
-    return pending.get(id);
+  function download(id,signal) {
+    return cache.has(id)?[state.files[id],cache.get(id)]:obtain(id,undefined,signal);
   }
 
   function groups(year){
@@ -264,11 +273,12 @@ const Regions = (() => {
     return result.sort((a,b)=>a.days[0].date.localeCompare(b.days[0].date));
   }
 
+  const additions={"İşlemi iptal et · Taslağı koru":"Cancel and keep draft","Takvim içe aktar (.ics)":"Import calendar (.ics)","Yedeği indir (.json)":"Download backup (.json)","Yedekten geri yükle":"Restore backup","Takvimi indir (.ics)":"Download calendar (.ics)"};
   function text(value) {
     if(!en() || !value)return value;
     const dict=cache.get("en").messages;
     const norm=value.trim().replace(/\s+/g," ");
-    let tr=Object.prototype.hasOwnProperty.call(dict,norm)?dict[norm]:"";
+    let tr=Object.prototype.hasOwnProperty.call(dict,norm)?dict[norm]:Object.prototype.hasOwnProperty.call(additions,norm)?additions[norm]:"";
     if(!tr)tr=norm.replace(/^(\d+) gün kaldı$/,"$1 days left")
       .replace(/^(\d+) kayıt$/,"$1 items").replace(/^(\d+\/\d+) tamamlandı$/,"$1 complete")
       .replace(/^(\d+) kaldı · (\d+) kayıt$/,"$1 left · $2 items")
@@ -354,6 +364,10 @@ const Regions = (() => {
       '</p><input id="regionSearch" type="search" autocomplete="off" aria-label="'+msg("Ülke veya bölge ara","Find a country or region")+'" placeholder="'+msg("Ülke veya bölge ara","Find a country or region")+'">'+
       '<p id="regionEmpty" hidden>'+msg("Eşleşme yok.","No matches.")+'</p><div class="region-list">'+cards+'</div><p>'+msg("Ulusal takvimler yerel tatilleri kapsamayabilir. Bazı tarihler tahminidir. İzin hesabı pazartesi–cuma çalışma haftasını esas alır.","National calendars may omit local days. Some dates are estimates. Leave calculations assume a Monday–Friday workweek.")+'</p></details>'+
       '<div id="packStatus" role="status" aria-live="polite"></div>';
+    for(const row of panel.querySelectorAll("[data-code]")){
+      const img=flag(row.dataset.code);img.alt="";img.loading="lazy";
+      row.querySelector("strong").prepend(img);
+    }
     const search=document.getElementById("regionSearch");
     search.oninput=filterRows;
     search.value=query;
@@ -361,7 +375,7 @@ const Regions = (() => {
     for(const btn of panel.querySelectorAll("[data-pack],[data-mode]")){
       btn.setAttribute("aria-label",btn.textContent+" · "+labels[btn.dataset.pack||btn.dataset.mode][Number(en())]);
     }
-    document.getElementById("regionShortcut").textContent=en()?"English · TR":"Türkçe · EN";
+    document.getElementById("regionShortcut").textContent=en()?"English · Türkçe":"Türkçe · English";
     document.getElementById("regionManage").textContent=msg("Ülke veya bölge ekle","Add country or region");
   }
 
@@ -411,11 +425,11 @@ const Regions = (() => {
         next.countries[code]=next.countries[code]==="plan"?"show":"plan";
       }
       if(needed.length)status().textContent=msg("İndiriliyor…","Downloading…");
-      await Promise.all(needed.map(async code=>{
-        const [raw,value]=await download(code);
+      if(needed.length)await ClassicTasks.run((_,signal)=>Promise.all(needed.map(async code=>{
+        const [raw,value]=await download(code,signal);
         next.files[code]=raw;
         data.set(code,value);
-      }));
+      })));
       const keep=new Set(Object.keys(next.countries).flatMap(deps));
       for(const file of Object.keys(next.files))if(file!=="en"&&!keep.has(file)){
         delete next.files[file];data.delete(file);
@@ -431,6 +445,7 @@ const Regions = (() => {
         target?.scrollIntoView({block:"nearest"});
       }
     }catch(e){
+      if(e===ClassicTasks.cancelled){status().textContent="";return;}
       status().textContent=msg("Paket kaydedilemedi. Bağlantını ve depolama alanını kontrol edip tekrar dene.","Could not save pack. Check your connection and storage, then try again.");
     }finally{busy=false;panel.removeAttribute("aria-busy")}
   }
@@ -470,5 +485,5 @@ const Regions = (() => {
     if(new URLSearchParams(location.search).get("lang")==="en"&&!en())reveal(false);
   }
   document.addEventListener("DOMContentLoaded",()=>setTimeout(init,0),{once:true});
-  return {groups,en,text,msg,activeFiles};
+  return {groups,en,text,msg,activeFiles,flag};
 })();

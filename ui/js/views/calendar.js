@@ -81,7 +81,6 @@ const CalendarView = {
   },
   _lastScheduleData: null,
   _scheduleReqId: 0,
-  _timelineScrollTop: null,
   _timelineLastDate: "",
   _tlStartHour: 0,
   _tlEndHour: 24,
@@ -743,12 +742,12 @@ const CalendarView = {
     this._dayMotions = [];
     const panel = $("dayDetailPanel");
     if (!panel || panel.closest("[data-aurora-gesture],[data-mac-scrolling]") ||
-        matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        !AuroraFeedback.enabled()) return;
     // Animate two persistent nodes once. Keep text, glass and scrollbars at their resting styles.
     const offset = this.selectedDate > prevDate ? 5 : -5;
     for (const el of [panel.querySelector(".detail-panel-header"), $("calDayItemsList")]) {
       if (!el?.animate) continue;
-      const motion = el.animate([{transform:"translateX("+offset+"px)"},{transform:"none"}],
+      const motion = AuroraFeedback.animate(el,[{transform:"translateX("+offset+"px)"},{transform:"none"}],
         {duration:185,easing:"cubic-bezier(.2,.8,.3,1)",iterations:1,fill:"none"});
       this._dayMotions.push(motion);
     }

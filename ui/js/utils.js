@@ -650,7 +650,7 @@ const renderPriorityBadge = (priority, { compact = false } = {}) => {
   if (compact) {
     return `<span class="${classNames[p]} is-dot-only" title="Önem: ${labels[p]}" aria-label="Önem: ${labels[p]}"></span>`;
   }
-  return `<span class="${classNames[p]}" aria-label="Önem: ${labels[p]}"><span class="prio-dot" aria-hidden="true"></span>${labels[p]}</span>`;
+  return `<span class="${classNames[p]}" aria-label="Önem: ${labels[p]}">${labels[p]}</span>`;
 };
 
 const createPriorityBadgeNode = (priority, { compact = false } = {}) => {
@@ -664,10 +664,7 @@ const createPriorityBadgeNode = (priority, { compact = false } = {}) => {
     span.title = `Önem: ${labels[p]}`;
     return span;
   }
-  const dot = document.createElement("span");
-  dot.className = "prio-dot";
-  dot.setAttribute("aria-hidden", "true");
-  span.append(dot, document.createTextNode(labels[p]));
+  span.textContent = labels[p];
   return span;
 };
 

@@ -106,7 +106,7 @@
     { sel: "#northWeek", item: "button", active: 'button[aria-pressed="true"]', overlay: true },
   ];
 
-  const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reducedMotion = () => !AuroraFeedback.enabled();
   const glassOff = () => document.documentElement.getAttribute("data-glass") === "off";
   const mounted = new WeakMap();
   const mountedSet = new Set();

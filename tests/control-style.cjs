@@ -13,6 +13,23 @@ module.exports=async function checkControlStyles(page){
       AuroraFeedback.counter(first,"6");
       if(first.textContent!=="6"||first.getAnimations().length>1)throw Error("Counter interruption");
       AuroraFeedback.restore(first);
+      const clock=document.createElement("div");
+      clock.textContent="24:38";
+      sample.append(clock);
+      AuroraFeedback.counter(clock,"24:38");
+      const slots=[...clock.children], width=clock.getBoundingClientRect().width;
+      AuroraFeedback.counter(clock,"24:37");
+      if(slots.length!==5||slots.some((n,i)=>n!==clock.children[i])||clock.getBoundingClientRect().width!==width||
+         slots.slice(0,4).some(n=>n.getAnimations().length)||clock.getAnimations().length||
+         (AuroraFeedback.enabled()&&!slots[4].getAnimations().length))throw Error("Stationary timer slots");
+      clock.remove();
+      for(const selector of ["#dayDetailPanel","#calDayItemsList","#regionPanel .region-list"]){
+        const node=document.querySelector(selector);
+        if(!node||/auto|scroll/.test(getComputedStyle(node).overflowY))throw Error("Nested scrolling "+selector);
+      }
+      for(let p=1;p<=3;p++){
+        if(renderPriorityBadge(p).includes("prio-dot")||createPriorityBadgeNode(p).children.length||!createPriorityBadgeNode(p,{compact:true}).classList.contains("is-dot-only"))throw Error("Priority label");
+      }
       if(AuroraFeedback.enabled() && !sample.lastElementChild.getAnimations().length)throw Error("Sort animation");
     }finally{sample.remove()}
     const layers=document.querySelector("#calendarLayers");

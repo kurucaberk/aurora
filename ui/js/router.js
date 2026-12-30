@@ -107,7 +107,7 @@ const PerfManager = {
 
   detectLite() {
     if (this.forceLite) return true;
-    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (AuroraFeedback.reduced.matches) {
       return true;
     }
     if (typeof navigator.hardwareConcurrency === "number" && navigator.hardwareConcurrency <= 2) {
@@ -176,55 +176,7 @@ const PerfManager = {
 
 // Animate the foreground only. Applying opacity to a glass ancestor changes
 // the backdrop sampled by every panel below it, especially in WKWebView.
-const AuroraMotion = (() => {
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  const running = new Map();
-  function cancel(owner) {
-    const group = running.get(owner);
-    if (!group) return;
-    running.delete(owner);
-    group.animations.forEach(a => a.cancel());
-  }
-  function play(owner, targets, entering, finish, distance = 6) {
-    const from=new Map();
-    for(const animation of running.get(owner)?.animations||[]){
-      const target=animation.effect?.target;
-      if(!target||!targets.includes(target))continue;
-      const current=getComputedStyle(target);
-      from.set(target,{opacity:current.opacity,transform:current.transform});
-    }
-    cancel(owner);
-    if (document.hidden || reduced.matches || !Element.prototype.animate || !targets.length) {
-      finish?.();
-      return;
-    }
-    const duration = PerfManager.isLite ? 95 : entering ? 175 : 135;
-    const resting = {transform:"translateY(0)",opacity:1};
-    const edge = {transform:"translateY(-" + distance + "px)",opacity:0};
-    const animations = targets.map(el=>el.animate([from.get(el) || (entering ? edge : resting), entering ? resting : edge], {
-      duration, easing: entering ? "cubic-bezier(.2,.8,.24,1)" : "cubic-bezier(.4,0,.65,1)", fill:"both"
-    }));
-    const group = {animations,finish};
-    running.set(owner,group);
-    // External cancellation (e.g. hiding the containing view) must settle the
-    // UI. A newer request for this owner has already replaced the group.
-    const complete = () => {
-      if (running.get(owner) !== group) return;
-      cancel(owner);
-      finish?.();
-    };
-    Promise.all(animations.map(a=>a.finished)).then(complete,complete);
-  }
-  function settle() {
-    for (const [owner,group] of running) {
-      cancel(owner);
-      group.finish?.();
-    }
-  }
-  document.addEventListener("visibilitychange",()=>{if(document.hidden) settle();});
-  reduced.addEventListener("change",()=>{if(reduced.matches) settle();});
-  return {play,cancel};
-})();
+const AuroraMotion = AuroraFeedback.groupMotion;
 
 const ViewScheduler = {
   dirty: { home: true, calendar: true, notes: true, holidays: false, "aurora-ai": true, "ai-profile": true, settings: true },

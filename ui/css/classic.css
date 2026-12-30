@@ -158,14 +158,7 @@ html body #view-holidays .holiday-card .holiday-leave-info[role=button]:focus-vi
 #calendarLayers form {margin:6px 0 14px}
 #calendarLayers form input {width:min(240px,100%)}
 #itemCalendar {width:100%;max-width:100%}
-html:root:root body .sidebar-footer .nav-item[data-view=settings] {transform-origin:center}
-@media(min-width:769px){html.demo-app:root:root:root {--nav:64px}}
 @media(prefers-reduced-motion:no-preference){
- html:root:root:root body .sidebar-footer .nav-item[data-view=settings] {
-   transition:scale .21s cubic-bezier(.2,.75,.25,1),box-shadow .26s ease,background-color .24s ease!important;
-   transform:none!important
- }
- html:root:root:root body .sidebar-footer .nav-item[data-view=settings]:active {scale:.95}
  #view-settings :is(.btn-soft,.desktop-hk-pill,.shortcut-row,.region-choice,.theme-option) {
    transition:border-color .23s ease,box-shadow .28s ease,background-color .25s ease!important
  }
@@ -174,7 +167,6 @@ html:root:root body .sidebar-footer .nav-item[data-view=settings] {transform-ori
      border-color:color-mix(in srgb,var(--accent) 60%,transparent)!important;
      box-shadow:inset 0 0 16px #72efd915,0 0 12px #75dfdd12!important
    }
-   html:root:root:root body .sidebar-footer .nav-item[data-view=settings]:hover:not(:active){scale:1.035}
  }
  #mainContent:not([data-mac-scrolling]),.region-list,.drawer-body,.notes-list,.day-detail-panel {scroll-behavior:smooth}
 }
@@ -190,12 +182,5 @@ html:root:root body .sidebar-footer .nav-item[data-view=settings] {transform-ori
  html body #weekToggle[aria-expanded=true] {padding-inline:20px!important}
  @media(hover:hover) and (pointer:fine) and (forced-colors:none){
   html body :is(#notesNewBtn,#northAdd)>svg {translate:var(--pull-x,0px) var(--pull-y,0px);transition:translate .16s ease-out}
-  #view-settings :is(.btn-soft,.shortcut-row,.desktop-hk-pill) {position:relative;isolation:isolate}
-  #view-settings :is(.btn-soft,.shortcut-row,.desktop-hk-pill)::before {
-    content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
-    background:radial-gradient(95px circle at var(--light-x,50%) var(--light-y,50%),rgba(108,236,213,.16),transparent);
-    opacity:0;transition:opacity .24s ease
-  }
-  #view-settings :is(.btn-soft,.shortcut-row,.desktop-hk-pill):not(:disabled):hover::before {opacity:1}
  }
 }

@@ -636,20 +636,20 @@ const AmbientAiManager = {
       AiNavigation.link(body, tabKey === "calendar" ? CalendarView.selectedDate : undefined);
     };
     if (isNew || !left.animate || !viewEl.classList.contains("is-active") ||
-        matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        !AuroraFeedback.enabled()) {
       commit();
       return;
     }
     // Local and server schedules often arrive in the same frame. Only show the latest one.
     bar._summaryTimer = setTimeout(() => {
       if (!bar.isConnected) return;
-      const fade = left.animate([{opacity:1},{opacity:0}],{duration:125,fill:"forwards"});
+      const fade = AuroraFeedback.animate(left,[{opacity:1},{opacity:0}],{duration:125,fill:"forwards"});
       bar._fade = fade;
       fade.onfinish = () => {
         if (bar._fade !== fade || bar._pendingSig !== sig) return;
         commit();
         fade.cancel();
-        bar._fade = left.animate([{opacity:0,transform:"translateY(3px)"},{opacity:1,transform:"none"}],
+        bar._fade = AuroraFeedback.animate(left,[{opacity:0,transform:"translateY(3px)"},{opacity:1,transform:"none"}],
           {duration:245,easing:"ease-out"});
       };
     },105);
@@ -1102,7 +1102,7 @@ const AuroraAiHub = {
       const latest = $("aiHubMessages").lastElementChild;
       if (!latest) return;
       stage.focus({preventScroll:true});
-      latest.scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches ? "instant" : "smooth"});
+      latest.scrollIntoView({block:"start",behavior:!AuroraFeedback.enabled() ? "instant" : "smooth"});
       jump.hidden = true;
     };
     stage.addEventListener("scroll",()=>{

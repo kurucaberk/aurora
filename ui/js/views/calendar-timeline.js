@@ -695,11 +695,7 @@ Object.assign(CalendarView, {
   renderTimeline(data) {
     const pane = $("calTimelinePane");
     if (!pane) return;
-    const prevScrollEl = pane.querySelector(".cal-tl-scroll");
     const sameDate = this._timelineLastDate === this.selectedDate;
-    if (prevScrollEl && sameDate) {
-      this._timelineScrollTop = prevScrollEl.scrollTop;
-    }
     if (!sameDate) {
       this._tlSelection = null;
       this._tlDragState = null;
@@ -1055,7 +1051,8 @@ Object.assign(CalendarView, {
           e.stopPropagation();
           e.preventDefault();
 
-          const scrollEl = $("calTlScroll");
+          const main=$("mainContent");
+          const scrollEl=main && /auto|scroll/.test(getComputedStyle(main).overflowY) && main.scrollHeight>main.clientHeight ? main : document.scrollingElement;
           const timeLblEl = el.querySelector(".cal-tl-block-time");
           const startY = e.clientY;
           const startScrollTop = scrollEl ? scrollEl.scrollTop : 0;
@@ -1102,13 +1099,13 @@ Object.assign(CalendarView, {
 
           const tickEdgeScroll = () => {
             if (!moved || !scrollEl) return;
-            const rect = scrollEl.getBoundingClientRect();
+            const rect = scrollEl===document.scrollingElement ? {top:0,bottom:innerHeight} : scrollEl.getBoundingClientRect();
             const edge = 44;
             if (lastClientY < rect.top + edge) {
-              scrollEl.scrollTop = Math.max(0, scrollEl.scrollTop - 8);
+              scrollEl.scrollBy({top:-8,behavior:"instant"});
               updateDragVisual(lastClientY);
             } else if (lastClientY > rect.bottom - edge) {
-              scrollEl.scrollTop += 8;
+              scrollEl.scrollBy({top:8,behavior:"instant"});
               updateDragVisual(lastClientY);
             }
             autoScrollRaf = requestAnimationFrame(tickEdgeScroll);
@@ -1192,7 +1189,6 @@ Object.assign(CalendarView, {
     if (overview && scrollEl) {
       const rail = overview.querySelector(".day-rail");
       const expand = overview.querySelector(".day-expand");
-      const mobile = matchMedia("(max-width: 768px)");
       const toggle = open => {
         overview.classList.toggle("expanded", open);
         expand.setAttribute("aria-expanded", String(open));
@@ -1224,9 +1220,7 @@ Object.assign(CalendarView, {
         marker.setAttribute("aria-label", marker.title + " · Saati göster");
         marker.onclick = () => {
           toggle(true);
-          if (mobile.matches) {
-            pane.querySelectorAll(".cal-tl-hour-row")[Math.floor(minute / 60) - START_HOUR]?.scrollIntoView({block:"center"});
-          } else scrollEl.scrollTop = Math.max(0, (minute/60 - START_HOUR)*ROW_H - 38);
+          pane.querySelectorAll(".cal-tl-hour-row")[Math.floor(minute / 60) - START_HOUR]?.scrollIntoView({block:"center",behavior:AuroraFeedback.enabled()?"smooth":"instant"});
         };
         rail.appendChild(marker);
       }
@@ -1248,28 +1242,7 @@ Object.assign(CalendarView, {
         overview.prepend(empty);
       }
     }
-    if (scrollEl) {
-      if (sameDate && this._timelineScrollTop !== null) {
-        scrollEl.scrollTop = this._timelineScrollTop;
-      } else if (isToday) {
-        const targetPx = Math.max(0, ((nowMin - START_HOUR * 60) / 60) * ROW_H - 110);
-        scrollEl.scrollTop = targetPx;
-        this._timelineScrollTop = targetPx;
-      } else if (blocks.length) {
-        const firstPx = Math.max(0, ((blocks[0].startMin - START_HOUR * 60) / 60) * ROW_H - 40);
-        scrollEl.scrollTop = firstPx;
-        this._timelineScrollTop = firstPx;
-      } else {
-        // Default scroll to 08:00 on empty future/past days while keeping 00:00-07:00 scrollable above
-        const defaultDayPx = 8 * ROW_H;
-        scrollEl.scrollTop = defaultDayPx;
-        this._timelineScrollTop = defaultDayPx;
-      }
-      this._timelineLastDate = this.selectedDate;
-      scrollEl.addEventListener("scroll", () => {
-        this._timelineScrollTop = scrollEl.scrollTop;
-      }, { passive: true });
-    }
+    this._timelineLastDate = this.selectedDate;
   },
 
   render() {

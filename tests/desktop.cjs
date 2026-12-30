@@ -521,6 +521,10 @@ async function run(browser) {
   await checkSnow(page,false);
   await page.evaluate(async()=>{
     const button=document.querySelector("#tbPomoBtn");
+    const icon=button.querySelector("svg").getBoundingClientRect();
+    const clock=document.querySelector("#tbPomoBtnText").getBoundingClientRect();
+    const bounds=button.getBoundingClientRect();
+    if(Math.abs(icon.left-bounds.left-(bounds.right-clock.right))>2||clock.right>bounds.right)throw Error("Timer centering");
     const pop=document.querySelector("#tbPomoPopover");
     for (const open of [true,false,true,false]) {
       button.click();

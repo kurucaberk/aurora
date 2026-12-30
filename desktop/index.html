@@ -25,20 +25,20 @@
 
   <link rel="stylesheet" href="ui/css/tokens.css" />
   <link rel="stylesheet" href="ui/css/base.css" />
-  <link rel="stylesheet" href="ui/css/views.css?v=367" />
-  <link rel="stylesheet" href="ui/css/overlays.css?v=367" />
-  <link rel="stylesheet" href="ui/css/responsive.css?v=367" />
-  <link rel="stylesheet" href="ui/css/seasonal.css?v=367" />
+  <link rel="stylesheet" href="ui/css/views.css?v=368" />
+  <link rel="stylesheet" href="ui/css/overlays.css?v=368" />
+  <link rel="stylesheet" href="ui/css/responsive.css?v=368" />
+  <link rel="stylesheet" href="ui/css/seasonal.css?v=368" />
   <link rel="stylesheet" href="ui/css/components.css" />
-  <link rel="stylesheet" href="ui/css/timeline.css?v=367" />
-  <link rel="stylesheet" href="ui/css/ai-hub.css?v=367" />
-  <link rel="stylesheet" href="desktop/shell.css?v=367" />
+  <link rel="stylesheet" href="ui/css/timeline.css?v=368" />
+  <link rel="stylesheet" href="ui/css/ai-hub.css?v=368" />
+  <link rel="stylesheet" href="desktop/shell.css?v=368" />
   <link rel="stylesheet" href="desktop/focus.css" />
   <link rel="stylesheet" href="desktop/drawer.css" />
-  <link rel="stylesheet" href="ui/css/studio.css?v=367" />
-  <link rel="stylesheet" href="ui/css/north.css?v=367" />
-  <link rel="stylesheet" href="ui/css/glass.css?v=367" />
-  <link rel="stylesheet" href="desktop/macos.css?v=367" />
+  <link rel="stylesheet" href="ui/css/studio.css?v=368" />
+  <link rel="stylesheet" href="ui/css/north.css?v=368" />
+  <link rel="stylesheet" href="ui/css/glass.css?v=368" />
+  <link rel="stylesheet" href="desktop/macos.css?v=368" />
   <link id="opaqueSurfaces" rel="stylesheet" href="desktop/opaque.css" media="(prefers-contrast: more), (forced-colors: active)" />
   <script>
     function setAuroraGlass(enabled) {
@@ -49,9 +49,11 @@
     try { setAuroraGlass(localStorage.getItem("auroraGlass") !== "off"); }
     catch { setAuroraGlass(true); }
   </script>
-  <script src="ui/js/glass.js?v=367" defer></script>
-  <link rel="stylesheet" href="ui/css/regions.css?v=367" />
-  <link rel="stylesheet" href="ui/css/classic.css?v=367" />
+  <script src="ui/js/motion.js?v=368" defer></script>
+  <script src="ui/js/glass.js?v=368" defer></script>
+  <link rel="stylesheet" href="ui/css/regions.css?v=368" />
+  <link rel="stylesheet" href="ui/css/classic.css?v=368" />
+  <link rel="stylesheet" href="ui/css/motion.css?v=368" />
 </head>
 <body>
   <div class="app-shell">
@@ -559,8 +561,8 @@
 
           <div class="settings-stack">
             <section class="settings-card legacy-panel" aria-label="Aurora Legacy">
-              <div><strong>Aurora Legacy · 3.6.7</strong>
-              <p lang="tr">3.6.7 ücretsiz kalacak ve güncelleme almayacak. Abonelikle sunulacak Aurora 4.0 ve sonraki sürümler için Legacy indirimini e-postayla duyuracağız.</p>
+              <div><strong>Aurora Legacy · 3.6.8</strong>
+              <p lang="tr">3.6.8 ücretsiz kalacak ve güncelleme almayacak. Abonelikle sunulacak Aurora 4.0 ve sonraki sürümler için Legacy indirimini e-postayla duyuracağız.</p>
               <p lang="en">This is the final free release. No further updates are planned. Aurora 4.0 and later will be available by subscription, with a discount for Legacy users.</p></div>
               <a class="btn-soft" id="legacyLink" target="_blank" rel="noopener noreferrer" href="https://tally.so/r/VpVoPa"><span lang="tr">E-posta listesine katıl ↗</span><span lang="en">Join the email list ↗</span></a>
             </section>
@@ -732,31 +734,31 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="ui/api/tauri-adapter.js?v=367" defer></script>
-  <script src="ui/api/client.js?v=367" defer></script>
-  <script src="ui/js/regions.js?v=367" defer></script>
-  <script src="ui/js/classic.js?v=367" defer></script>
-  <script src="ui/js/utils.js?v=367" defer></script>
-  <script src="ui/js/store.js?v=367" defer></script>
-  <script src="ui/js/router.js?v=367" defer></script>
-  <script src="ui/js/views/planning.js?v=367" defer></script>
-  <script src="ui/js/views/home.js?v=367" defer></script>
+  <script src="ui/api/tauri-adapter.js?v=368" defer></script>
+  <script src="ui/api/client.js?v=368" defer></script>
+  <script src="ui/js/regions.js?v=368" defer></script>
+  <script src="ui/js/classic.js?v=368" defer></script>
+  <script src="ui/js/utils.js?v=368" defer></script>
+  <script src="ui/js/store.js?v=368" defer></script>
+  <script src="ui/js/router.js?v=368" defer></script>
+  <script src="ui/js/views/planning.js?v=368" defer></script>
+  <script src="ui/js/views/home.js?v=368" defer></script>
   <script src="ui/js/views/notes.js" defer></script>
-  <script src="ui/js/views/calendar.js?v=367" defer></script>
-  <script src="ui/js/views/calendar-timeline.js?v=367" defer></script>
-  <script src="ui/js/views/settings.js?v=367" defer></script>
+  <script src="ui/js/views/calendar.js?v=368" defer></script>
+  <script src="ui/js/views/calendar-timeline.js?v=368" defer></script>
+  <script src="ui/js/views/settings.js?v=368" defer></script>
   <script src="ui/js/views/vision.js" defer></script>
   <script src="desktop/assistant.js" defer></script>
-  <script src="ui/js/views/ai-hub.js?v=367" defer></script>
-  <script src="ui/js/bootstrap.js?v=367" defer></script>
-  <script src="ui/js/holidays.js?v=367" defer></script>
+  <script src="ui/js/views/ai-hub.js?v=368" defer></script>
+  <script src="ui/js/bootstrap.js?v=368" defer></script>
+  <script src="ui/js/holidays.js?v=368" defer></script>
   <script src="ui/js/picker.js" defer></script>
-  <script src="ui/js/ai.js?v=367" defer></script>
-  <script src="ui/js/seasonal.js?v=367" defer></script>
-  <script src="desktop/core.js?v=367" defer></script>
-  <script src="desktop/mac-scroll.js?v=367" defer></script>
-  <script src="desktop/focus.js?v=367" defer></script>
+  <script src="ui/js/ai.js?v=368" defer></script>
+  <script src="ui/js/seasonal.js?v=368" defer></script>
+  <script src="desktop/core.js?v=368" defer></script>
+  <script src="desktop/mac-scroll.js?v=368" defer></script>
+  <script src="desktop/focus.js?v=368" defer></script>
   <script src="desktop/drawer.js" defer></script>
-  <script src="desktop/shell.js?v=367" defer></script>
+  <script src="desktop/shell.js?v=368" defer></script>
 </body>
 </html>

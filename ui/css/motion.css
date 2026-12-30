@@ -1,0 +1,50 @@
+/* Shared interaction timing. CSS still runs on the compositor. */
+:root {--motion-ease:cubic-bezier(.2,.75,.23,1);--motion-short:165ms;--motion-panel:245ms}
+html[data-motion-off] *,html[data-motion-off] *::before,html[data-motion-off] *::after {
+ transition-duration:0s!important;transition-delay:0s!important;animation-play-state:paused!important
+}
+@media(prefers-reduced-motion:reduce){
+ html:root:root body *,html:root:root body *::before,html:root:root body *::after {
+   scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;
+   animation-delay:0s!important;animation-play-state:running!important
+ }
+}
+#auroraPointerLight {
+ pointer-events:none!important;position:fixed;overflow:hidden;contain:strict;z-index:2147483000;
+ opacity:0;transition:opacity var(--motion-short) ease-out
+}
+#auroraPointerLight.lit {opacity:1;transition-duration:105ms}
+#auroraPointerLight>i {
+ position:absolute;left:0;top:0;width:220px;height:220px;
+ background:radial-gradient(closest-side,rgba(63,190,173,.15),transparent);pointer-events:none
+}
+html[data-theme=dark] #auroraPointerLight>i {background:radial-gradient(closest-side,rgba(124,244,219,.17),transparent)}
+html[data-motion-off] #auroraPointerLight,html[data-aurora-gesture] #auroraPointerLight {display:none}
+@media (forced-colors:active),(hover:none),(prefers-reduced-motion:reduce){#auroraPointerLight{display:none}}
+/* A press scales the portrait around its center, independent of the hover glow. */
+html:root:root:root body .sidebar .sidebar-footer .nav-item[data-view=settings] {
+ transform:none!important;transform-origin:center;
+ transition:box-shadow var(--motion-panel) var(--motion-ease),background-color var(--motion-short) ease,border-color var(--motion-short) ease!important
+}
+html:root:root:root body .sidebar .sidebar-footer .nav-item[data-view=settings]:active {
+ box-shadow:inset 0 1px 2px #ffffff49,0 0 13px var(--profile-light,#4acfb972)!important
+}
+#auroraTitlebar #tbPomoBtn {
+ display:inline-flex;align-items:center;justify-content:center;gap:4px;
+ padding-inline:7px!important;min-width:0;box-sizing:border-box;direction:ltr
+}
+#tbPomoBtn>svg {flex:none;margin:0}
+#tbPomoBtn #tbPomoBtnText {display:inline-flex;flex:none;align-items:center;justify-content:center;margin:0;padding:0;gap:0;line-height:1}
+[data-clock] {font-variant-numeric:tabular-nums;text-align:center;direction:ltr;letter-spacing:normal}
+.motion-digit,[data-clock]>.motion-label {display:inline-block;text-align:center;font-variant-numeric:tabular-nums}
+[data-clock]>.motion-digit {width:1ch}
+[data-clock]>.motion-label {width:.48ch}
+#view-calendar #dayDetailPanel,#view-calendar #calDayItemsList,#view-calendar #calTimelinePane #calTlScroll,
+#view-settings #regionPanel .region-list,#view-home #planWarnings,.view .vision-confirm-items {
+ height:auto!important;max-height:none!important;overflow:visible!important;
+ overscroll-behavior:auto;scrollbar-gutter:auto;flex-shrink:0
+}
+#view-calendar #dayDetailPanel {align-self:start;position:relative;top:auto}
+#view-calendar #calTimelinePane {height:auto!important;max-height:none!important}
+#view-calendar #dayDetailPanel .day-items-list {max-height:none!important;overflow:visible!important}
+#view-calendar #calTimelinePane .cal-tl-hour-row {scroll-margin-block:96px}

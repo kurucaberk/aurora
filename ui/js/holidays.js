@@ -95,7 +95,6 @@ function generateHolidayGroupsForYear(year) { return Regions.groups(Number(year)
 // Measure real line wrapping after layout and font changes. Short descriptions stay plain text.
 function bindHolidayDescriptions(grid) {
   const hover=matchMedia("(hover:hover) and (pointer:fine)");
-  const motion=matchMedia("(prefers-reduced-motion:no-preference)");
   const handlers=new WeakMap();
   const observer=new ResizeObserver(entries=>{
     for(const entry of entries)handlers.get(entry.target)?.();
@@ -111,8 +110,8 @@ function bindHolidayDescriptions(grid) {
       open=next;
       info.setAttribute("aria-expanded",String(open));
       const after=info.offsetHeight;
-      if(motion.matches && before!==after && info.animate){
-        animation=info.animate([{height:before+"px",overflow:"hidden"},{height:after+"px",overflow:"hidden"}],
+      if(AuroraFeedback.enabled() && before!==after && info.animate){
+        animation=AuroraFeedback.animate(info,[{height:before+"px",overflow:"hidden"},{height:after+"px",overflow:"hidden"}],
           {duration:165,easing:"cubic-bezier(.2,.75,.3,1)"});
       }
     }

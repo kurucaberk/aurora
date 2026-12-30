@@ -127,7 +127,10 @@ window.AuroraFeedback=(()=>{
     ".cal-tl-block",".cal-mobile-upcoming",".cal-pill",".ai-daily-card",".ai-hub-session-row",
     ".ai-hub-starter-chip",".ai-tone-card",".theme-option",".download-card",".region-row",
     ".region-choice","#regionDetails>summary",".desktop-hk-pill",".shortcut-row",".plan-day",
-    ".plan-slot",".card",".transfer-row",".region-note",".drawer-item",".pinned-file",
+    ".plan-slot",".ai-hub-bubble",".ai-hub-act-btn",".search-box",".notes-sort-box",
+    ".vision-upload-card",".vision-confirm-card",".vision-loading-card",".vision-error-card",
+    ".btn-secondary",".portrait-option",".pinned-file","#weekLoad button","#durationChoices button",
+    ".chip",".aurora-ambient-bar",".ai-hub-composer",".card",".transfer-row",".region-note",".drawer-item",".pinned-file",
     ".field-input",".ai-plan-box",".ai-action-btn",".plan-bubble",".cmd-item",
     ".btn-soft",".btn-primary",".btn-ghost",".send-btn",".icon-action-btn","#northAdd",
     ".tb-tool-btn",".tb-pomo-preset",".tb-ambient-btn",".demo-bar-btn",".filter-pill",
@@ -150,7 +153,7 @@ window.AuroraFeedback=(()=>{
   function paint(){
     frame=0;
     if(!hot?.isConnected||!enabled()){clear();return}
-    if(!rect){
+    if(!rect||x<rect.left||x>rect.right||y<rect.top||y>rect.bottom){
       rect=hot.getBoundingClientRect();
       const radius=getComputedStyle(hot).borderRadius;
       if(!light.isConnected)document.body.append(light);
@@ -166,7 +169,7 @@ window.AuroraFeedback=(()=>{
   }
   function move(e){
     if(e.pointerType!=="mouse"||!fine.matches||!enabled()||contrast.matches||e.buttons||root.dataset.glass==="off")return clear();
-    if(!hot||e.type==="pointerover"){
+    if(!hot||e.type==="pointerover"||!hot.contains(e.target)){
       const el=e.target.closest?.(surfaces);
       if(el!==hot){
         clear();
@@ -187,7 +190,7 @@ window.AuroraFeedback=(()=>{
   let pressed;
   function press(el,id){
     if(!enabled()||!el?.animate||pressed)return;
-    const start=getComputedStyle(el).scale;
+    const start=getComputedStyle(el).scale||"none";
     const a=animate(el,[{scale:start==="none"?"1":start},{scale:".92"}],{duration:100,fill:"forwards"});
     pressed={el,id,a};
   }
@@ -195,7 +198,7 @@ window.AuroraFeedback=(()=>{
     if(!pressed||e.pointerId!=null&&pressed.id!==e.pointerId)return;
     const {el,a}=pressed;
     pressed=null;
-    const start=getComputedStyle(el).scale;
+    const start=getComputedStyle(el).scale||"none";
     a.cancel();
     if(enabled()&&el.isConnected)play(el,[{scale:start==="none"?"1":start},{scale:".945",offset:.18},{scale:"1.015",offset:.76},{scale:"1"}],245);
   }

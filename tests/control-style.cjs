@@ -1,5 +1,28 @@
 module.exports=async function checkControlStyles(page){
-  await page.evaluate(()=>{
+  await page.evaluate(async()=>{
+    if(AuroraFeedback.enabled()){
+      const avatar=document.querySelector(".sidebar-footer [data-view=settings]");
+      const pointer=(el,type,other=null)=>el.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerType:"mouse",pointerId:7,isPrimary:true,clientX:16,clientY:12,relatedTarget:other}));
+      if(avatar){
+        pointer(avatar,"pointerdown");
+        if(!avatar.getAnimations().some(a=>a.effect.getKeyframes().some(frame=>frame.scale)))throw Error("Profile press");
+        pointer(avatar,"pointerup");
+      }
+      if(matchMedia("(hover:hover) and (pointer:fine) and (forced-colors:none)").matches&&document.documentElement.dataset.glass!=="off"){
+        const surface=document.createElement("article");
+        surface.className="summary-card";
+        surface.style.cssText="position:fixed;left:0;top:0;width:180px;height:80px;pointer-events:none";
+        document.body.append(surface);
+        pointer(surface,"pointerover");
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        const light=document.querySelector("#auroraPointerLight");
+        if(!light?.classList.contains("lit"))throw Error("Spotlight missing");
+        const position=light.firstElementChild.style.transform;
+        pointer(surface,"pointerout",document.body);
+        if(!position||light.classList.contains("lit")||position!==light.firstElementChild.style.transform)throw Error("Spotlight moved on exit");
+        surface.remove();
+      }
+    }
     const sample=document.createElement("div");
     sample.style.cssText="position:fixed;top:20px;left:0;pointer-events:none";
     sample.innerHTML='<div data-sort-id="a">9</div><div data-sort-id="b">8</div>';

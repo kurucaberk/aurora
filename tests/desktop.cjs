@@ -708,16 +708,27 @@ async function run(browser) {
   await page.waitForSelector('[data-mode="DE"]');
   assert.equal(await page.evaluate(()=>HolidayEngine.getHolidayForDate("2027-10-03")?.name),"Tag der Deutschen Einheit");
   await page.evaluate(()=>Router.navigate("holidays"));
-  await page.waitForSelector(".holiday-toggle");
+  await page.waitForSelector(".holiday-card .holiday-leave-info");
   await page.evaluate(()=>{
     const card=document.querySelector(".holiday-card");
     const glass=getComputedStyle(card);
     if (glass.backgroundColor!==getComputedStyle(document.querySelector(".settings-card")).backgroundColor ||
         glass.backdropFilter==="none" || !glass.backgroundColor.includes("0.68")) throw Error("Holiday glass "+glass.backgroundColor+" "+glass.backdropFilter);
-    const toggle=card.querySelector(".holiday-toggle");
-    toggle.click();
-    if(toggle.getAttribute("aria-expanded")!=="true" || !card.classList.contains("is-expanded")) throw Error("Holiday disclosure");
+    if(card.querySelector(".holiday-card-title button"))throw Error("Unexpected title control");
+    card.querySelector(".holiday-leave-info").style.maxWidth="10ch";
   });
+  {
+    const info=page.locator('.holiday-leave-info[role=button]').first();
+    await info.hover();
+    await page.waitForFunction(()=>document.querySelector('.holiday-leave-info[aria-expanded=true]'));
+    await require("./control-style.cjs")(page);
+    await page.mouse.move(1,1);
+    await page.waitForFunction(()=>!document.querySelector('.holiday-leave-info[aria-expanded=true]'));
+    await info.press("Enter");
+    assert.equal(await info.getAttribute("aria-expanded"),"true");
+    await info.press("Escape");
+    assert.equal(await info.getAttribute("aria-expanded"),"false");
+  }
   await page.evaluate(()=>Router.navigate("aurora-ai"));
   await checkWeekInChat(page);
   assert.deepEqual(await page.evaluate(()=>AuroraControls.runDirect([

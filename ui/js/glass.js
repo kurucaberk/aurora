@@ -53,7 +53,7 @@
 
   const fine = matchMedia("(hover: hover) and (pointer: fine)");
   const controls = "button,a[href],[role=button],[role=tab],summary";
-  const skip = ":disabled,[aria-disabled=true],.cal-tl-hour-hit,.history-scrim,.day-pin,.tour-image,.sidebar-brand,#sidebarBrandBtn,.brand,.cal-day-cell,.ai-hub-session-btn,.cal-tl-block,.tb-win-btn";
+  const skip = ".holiday-leave-info,.ai-inline-route,.settings-text-link,:disabled,[aria-disabled=true],.cal-tl-hour-hit,.history-scrim,.day-pin,.tour-image,.sidebar-brand,#sidebarBrandBtn,.brand,.cal-day-cell,.ai-hub-session-btn,.cal-tl-block,.tb-win-btn";
   // Other controls inherit their own radius. Do not measure an element on hover.
   const round = ".sidebar-footer [data-view=settings], .icon-action-btn, .icon-btn, #cmdPaletteBtn, #aiHubToggleSbBtn, #aiHubClosePrefsBtn, #aiHubAttachBtn, .ai-hub-session-del, .aurora-ambient-refresh";
   const pill = ".nav-item, .nav-links a, .btn, .btn-soft, .btn-primary, .btn-ghost, .chip, .cal-mode-btn, .filter-pill, .demo-bar-btn, .tour-picker button";
@@ -372,14 +372,7 @@
   }
 })();
 
-// Uniform-size Note & Holiday cards: click card body to expand/collapse clamped text.
-(() => {
-  document.addEventListener("click", (e) => {
-    if (e.target.closest("button, a, input, textarea, select, label")) return;
-    const card = e.target.closest(".note-card, .holiday-card");
-    if (!card) return;
-    const toggle = card.querySelector(".holiday-toggle");
-    if (toggle) toggle.click();
-    else card.classList.toggle("is-expanded");
-  });
-})();
+// Holiday descriptions manage their own disclosure.
+document.addEventListener("click",e=>{
+  if(!e.target.closest("button,a,input,textarea,select,label"))e.target.closest(".note-card")?.classList.toggle("is-expanded");
+});

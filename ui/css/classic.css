@@ -4,11 +4,10 @@
 .region-row strong .country-flag {margin-inline-end:9px;vertical-align:-2px}
 .holiday-card .holiday-dates {display:flex;align-items:center;gap:9px;font-variant-numeric:tabular-nums}
 #view-holidays .holiday-card-title {margin-block:4px 2px}
-#view-holidays .holiday-toggle {padding:9px 12px;font-weight:650;line-height:1.4;min-height:42px;
- overflow-wrap:anywhere;text-wrap:pretty}
-#view-holidays .holiday-toggle::after {margin:0 2px 3px 6px;opacity:.8}
-#view-holidays .holiday-toggle[aria-expanded=true]::after {margin-block:3px 0}
-#view-settings .backup-actions-row {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#view-settings .transfer-row {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:12px}
+.transfer-label {display:grid;gap:3px;min-width:0;font-size:.91rem}
+.transfer-label small {color:var(--muted);font-size:.8rem}
+#view-settings .backup-actions-row {display:grid;grid-template-columns:repeat(2,minmax(104px,1fr));gap:8px}
 #aiSettingsCard .ai-settings-actions {display:flex;flex-wrap:wrap;justify-content:flex-start;gap:10px}
 #view-settings .backup-actions-row :is(button,label),#aiSettingsCard .ai-settings-actions button {
  display:inline-flex;align-items:center;justify-content:center;gap:8px;
@@ -28,7 +27,7 @@
  --classic-shine:inset 0 1px 0 rgba(255,255,255,.16),0 1px 2px rgba(6,22,35,.08);
 }
 :is(#view-settings,#view-holidays,#aiHubPrefsBody,#view-aurora-ai)
-:is(.holiday-toggle,.region-choice,#regionDetails>summary,.ai-model-copy-btn,.backup-actions-row>.btn-soft,
+:is(.region-choice,#regionDetails>summary,.ai-model-copy-btn,.backup-actions-row>.btn-soft,
 .backup-actions-row>.btn-primary,.ai-settings-actions>.btn-soft,.ai-hub-act-btn,.ai-hub-starter-chip,.ai-preset-chip,.holiday-action-btn:not(:disabled)) {
  box-sizing:border-box;color:var(--text)!important;
  border:1px solid var(--classic-edge,var(--border))!important;border-radius:14px!important;
@@ -38,7 +37,7 @@
  text-shadow:none!important;cursor:pointer;
 }
 :is(#view-settings,#view-holidays,#aiHubPrefsBody,#view-aurora-ai)
-:is(.holiday-toggle,.region-choice,#regionDetails>summary,.ai-model-copy-btn,.backup-actions-row>.btn-soft,
+:is(.region-choice,#regionDetails>summary,.ai-model-copy-btn,.backup-actions-row>.btn-soft,
 .backup-actions-row>.btn-primary,.ai-settings-actions>.btn-soft,.ai-hub-act-btn,.ai-hub-starter-chip,.ai-preset-chip,.holiday-action-btn):not(:disabled):is(:hover,:focus-visible,[aria-expanded=true],[aria-pressed=true]),
 #view-settings #regionDetails[open]>summary {
  border-color:var(--accent)!important;background-color:var(--accent-soft)!important;
@@ -46,15 +45,97 @@
 #view-settings #regionPanel .region-choice:disabled {cursor:wait}
 #view-settings .backup-actions-row .backup-import-label {position:relative}
 @media(max-width:540px){
- #view-settings .backup-actions-row {grid-template-columns:1fr}
+ #view-settings .backup-actions-row {grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+ #view-settings .backup-actions-row button {min-height:44px;padding:9px 6px}
  #aiSettingsCard .ai-settings-actions button {flex:1 1 145px}
- #view-settings .ai-model-copy-btn,#view-holidays .holiday-toggle {min-height:44px}
+ #view-settings .ai-model-copy-btn {min-height:44px}
 }
-@media(prefers-reduced-motion:reduce){#view-holidays .holiday-toggle::after {transition:none}}
-@media(forced-colors:active){#view-settings button,#view-holidays .holiday-toggle {border:1px solid ButtonText!important}}
+@media(forced-colors:active){#view-settings button,#view-holidays button {border:1px solid ButtonText!important}}
 
-.legacy-panel {display:flex;align-items:center;flex-wrap:wrap;gap:12px}
-.legacy-panel>div {flex:1 1 290px}
-.legacy-panel p {font-size:.9rem;margin:6px 0 0;line-height:1.55}
-.legacy-panel a {text-decoration:none;text-align:center}
+#view-settings .legacy-panel {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px 22px}
+.legacy-panel>div {min-width:0}
+.legacy-panel p {font-size:.9rem;margin:6px 0 0;line-height:1.55;color:var(--muted)}
+#view-settings :is(.legacy-panel a,.demo-ai-notice-actions button,.settings-text-link) {
+ display:inline-flex;align-items:center;justify-content:center;text-align:center;min-height:44px;
+ font-size:.875rem;line-height:1.35;font-weight:650;text-decoration:none}
+#view-settings :is(.legacy-panel a,.demo-ai-notice-actions button) {padding:10px 16px;border-radius:14px!important}
+#view-settings .settings-text-link {color:var(--accent)}
+#view-settings .settings-text-link:hover {text-decoration:underline;text-underline-offset:4px}
+#view-settings .shortcuts-grid {gap:0 24px}
+@media(max-width:760px){
+ #view-settings .legacy-panel {grid-template-columns:minmax(0,1fr);justify-items:start}
+ #view-settings .shortcuts-grid {grid-template-columns:1fr}
+}
+#regionPanel,#regionPanel :is(summary,button,label,strong,small,p,div,img) {-webkit-user-select:none;user-select:none}
+#regionPanel img {-webkit-user-drag:none}
+#regionPanel #regionSearch {-webkit-user-select:text;user-select:text}
 html[lang=en] .legacy-panel [lang=tr],html:not([lang=en]) .legacy-panel [lang=en] {display:none}
+
+/* Action surfaces. Layout belongs to the caller, the material belongs here. */
+:root {
+  --action-ink:var(--on-accent,#fff);
+  --action-base:var(--accent);
+  --action-edge:rgba(255,255,255,.33);
+  --action-light:linear-gradient(166deg,#ffffff29 0%,#ffffff08 43%,#0629360d 78%,#ffffff1c);
+  --action-depth:inset 0 1px 0 #ffffff8c,inset 0 -1px 2px #002e3230,0 3px 9px -4px #032e3752;
+  --action-radius:14px;
+}
+:root[data-theme=dark] {
+  --action-light:linear-gradient(166deg,#ffffff73 0%,#ffffff20 43%,#0368590e 78%,#ffffff32);
+  --action-edge:rgba(220,255,249,.62);
+  --action-depth:inset 0 1px 1px #ffffffe0,inset 0 -1px 3px #0052483d,0 3px 12px -5px #36c9ad59;
+}
+@media (forced-colors:none) and (prefers-contrast:no-preference) {
+  html:not([data-glass="off"]) body :is(.btn-primary,.send-btn,.quick-send-btn,.ai-hub-send-btn,#northAdd,.demo-bar-btn.is-primary):not(.btn-danger-solid,[data-danger]) {
+    box-sizing:border-box;
+    color:var(--action-ink)!important;
+    background-color:var(--action-base)!important;
+    background-image:var(--action-light)!important;
+    border:1px solid var(--action-edge)!important;
+    border-radius:var(--action-radius)!important;
+    box-shadow:var(--action-depth)!important;
+    text-shadow:none!important;
+    -webkit-backdrop-filter:none!important;
+    backdrop-filter:none!important;
+    font-weight:650;
+    transition:box-shadow .16s ease,filter .16s ease,opacity .16s ease;
+  }
+  html:not([data-glass="off"]) body :is(.btn-primary,.send-btn,.quick-send-btn,.ai-hub-send-btn,#northAdd,.demo-bar-btn.is-primary):enabled:active {
+    --action-depth:inset 0 2px 4px #00384340,inset 0 -1px 0 #ffffff70;
+  }
+  @media(hover:hover) and (pointer:fine) {
+    html:not([data-glass="off"]) body :is(.btn-primary,.send-btn,.quick-send-btn,.ai-hub-send-btn,#northAdd,.demo-bar-btn.is-primary):not(:disabled):not(:active):hover {
+      --action-depth:inset 0 1px 1px #ffffffdf,inset 0 -1px 2px #004a392e,0 4px 13px -4px #00796860;
+      transform:none!important;
+    }
+  }
+}
+#northAdd,.send-btn,.quick-send-btn,.ai-hub-send-btn,.demo-bar-btn.is-primary {--action-radius:999px}
+html body :is(.btn-primary,.send-btn):not(#aiHubSendBtn,.drawer-save-btn,[data-ef-save],#clipAddPlanBtn) {
+  min-height:38px;gap:7px;line-height:1.3;
+}
+@media(pointer:coarse) {
+  html body :is(.btn-primary,.send-btn):not(#aiHubSendBtn,.drawer-save-btn,[data-ef-save],#clipAddPlanBtn){min-height:44px}
+}
+@media(prefers-reduced-motion:reduce) {
+  html body :is(.btn-primary,.send-btn,.quick-send-btn,.ai-hub-send-btn,#northAdd,.demo-bar-btn.is-primary){transition:none!important}
+}
+/* Interactive prose and keyboard reference rows never acquire a control surface. */
+#view-holidays .holiday-card .holiday-leave-info,
+#view-settings #shortcutsCard .shortcut-row {
+  background:transparent!important;
+  border:0!important;
+  border-radius:0!important;
+  box-shadow:none!important;
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
+}
+#view-holidays .holiday-leave-info[role=button]:hover {color:var(--text)}
+html body #view-holidays .holiday-card .holiday-leave-info[role=button]:focus-visible {
+  outline:none!important;text-decoration:underline;text-underline-offset:3px
+}
+#view-settings #shortcutsCard .shortcut-row {padding:6px 0;gap:12px;min-height:36px}
+#view-settings #shortcutsCard kbd {
+  border:0!important;background:transparent!important;box-shadow:none!important;
+  color:var(--accent);font-size:.82rem;font-weight:600;line-height:1.4;padding:0
+}

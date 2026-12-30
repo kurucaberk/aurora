@@ -25,7 +25,7 @@
 
   <link rel="stylesheet" href="ui/css/tokens.css" />
   <link rel="stylesheet" href="ui/css/base.css" />
-  <link rel="stylesheet" href="ui/css/views.css?v=milestone1" />
+  <link rel="stylesheet" href="ui/css/views.css?v=365c" />
   <link rel="stylesheet" href="ui/css/overlays.css?v=362m" />
   <link rel="stylesheet" href="ui/css/responsive.css?v=macScroll1" />
   <link rel="stylesheet" href="ui/css/seasonal.css?v=ai342" />
@@ -36,8 +36,8 @@
   <link rel="stylesheet" href="desktop/focus.css" />
   <link rel="stylesheet" href="desktop/drawer.css" />
   <link rel="stylesheet" href="ui/css/studio.css?v=macScroll1" />
-  <link rel="stylesheet" href="ui/css/north.css?v=362m" />
-  <link rel="stylesheet" href="ui/css/glass.css?v=362m" />
+  <link rel="stylesheet" href="ui/css/north.css?v=365c" />
+  <link rel="stylesheet" href="ui/css/glass.css?v=365c" />
   <link rel="stylesheet" href="desktop/macos.css?v=native360" />
   <link id="opaqueSurfaces" rel="stylesheet" href="desktop/opaque.css" media="(prefers-contrast: more), (forced-colors: active)" />
   <script>
@@ -49,9 +49,9 @@
     try { setAuroraGlass(localStorage.getItem("auroraGlass") !== "off"); }
     catch { setAuroraGlass(true); }
   </script>
-  <script src="ui/js/glass.js?v=glass360s" defer></script>
+  <script src="ui/js/glass.js?v=365c" defer></script>
   <link rel="stylesheet" href="ui/css/regions.css?v=362box" />
-  <link rel="stylesheet" href="ui/css/classic.css?v=365" />
+  <link rel="stylesheet" href="ui/css/classic.css?v=365c" />
 </head>
 <body>
   <div class="app-shell">
@@ -561,7 +561,7 @@
           <div class="settings-stack">
             <section class="settings-card legacy-panel" aria-label="Aurora Legacy">
               <div><strong>Aurora Legacy · 3.6.5</strong>
-              <p lang="tr">Bu son ücretsiz sürüm. Yeni güncelleme gelmeyecek. Aurora 4.0 ve sonraki sürümler abonelikle sunulacak. Legacy kullanıcılarına özel indirim var.</p>
+              <p lang="tr">3.6.5 ücretsiz kalacak ve güncelleme almayacak. Abonelikle sunulacak Aurora 4.0 ve sonraki sürümler için Legacy indirimini e-postayla duyuracağız.</p>
               <p lang="en">This is the final free release. No further updates are planned. Aurora 4.0 and later will be available by subscription, with a discount for Legacy users.</p></div>
               <a class="btn-soft" id="legacyLink" target="_blank" rel="noopener noreferrer" href="https://tally.so/r/VpVoPa"><span lang="tr">E-posta listesine katıl ↗</span><span lang="en">Join the email list ↗</span></a>
             </section>
@@ -681,13 +681,20 @@
                 <div class="card-title-group">
                   <span class="settings-label">Yedekleme ve aktarım</span>
                 </div>
-                <span class="settings-hint">Kayıtlarını ve ayarlarını JSON olarak yedekle. Takvimini başka bir uygulamada açmak için .ics dosyası indir.</span>
               </div>
-              <div class="backup-actions-row">
-                <button type="button" class="btn-soft" id="exportJsonBtn">Yedeği indir (.json)</button>
-                <button type="button" id="importBackupBtn" class="btn-soft">Yedekten geri yükle</button>
-                <input type="file" id="importJsonInput" tabindex="-1" accept="application/json,.json" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;" />
-                <button type="button" class="btn-soft" id="exportIcsBtn">Takvimi indir (.ics)</button>
+              <div class="transfer-row" role="group" aria-labelledby="backupName">
+                <div class="transfer-label"><strong id="backupName">Aurora yedeği</strong><small>Planlar ve ayarlar · JSON</small></div>
+                <div class="backup-actions-row">
+                  <button type="button" class="btn-soft" id="exportJsonBtn" aria-label="Yedeği indir (.json)">İndir</button>
+                  <button type="button" id="importBackupBtn" class="btn-soft">Geri yükle</button>
+                  <input type="file" id="importJsonInput" accept="application/json,.json" hidden />
+                </div>
+              </div>
+              <div class="transfer-row" role="group" aria-labelledby="calendarFileName">
+                <div class="transfer-label"><strong id="calendarFileName">Takvim</strong><small>Takvim etkinlikleri · ICS</small></div>
+                <div class="backup-actions-row">
+                  <button type="button" class="btn-soft" id="exportIcsBtn" aria-label="Takvimi indir (.ics)">İndir</button>
+                </div>
               </div>
             </div>
 
@@ -737,7 +744,7 @@
 
   <script src="ui/api/tauri-adapter.js?v=history1" defer></script>
   <script src="ui/api/client.js?v=history1" defer></script>
-  <script src="ui/js/regions.js?v=365" defer></script>
+  <script src="ui/js/regions.js?v=365c" defer></script>
   <script src="ui/js/classic.js?v=365" defer></script>
   <script src="ui/js/utils.js?v=362" defer></script>
   <script src="ui/js/store.js?v=milestone1" defer></script>
@@ -747,12 +754,12 @@
   <script src="ui/js/views/notes.js" defer></script>
   <script src="ui/js/views/calendar.js?v=365" defer></script>
   <script src="ui/js/views/calendar-timeline.js?v=362" defer></script>
-  <script src="ui/js/views/settings.js?v=365" defer></script>
+  <script src="ui/js/views/settings.js?v=365c" defer></script>
   <script src="ui/js/views/vision.js" defer></script>
   <script src="desktop/assistant.js" defer></script>
   <script src="ui/js/views/ai-hub.js?v=365" defer></script>
   <script src="ui/js/bootstrap.js?v=ai342" defer></script>
-  <script src="ui/js/holidays.js?v=365" defer></script>
+  <script src="ui/js/holidays.js?v=365c" defer></script>
   <script src="ui/js/picker.js" defer></script>
   <script src="ui/js/ai.js?v=365" defer></script>
   <script src="ui/js/seasonal.js?v=macSnow2" defer></script>

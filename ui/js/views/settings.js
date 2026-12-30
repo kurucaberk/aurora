@@ -127,7 +127,8 @@ const SettingsView = {
       lbl.className = "btn-soft";
       lbl.style.cursor = "pointer";
       lbl.title = "Google Takvim, Apple Takvim veya okul ders programından (.ics) etkinlikleri içeri aktar";
-      lbl.textContent="Takvim içe aktar (.ics)";
+      lbl.textContent="İçe aktar";
+      lbl.setAttribute("aria-label","Takvim içe aktar (.ics)");
       expIcs.insertAdjacentElement("afterend", lbl);
       lbl.insertAdjacentHTML("afterend",'<input type="file" id="importIcsInput" accept=".ics,text/calendar" hidden>');
       lbl.onclick=()=>$("importIcsInput").click();

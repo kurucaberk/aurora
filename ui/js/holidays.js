@@ -92,6 +92,86 @@ function isYearPast(year) {
 
 function generateHolidayGroupsForYear(year) { return Regions.groups(Number(year)); }
 
+// Measure real line wrapping after layout and font changes. Short descriptions stay plain text.
+function bindHolidayDescriptions(grid) {
+  const hover=matchMedia("(hover:hover) and (pointer:fine)");
+  const motion=matchMedia("(prefers-reduced-motion:no-preference)");
+  const handlers=new WeakMap();
+  const observer=new ResizeObserver(entries=>{
+    for(const entry of entries)handlers.get(entry.target)?.();
+  });
+  const cleanup=[];
+  for(const info of grid.querySelectorAll(".holiday-leave-info")){
+    const card=info.closest(".holiday-card");
+    let more=false,open=false,timer,animation;
+    function show(next){
+      if(!more || open===next)return;
+      const before=info.offsetHeight;
+      animation?.cancel();
+      open=next;
+      info.setAttribute("aria-expanded",String(open));
+      const after=info.offsetHeight;
+      if(motion.matches && before!==after && info.animate){
+        animation=info.animate([{height:before+"px",overflow:"hidden"},{height:after+"px",overflow:"hidden"}],
+          {duration:165,easing:"cubic-bezier(.2,.75,.3,1)"});
+      }
+    }
+    let lastWidth=0;
+    function measure(force=false){
+      const width=info.clientWidth;
+      if(!width || (!force && lastWidth===width))return;
+      lastWidth=width;
+      const limit=parseFloat(getComputedStyle(info).lineHeight)*2+2;
+      let wraps=info.scrollHeight>limit;
+      // WebKit may report only the clamped lines. Check the full layout once per width.
+      if(!wraps && !open && info.clientHeight>=limit-4){
+        const probe=info.cloneNode(true);
+        probe.removeAttribute("id");
+        probe.removeAttribute("tabindex");
+        probe.setAttribute("aria-hidden","true");
+        probe.style.cssText="position:absolute;visibility:hidden;pointer-events:none;display:block;-webkit-line-clamp:unset;height:auto;width:"+width+"px";
+        card.append(probe);
+        wraps=probe.scrollHeight>limit;
+        probe.remove();
+      }
+      if(wraps===more)return;
+      more=wraps;
+      if(more){
+        info.setAttribute("role","button");
+        info.tabIndex=0;
+        info.setAttribute("aria-expanded",String(open));
+      }else{
+        open=false;
+        info.removeAttribute("role");
+        info.removeAttribute("aria-expanded");
+        info.removeAttribute("tabindex");
+      }
+    }
+    handlers.set(info,measure);
+    observer.observe(info);
+    card.addEventListener("pointerenter",e=>{
+      if(e.pointerType!=="mouse" || !hover.matches || !more)return;
+      clearTimeout(timer);
+      timer=setTimeout(()=>{
+        if(card.matches(":hover") && !card.querySelector(".holiday-action-btn:hover"))show(true);
+      },100);
+    });
+    card.addEventListener("pointerleave",e=>{
+      clearTimeout(timer);
+      if(e.pointerType==="mouse" && hover.matches)show(false);
+    });
+    info.addEventListener("click",()=>{clearTimeout(timer);show(!open)});
+    info.addEventListener("keydown",e=>{
+      if(!more||e.repeat||![" ","Enter","Escape"].includes(e.key))return;
+      e.preventDefault();clearTimeout(timer);
+      show(e.key!=="Escape"&&!open);
+    });
+    cleanup.push(()=>{clearTimeout(timer);animation?.cancel()});
+  }
+  document.fonts?.ready.then(()=>grid.querySelectorAll(".holiday-leave-info").forEach(el=>handlers.get(el)?.(true)));
+  return ()=>{observer.disconnect();cleanup.forEach(fn=>fn())};
+}
+
 const HolidayEngine = {
   dayMap: new Map(),
   groupsByYear: new Map(),
@@ -597,6 +677,8 @@ const HolidayEngine = {
     const subEl = $("holidaysSubtitle");
     const grid = $("holidaysGrid");
     if (!grid) return;
+    this.releaseDescriptions?.();
+    this.releaseDescriptions=null;
 
     if (titleEl) titleEl.textContent = cfg.holidaysTitle;
     if (subEl) subEl.textContent = cfg.holidaysSubtitle;
@@ -651,15 +733,7 @@ const HolidayEngine = {
 
       const title = document.createElement("h3");
       title.className = "holiday-card-title";
-      const toggle = document.createElement("button");
-      toggle.type = "button";
-      toggle.className = "holiday-toggle";
-      toggle.textContent = h.name;
-      toggle.setAttribute("aria-expanded","false");
-      toggle.addEventListener("click", () => {
-        toggle.setAttribute("aria-expanded", String(card.classList.toggle("is-expanded")));
-      });
-      title.appendChild(toggle);
+      title.textContent = h.name;
 
       const dates = document.createElement("p");
       dates.className = "holiday-dates";
@@ -668,7 +742,7 @@ const HolidayEngine = {
       const leaveInfo = document.createElement("p");
       leaveInfo.className = "holiday-leave-info";
       leaveInfo.id = "holiday-detail-" + grid.childElementCount;
-      toggle.setAttribute("aria-controls",leaveInfo.id);
+
 
       if (h.isExamClash) {
         leaveInfo.textContent = "Sınav döneminizle çakışması sebebiyle bu tarihte izin / mola önerilmez.";
@@ -738,6 +812,7 @@ const HolidayEngine = {
       card.appendChild(btn);
       grid.appendChild(card);
     });
+    this.releaseDescriptions=bindHolidayDescriptions(grid);
     this.renderYearlySummary();
   },
 

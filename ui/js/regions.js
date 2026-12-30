@@ -273,7 +273,7 @@ const Regions = (() => {
     return result.sort((a,b)=>a.days[0].date.localeCompare(b.days[0].date));
   }
 
-  const additions={"İşlemi iptal et · Taslağı koru":"Cancel and keep draft","Takvim içe aktar (.ics)":"Import calendar (.ics)","Yedeği indir (.json)":"Download backup (.json)","Yedekten geri yükle":"Restore backup","Takvimi indir (.ics)":"Download calendar (.ics)"};
+  const additions={"Örnek sohbeti aç":"Open sample chat","Masaüstü uygulamasını indir ↗":"Download desktop app ↗","Aurora yedeği":"Aurora backup","Planlar ve ayarlar · JSON":"Plans and settings · JSON","Takvim etkinlikleri · ICS":"Calendar events · ICS","Geri yükle":"Restore","İndir":"Download","İçe aktar":"Import","İşlemi iptal et · Taslağı koru":"Cancel and keep draft","Takvim içe aktar (.ics)":"Import calendar (.ics)","Yedeği indir (.json)":"Download backup (.json)","Yedekten geri yükle":"Restore backup","Takvimi indir (.ics)":"Download calendar (.ics)"};
   function text(value) {
     if(!en() || !value)return value;
     const dict=cache.get("en").messages;
